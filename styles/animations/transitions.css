@@ -68,27 +68,10 @@
 
 }
 
-/* Cambio de pestaña: suficiente para mantener continuidad sin demorar la UI. */
+/* Foundry recrea la pestaña activa al actualizar la ficha. Una animación
+   de entrada aquí oculta el contenido en cada render y produce parpadeo. */
 .mtrol-personaje-sheet .mtrol-sheet-body-v2 > .tab.active {
-  animation: mtrolSectionEnter .2s ease-out both;
-}
-
-@keyframes mtrolSectionEnter {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mtrol-personaje-sheet .mtrol-sheet-body-v2 > .tab.active {
-    animation: none;
-  }
+  animation: none;
 }
 
 /* =========================

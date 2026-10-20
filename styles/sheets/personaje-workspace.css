@@ -1,0 +1,604 @@
+@container mtrol-sheet (max-width: 850px) {
+  .mtrol-personaje-sheet .mtrol-personaje-workspace > .mtrol-personaje-resources-column { padding-inline: 32px; }
+}
+
+/* Personaje only: relocated native controls retain their functional selectors. */
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-personaje-workspace {
+  display: grid;
+  grid-template-columns: minmax(185px, 1fr) minmax(540px, 2.8fr) minmax(190px, 1fr);
+  gap: 14px;
+  align-items: start;
+  min-width: 0;
+}
+
+.mtrol-personaje-workspace > :is(aside, main) { min-width: 0; }
+.mtrol-personaje-workspace .mtrol-workspace-heading {
+  margin: 0 0 10px;
+  color: #d8bd78;
+  font-size: 16px;
+  text-align: center;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-portrait {
+  width: min(100%, 190px);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 6px auto 14px;
+  padding: 16px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-nameplate {
+  width: 100%;
+  padding: 4px 0;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-name {
+  width: 100%;
+  height: 36px;
+  font-size: 24px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-tab-header { display: none; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 4px 8px;
+  gap: 0;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .mtrol-field {
+  padding: 5px 0;
+  min-width: 0;
+}
+.mtrol-personaje-workspace :is(input, select, output) { max-width: 100%; }
+.mtrol-personaje-workspace .mtrol-personaje-summary {
+  margin-top: 14px;
+  padding: 10px 8px;
+  border-top: 1px solid rgba(201, 168, 95, .3);
+}
+.mtrol-personaje-summary dl { margin: 0; }
+.mtrol-personaje-summary dt { color: #bbb09a; }
+.mtrol-personaje-identity-details { color: #bbb09a; font-size: 11px; }
+.mtrol-personaje-identity-details summary { cursor: pointer; padding-block: 6px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-panel {
+  margin: 0;
+  padding: 8px;
+}
+.mtrol-personaje-summary dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 11px;
+}
+.mtrol-personaje-summary dd { margin: 0; color: #e6c978; font-weight: 700; }
+.mtrol-personaje-summary progress { width: 100%; height: 8px; accent-color: #c9a85f; }
+.mtrol-personaje-summary small { color: #a79d8d; font-size: 10px; }
+
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card {
+  min-height: 202px;
+  padding: 20px 16px 12px;
+  grid-template-rows: 40px auto auto;
+  gap: 3px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-icon { width: 40px; height: 40px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card input { height: 34px; font-size: 25px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card > .mtrol-dharma-action {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 0;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button {
+  height: 32px;
+  font-size: 11px;
+  line-height: 30px;
+  padding: 0 8px;
+  letter-spacing: 0;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card label { font-size: 11px; }
+
+/* Premium finish: quiet surfaces, consistent separators, readable controls. */
+.mtrol-personaje-sheet .mtrol-personaje-workspace > aside {
+  padding: 8px;
+  border: 1px solid rgba(201, 168, 95, .2);
+  background: linear-gradient(180deg, rgba(10, 11, 13, .7), rgba(5, 6, 8, .35));
+  border-radius: 5px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-workspace-heading {
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(201, 168, 95, .38);
+  font-size: 17px;
+  font-weight: 500;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-name { font-size: 27px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .mtrol-field {
+  padding-block: 9px;
+  border-bottom: 1px solid rgba(201, 168, 95, .12);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .mtrol-field label {
+  font-size: 10px;
+  letter-spacing: .09em;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium :is(input, select, output) { font-size: 14px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-summary dl > div { font-size: 12px; margin-block: 9px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card {
+  min-height: 202px;
+  grid-template-rows: 44px auto auto;
+  padding-top: 14px;
+  padding-bottom: 10px;
+  background-color: rgba(7, 8, 10, .4);
+  box-shadow: none;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-icon {
+  position: relative;
+  overflow: hidden;
+  width: 54px;
+  height: 54px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-icon img {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 300%;
+  height: 300%;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  transform: translate(var(--symbol-x, 0%), var(--symbol-y, 0%));
+}
+.mtrol-personaje-workspace [data-attr="fuerza"] { --symbol-x: -33.333333%; }
+.mtrol-personaje-workspace [data-attr="destreza"] { --symbol-x: -66.666667%; }
+.mtrol-personaje-workspace [data-attr="inteligencia"] { --symbol-y: -33.333333%; }
+.mtrol-personaje-workspace [data-attr="voluntad"] { --symbol-x: -33.333333%; --symbol-y: -33.333333%; }
+.mtrol-personaje-workspace [data-attr="percepcion"] { --symbol-x: -66.666667%; --symbol-y: -33.333333%; }
+.mtrol-personaje-workspace [data-attr="carisma"] { --symbol-y: -66.666667%; }
+.mtrol-personaje-workspace [data-attr="aura"] { --symbol-x: -33.333333%; --symbol-y: -66.666667%; }
+.mtrol-personaje-workspace [data-attr="suerte"] { --symbol-x: -66.666667%; --symbol-y: -66.666667%; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card input { height: 36px; font-size: 28px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card label {
+  font-family: Arial, sans-serif;
+  font-size: 11px;
+  letter-spacing: .03em;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-main .mtrol-action-formula {
+  color: #c5bda9;
+  font-size: 10px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button {
+  font-family: Georgia, serif;
+  height: 32px;
+  line-height: 30px;
+  font-size: 11px;
+  font-weight: 600;
+  background-size: 100% 355%;
+  background-position: center 22%;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button.mtrol-dharma-prepare {
+  background-image: url("../../assets/ui/personaje-polish/mt-button-dharma.png");
+  background-size: 100% auto;
+  background-position: center;
+  color: #f7e3aa;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button.mtrol-action-execute {
+  background-position: center 78%;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-prepare > i { display: none; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button:focus-visible {
+  outline: 1px solid #e3c57b;
+  outline-offset: 1px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-resources-column .mtrol-destiny-stat,
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-resources-column .mtrol-hero-condition {
+  padding: 12px 4px;
+  border-top: 1px solid rgba(201, 168, 95, .28);
+  background: transparent;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-resources-column :is(.mtrol-destiny-heading label, .mtrol-hero-condition-heading span) {
+  font-size: 12px;
+  color: #e5ddca;
+  text-transform: uppercase;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-resources-column :is(.mtrol-destiny-segment, .mtrol-hero-condition-segment) { height: 10px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-resources-column .mtrol-vital-top {
+  justify-content: space-between;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-resources-column .mtrol-vital-top label { font-size: 13px; }
+.mtrol-personaje-sheet .mtrol-progression-identity { padding: 14px; margin-block: 12px; }
+.mtrol-personaje-sheet .mtrol-progression-identity .mtrol-field { margin-block: 10px; }
+
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-vitals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: none;
+  gap: 18px;
+  margin: 0 0 18px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-vital {
+  grid-template-columns: 16px minmax(0, 1fr);
+  min-width: 0;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-vital-icon {
+  width: 34px;
+  height: 34px;
+  transform: translateX(8px);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-vital-top { gap: 4px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-vital-current { gap: 2px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-vital-field { width: 30px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-destiny-stat {
+  margin: 12px 0;
+  padding: 8px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-destiny-heading :is(label, strong) { font-size: 11px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-destiny-segment { height: 8px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-conditions {
+  width: 100%;
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-condition { padding: 8px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-condition-heading,
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-condition-heading strong { font-size: 11px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-condition-segment { height: 8px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-resource-admin-grid { grid-template-columns: minmax(0, 1fr); }
+
+@container mtrol-sheet (max-width: 1000px) {
+  .mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-personaje-workspace {
+    grid-template-columns: minmax(145px, 1fr) minmax(490px, 3fr) minmax(155px, 1fr);
+    gap: 8px;
+  }
+  .mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card { padding-inline: 12px; }
+}
+/* Below the minimum useful three-column width, keep controls readable and scroll vertically. */
+@container mtrol-sheet (max-width: 850px) {
+  .mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-personaje-workspace { grid-template-columns: minmax(0, 1fr); }
+  .mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-attributes-column { grid-row: 1; }
+  .mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card { padding-inline: 8px; }
+  .mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button { padding-inline: 4px; }
+  .mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-prepare i { display: none; }
+}
+
+/* Final polish, scoped to Personaje; shared theme and other tabs are untouched. */
+.mtrol-personaje-sheet .mtrol-personaje-workspace > aside {
+  border: 0;
+  border-radius: 0;
+  background: rgba(7, 8, 10, .24);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace :is(.atributos, .identidad),
+.mtrol-personaje-sheet .mtrol-personaje-workspace :is(.atributos, .identidad):hover {
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  background: rgba(7, 8, 10, .16) !important;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace :is(.atributos, .identidad)::before,
+.mtrol-personaje-sheet .mtrol-personaje-workspace :is(.atributos, .identidad)::after { display: none; }
+
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-header {
+  display: block;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-workspace-heading {
+  position: relative;
+  padding: 0 0 17px;
+  margin: 0 0 12px;
+  border: 0;
+  font-family: var(--mtrol-font-title, Georgia), serif !important;
+  font-size: 16px !important;
+  line-height: 22px;
+  font-weight: 500;
+  letter-spacing: .08em !important;
+  text-align: center;
+  text-transform: uppercase;
+  text-shadow: none !important;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-workspace-heading > span {
+  display: inline-block;
+  color: #ceb478;
+  background: linear-gradient(180deg, #f0dfb2 8%, #c9a85f 42%, #84652f 70%, #d9bf84 96%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-workspace-heading::after,
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-section-separator::after {
+  content: "◇" !important;
+  display: block !important;
+  position: absolute;
+  inset: auto 0 0;
+  height: 12px;
+  color: #ad8e50;
+  font: 11px/12px Georgia, serif;
+  text-align: center;
+  background: linear-gradient(90deg, transparent, rgba(173, 142, 80, .36) 40%, transparent 46% 54%, rgba(173, 142, 80, .36) 60%, transparent) center / 100% 1px no-repeat;
+  pointer-events: none;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-section-separator {
+  position: relative;
+  height: 12px;
+  margin: 14px 0;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .mtrol-field {
+  border: 0;
+  padding: 4px 0;
+  gap: 3px;
+  text-align: center;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .wide {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(173, 142, 80, .15);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .mtrol-field label { font-size: 9px; color: #928979; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium :is(input, select, output) {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 2px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none;
+  color: #e6ddc6 !important;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  text-transform: uppercase;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium :is(input, select):is(:hover, :focus-visible) {
+  background: rgba(255, 244, 210, .035) !important;
+  outline: 1px solid rgba(173, 142, 80, .25);
+}
+/* Match the existing 28px class control: race output previously had auto height. */
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .mtrol-class-readonly {
+  justify-content: center;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-identidad-premium .mtrol-race-readonly {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding-block: 2px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-summary {
+  border: 0;
+  padding: 10px 0;
+  margin-top: 16px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-summary-level dd { font-size: 24px; line-height: 28px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-summary-level dt { font-size: 11px; text-transform: uppercase; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-summary-experience {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.mtrol-summary-experience > span { color: #928979; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-summary-experience small { font-size: 12px; color: #d3c5a4; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-summary-secondary > div { font-size: 11px; margin-block: 8px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-resources-column :is(.mtrol-destiny-stat, .mtrol-hero-condition) {
+  border: 0;
+  margin-block: 6px;
+  padding-block: 8px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-vitals { gap: 24px; margin-bottom: 0; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-conditions { margin-top: 0; gap: 4px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card:hover {
+  transform: none;
+  box-shadow: none;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card:hover label {
+  color: #ead59c;
+  text-shadow: none;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button {
+  transition: filter 120ms ease, transform 100ms ease;
+  box-shadow: none;
+  --attribute-action-text: #f0ddae;
+  color: var(--attribute-action-text);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button.mtrol-dharma-prepare { --attribute-action-text: #f7e3aa; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button.mtrol-action-execute:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: none;
+  box-shadow: none;
+  border: 0;
+  color: var(--attribute-action-text);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button.mtrol-action-execute:active:not(:disabled) {
+  filter: brightness(.96);
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+/* Section frames only. Non-destructive 5x5 slicing preserves corners and
+   diamond ornaments; only straight connecting runs stretch. No center fill. */
+.mtrol-personaje-sheet .mtrol-personaje-workspace :is(.mtrol-framed-identity, .mtrol-personaje-summary, .mtrol-personaje-resources-column) { position: relative; isolation: isolate; }
+.mtrol-personaje-sheet .mtrol-framed-identity { padding-bottom: 8px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-personaje-summary { padding: 24px 12px 8px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace > .mtrol-personaje-resources-column { padding: 40px 16px 18px; }
+.mtrol-personaje-sheet .mtrol-section-frame {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  container-type: inline-size; display: grid; overflow: hidden;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+}
+.mtrol-personaje-sheet .mtrol-framed-identity > .mtrol-section-frame { inset-inline: -8px; }
+.mtrol-personaje-sheet .mtrol-section-frame > i {
+  display: block; pointer-events: none; background-repeat: no-repeat;
+  background-image: var(--frame-source);
+  background-size: var(--slice-width) var(--slice-height);
+  background-position: var(--slice-x) var(--slice-y);
+}
+.mtrol-personaje-sheet .mtrol-section-frame--identity { --frame-source: url("../../assets/ui/section-frames/mt-frame-identidad.png"); --frame-unit: min(0.11037527593818984cqw, 0.24px); }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(5n + 1) { --slice-width: 726.2411347517731%; --slice-x: 6.681766704416761%; width: calc(141 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(5n + 2) { --slice-width: 426.6666666666667%; --slice-x: 25.510204081632654%; }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(5n + 3) { --slice-width: 711.1111111111111%; --slice-x: 50%; width: calc(144 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(5n + 4) { --slice-width: 426.6666666666667%; --slice-x: 74.48979591836735%; }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(5n + 5) { --slice-width: 726.2411347517731%; --slice-x: 93.31823329558324%; width: calc(141 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(n + 1):nth-child(-n + 5) { --slice-height: 595.3488372093024%; --slice-y: 3.2863849765258215%; height: calc(258 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(n + 6):nth-child(-n + 10) { --slice-height: 404.2105263157895%; --slice-y: 25.951557093425606%; }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(n + 11):nth-child(-n + 15) { --slice-height: 1097.142857142857%; --slice-y: 48.710601719197705%; height: calc(140 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(n + 16):nth-child(-n + 20) { --slice-height: 369.2307692307692%; --slice-y: 73.21428571428571%; }
+.mtrol-personaje-sheet .mtrol-section-frame--identity > i:nth-child(n + 21):nth-child(-n + 25) { --slice-height: 595.3488372093024%; --slice-y: 96.71361502347418%; height: calc(258 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--progression { --frame-source: url("../../assets/ui/section-frames/mt-frame-progresion.png"); --frame-unit: min(0.07267441860465117cqw, 0.16px); }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(5n + 1) { --slice-width: 548.4848484848485%; --slice-x: 3.0405405405405403%; width: calc(264 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(5n + 2) { --slice-width: 425.88235294117646%; --slice-x: 27.075812274368232%; }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(5n + 3) { --slice-width: 861.9047619047619%; --slice-x: 50%; width: calc(168 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(5n + 4) { --slice-width: 425.88235294117646%; --slice-x: 72.92418772563177%; }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(5n + 5) { --slice-width: 548.4848484848485%; --slice-x: 96.95945945945945%; width: calc(264 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(n + 1):nth-child(-n + 5) { --slice-height: 385.1063829787234%; --slice-y: 8.457711442786069%; height: calc(282 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(n + 6):nth-child(-n + 10) { --slice-height: 835.3846153846154%; --slice-y: 36.61087866108787%; }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(n + 11):nth-child(-n + 15) { --slice-height: 835.3846153846154%; --slice-y: 50.2092050209205%; height: calc(130 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(n + 16):nth-child(-n + 20) { --slice-height: 861.9047619047619%; --slice-y: 63.541666666666664%; }
+.mtrol-personaje-sheet .mtrol-section-frame--progression > i:nth-child(n + 21):nth-child(-n + 25) { --slice-height: 396.35036496350364%; --slice-y: 90.64039408866995%; height: calc(274 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--resources { --frame-source: url("../../assets/ui/section-frames/mt-frame-recursos.png"); --frame-unit: min(0.15527950310559005cqw, 0.34px); }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(5n + 1) { --slice-width: 930.9090909090909%; --slice-x: 20.787746170678336%; width: calc(110 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(5n + 2) { --slice-width: 731.4285714285714%; --slice-x: 33.93665158371041%; }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(5n + 3) { --slice-width: 711.1111111111111%; --slice-x: 50%; width: calc(144 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(5n + 4) { --slice-width: 731.4285714285714%; --slice-x: 66.0633484162896%; }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(5n + 5) { --slice-width: 930.9090909090909%; --slice-x: 79.21225382932167%; width: calc(110 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(n + 1):nth-child(-n + 5) { --slice-height: 673.6842105263158%; --slice-y: 1.6819571865443426%; height: calc(228 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(n + 6):nth-child(-n + 10) { --slice-height: 357.2093023255814%; --slice-y: 22.60397830018083%; }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(n + 11):nth-child(-n + 15) { --slice-height: 1097.142857142857%; --slice-y: 48.710601719197705%; height: calc(140 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(n + 16):nth-child(-n + 20) { --slice-height: 369.2307692307692%; --slice-y: 73.21428571428571%; }
+.mtrol-personaje-sheet .mtrol-section-frame--resources > i:nth-child(n + 21):nth-child(-n + 25) { --slice-height: 564.7058823529412%; --slice-y: 97.78481012658227%; height: calc(272 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame > :is(i:nth-child(7), i:nth-child(8), i:nth-child(9), i:nth-child(12), i:nth-child(13), i:nth-child(14), i:nth-child(17), i:nth-child(18), i:nth-child(19)) { background-image: none; }
+
+/* Phase 2: reversible visual polish only; controls and handlers are unchanged. */
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-workspace-heading {
+  font-size: 18px !important;
+  line-height: 24px;
+  font-weight: 700 !important;
+  letter-spacing: .065em !important;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-workspace-heading > span {
+  color: #e4c887;
+  background-image: linear-gradient(180deg, #efdbac, #d5b570 65%, #e2c389);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .atributos {
+  position: relative;
+  isolation: isolate;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .atributos > .mtrol-workspace-heading {
+  margin-bottom: 0;
+  padding-bottom: 11px;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-atributos-premium { gap: 4px; margin-top: -12px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card {
+  min-height: 220.47px; /* Baseline actual 204.140625px + 8%. */
+  grid-template-rows: 47.52px auto auto;
+  padding-inline: 12px;
+  /* Horizontal gap savings add 4px per cell; subtract this from art scaling
+     to grow the original visible art exactly 8%, without transform/hitbox spill. */
+  background-size: calc(108% - 4.32px) 100%;
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-icon { width: 58.32px; height: 58.32px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card input { height: 38.88px; font-size: 30.24px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card label { font-size: 11.88px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-action-formula { font-size: 10.8px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card .mtrol-dharma-action button {
+  height: 34.56px;
+  line-height: 32.56px;
+  font-size: 11.88px;
+}
+.mtrol-personaje-sheet .mtrol-framed-identity > .mtrol-section-frame {
+  inset: -8px -8px -4px;
+  --frame-unit: min(.1103752759cqw, .22px);
+  opacity: .72;
+}
+.mtrol-personaje-sheet .mtrol-personaje-summary > .mtrol-section-frame {
+  inset: -4px -6px -2px;
+  --frame-unit: min(.0726744186cqw, .085px);
+  opacity: .72;
+}
+.mtrol-personaje-sheet .mtrol-section-frame--resources {
+  inset: -4px 0 -8px;
+  --frame-unit: min(.1552795031cqw, .18px);
+  opacity: .72;
+}
+.mtrol-personaje-sheet .mtrol-section-frame--attributes {
+  inset: 0 0 4px;
+  --frame-unit: .035px;
+  opacity: .3;
+}
+@container mtrol-sheet (max-width: 850px) {
+  .mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-attribute-card { padding-inline: 8px; }
+}
+
+/* Approved assets integration: no asset tint, overlay or hover animation. */
+.mtrol-personaje-sheet .mtrol-section-frame--attributes {
+  --frame-source: url("../../assets/ui/personaje-polish/mt-frame-atributos.png");
+  --frame-unit: .18px;
+  inset: -8px 0 4px;
+  opacity: 1;
+}
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(5n + 1) { --slice-width: 548.4848484848485%; --slice-x: 3.0405405405405403%; width: calc(264 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(5n + 2) { --slice-width: 517.1428571428571%; --slice-x: 25.684931506849313%; }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(5n + 3) { --slice-width: 502.77777777777777%; --slice-x: 50%; width: calc(288 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(5n + 4) { --slice-width: 517.1428571428571%; --slice-x: 74.31506849315069%; }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(5n + 5) { --slice-width: 548.4848484848485%; --slice-x: 96.95945945945945%; width: calc(264 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(n + 1):nth-child(-n + 5) { --slice-height: 537.6237623762377%; --slice-y: 5.429864253393665%; height: calc(202 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(n + 6):nth-child(-n + 10) { --slice-height: 472.17391304347825%; --slice-y: 29.205607476635514%; }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(n + 11):nth-child(-n + 15) { --slice-height: 835.3846153846154%; --slice-y: 50.2092050209205%; height: calc(130 * var(--frame-unit)); }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(n + 16):nth-child(-n + 20) { --slice-height: 861.9047619047619%; --slice-y: 63.541666666666664%; }
+.mtrol-personaje-sheet .mtrol-section-frame--attributes > i:nth-child(n + 21):nth-child(-n + 25) { --slice-height: 396.35036496350364%; --slice-y: 90.64039408866995%; height: calc(274 * var(--frame-unit)); }
+
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-action button.mtrol-dharma-prepare,
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-action button.mtrol-dharma-prepare:is(:hover, :focus, :focus-visible, :active, :disabled) {
+  background: transparent url("../../assets/ui/personaje-polish/mt-button-dharma.png") center / 100% auto no-repeat;
+  color: var(--attribute-action-text);
+  border: 0;
+  box-shadow: none !important;
+  filter: none;
+  transform: none;
+  transition: none;
+  animation: none;
+  text-shadow: 0 1px 2px #000;
+}
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare:not(:disabled) { cursor: pointer; }
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare:disabled { cursor: not-allowed; opacity: .58; }
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare::before,
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare::after { content: none !important; display: none !important; }
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare:focus:not(:focus-visible) { outline: none; }
+.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare:focus-visible { outline: 1px solid #c2a565; outline-offset: -2px; }
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-vital .mtrol-vital-icon-image {
+  width: 38px; height: 38px; max-width: none; max-height: none;
+  object-fit: contain;
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+}
+.mtrol-personaje-sheet .mtrol-personaje-workspace .mtrol-hero-vital.mp .mtrol-vital-icon-image { width: 40px; height: 40px; }
+
+/* Institutional seal occupies only the existing empty area below Resources.
+   Absolute placement preserves the resource block and all grid tracks. */
+.mtrol-personaje-sheet .mtrol-personaje-resources-column > .mtrol-institutional-signature {
+  position: absolute;
+  top: calc(100% + 24px);
+  left: 50%;
+  width: 190px;
+  max-width: calc(100% - 16px);
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
+  user-select: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  opacity: 1;
+}
+@container mtrol-sheet (max-width: 850px) {
+  /* The stacked layout has no lower-right empty area; do not create a new row. */
+  .mtrol-personaje-sheet .mtrol-personaje-resources-column > .mtrol-institutional-signature { display: none; }
+}

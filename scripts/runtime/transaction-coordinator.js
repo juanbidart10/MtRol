@@ -118,6 +118,14 @@ export class TransactionCoordinator {
       const assertAuthority = () => authorityContext
         ? this.authority?.validateWriteContext(authorityContext)
         : true;
+      const checkpoint = async (name, data = {}) => {
+        assertAuthority();
+        return store.update(target, transactionId, receipt => {
+          receipt.checkpoints ??= {};
+          receipt.checkpoints[name] = { at: Date.now(), ...clone(data) };
+          return receipt;
+        });
+      };
       const compactReplay = replayCompactReceipt(existing);
       if (compactReplay.handled) return clone(compactReplay.result);
       if (existing?.status === "completed") return clone(existing.result);
@@ -134,7 +142,12 @@ export class TransactionCoordinator {
           // must reconstruct success from their durable evidence instead.
           if (recoveryInput.result?.reasonCode === "RECOVERY_REQUIRED" &&
               recoveryInput.result?.status === "recovery-required") recoveryInput.result = null;
-          const recovered = await reconcile(recoveryInput, { assertAuthority, transactionId });
+          const recovered = await reconcile(recoveryInput, {
+            assertAuthority,
+            authorityContext,
+            checkpoint,
+            transactionId
+          });
           if (recovered?.resolved) {
             assertAuthority();
             await store.complete(target, transactionId, recovered.result);
@@ -165,11 +178,6 @@ export class TransactionCoordinator {
           prepared: clone(prepared),
           checkpoints: {}
         });
-        const checkpoint = async (name, data = {}) => { assertAuthority(); return store.update(target, transactionId, receipt => {
-          receipt.checkpoints ??= {};
-          receipt.checkpoints[name] = { at: Date.now(), ...clone(data) };
-          return receipt;
-        }); };
         applyEntered = true;
         const result = await apply({ prepared, checkpoint, transactionId, assertAuthority });
         assertAuthority();

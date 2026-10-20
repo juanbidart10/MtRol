@@ -16,7 +16,7 @@ test("PersonajeSheet conserva resize bidimensional con mínimos explícitos", as
     readFile(resizePath, "utf8")
   ]);
 
-  assert.match(sheet, /MTROL_PERSONAJE_INITIAL_WIDTH = 700/);
+  assert.match(sheet, /MTROL_PERSONAJE_INITIAL_WIDTH = 1100/);
   assert.match(sheet, /MTROL_PERSONAJE_MIN_WIDTH = 480/);
   assert.match(sheet, /MTROL_PERSONAJE_MIN_HEIGHT = 520/);
   assert.match(sheet, /resizable:\s*true/);

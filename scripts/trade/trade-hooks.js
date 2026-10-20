@@ -37,7 +37,10 @@ import {
   updateItemDispatcher,
   updateTokenDispatcher
 } from "../core/hook-dispatcher.js";
-import { getTradeReservedQuantity } from "./trade-reservation-boundary.js";
+import {
+  getTradeReservedQuantity,
+  isAuthorizedReservationOwnerDelete
+} from "./trade-reservation-boundary.js";
 import { logger } from "../utils/logger.js";
 
 let registered = false;
@@ -100,13 +103,17 @@ export function preventReservedTradeItemMutation(item, changes = {}, options = {
 }
 
 export function preventReservedTradeItemDeletion(item, options = {}) {
-  if (isTradeMutation(options)) return true;
   const actorUuid = item?.parent?.uuid ?? item?.actor?.uuid ?? null;
   const itemReference = {
     itemUuid: item?.uuid ?? null,
     itemId: item?.id ?? null
   };
-  return !actorUuid || getTradeReservedQuantity(actorUuid, itemReference) <= 0;
+  if (!actorUuid) return true;
+  if (options?.mtrolReservationOwnerDeleteToken) {
+    return isAuthorizedReservationOwnerDelete(actorUuid, itemReference, options);
+  }
+  if (getTradeReservedQuantity(actorUuid, itemReference) <= 0) return true;
+  return isAuthorizedReservationOwnerDelete(actorUuid, itemReference, options);
 }
 
 export function registerTradeLifecycleHooks() {

@@ -207,6 +207,9 @@ import {
   prepareExecutableItemData,
   prepareItemImageData,
   prepareProgressionEvaluationForSheet,
+  prepareProgressionBenefits,
+  prepareProgressionConditions,
+  prepareCanonicalDevelopment,
   toNumber
 } from "./personaje-sheet-view-model.js";
 
@@ -238,7 +241,7 @@ const { ActorSheet } = foundry.appv1.sheets;
 
 const MTROL_FALLBACK_ACTOR_IMG = "icons/svg/mystery-man.svg";
 const MTROL_FALLBACK_ITEM_IMG = "icons/svg/item-bag.svg";
-const MTROL_PERSONAJE_INITIAL_WIDTH = 700;
+const MTROL_PERSONAJE_INITIAL_WIDTH = 1100;
 const MTROL_PERSONAJE_MIN_WIDTH = 480;
 const MTROL_PERSONAJE_MIN_HEIGHT = 520;
 const MTROL_PERSONAJE_TOP_FALLBACK = 40;
@@ -448,6 +451,9 @@ export class PersonajeSheet extends ActorSheet {
       evaluateProgression(this.actor),
       this._mtrolSelectedProgressionRequirementKey
     );
+    context.mtrolProgressionBenefits = prepareProgressionBenefits(this.actor, context.progressionEvaluation);
+    context.mtrolProgressionConditions = prepareProgressionConditions(this.actor.system?.recursos);
+    context.mtrolCanonicalDevelopment = prepareCanonicalDevelopment(this.actor);
     const attributePoints = Math.max(0, Number(
       this.actor.system?.pendingAdvancement?.attributePoints ?? 0
     ) || 0);
@@ -494,6 +500,7 @@ export class PersonajeSheet extends ActorSheet {
         levelName: getOrbLevelName(orb.level),
         passiveName: definition?.passiveName ?? "",
         passiveDescription: definition?.passiveDescription ?? "",
+        img: definition?.img ?? null,
         rollBonus: Number(orb.level) === 5 ? 5 : Number(orb.level) === 4 ? 2 : 0,
         typeOptions: orbDefinitions.map(option => ({
           value: option.id,
@@ -972,7 +979,23 @@ export class PersonajeSheet extends ActorSheet {
 
     html.find(".progresion-requirements [data-requirement-key]")
       .off("click")
-      .on("click", this._onProgressionRequirementSelect.bind(this));
+      .on("click", this._onProgressionRequirementSelect.bind(this))
+      .off("keydown.mtrolProgression")
+      .on("keydown.mtrolProgression", event => {
+        if (!["Enter", " "].includes(event.key)) return;
+        event.preventDefault();
+        this._onProgressionRequirementSelect(event);
+      });
+
+    // Disclosure state belongs to this sheet instance, never to the Actor.
+    html.find(".mtrol-tab-progresion details").each((_index, element) => {
+      const key = element.className;
+      element.open = this._mtrolProgressionDisclosures?.[key] === true;
+      element.addEventListener("toggle", () => {
+        this._mtrolProgressionDisclosures ??= {};
+        this._mtrolProgressionDisclosures[key] = element.open;
+      });
+    });
 
     html.find(".mtrol-spend-pending-attribute")
       .off("click")
@@ -1753,6 +1776,8 @@ export class PersonajeSheet extends ActorSheet {
     const key = String(event.currentTarget.dataset.requirementKey ?? "");
     if (!key) return false;
     this._mtrolSelectedProgressionRequirementKey = key;
+    this._mtrolProgressionDisclosures ??= {};
+    this._mtrolProgressionDisclosures["progresion-section progresion-requirement-detail"] = true;
     this.render(true);
     return true;
   }

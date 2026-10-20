@@ -252,8 +252,9 @@
 }
 
 .mtrol-personaje-sheet .mtrol-hero-nameplate::before {
-  top: 0;
-  background-image: url("../../assets/ui/personaje-premium/header/name-divider-top.png");
+  display: none;
+  content: none;
+  background-image: none;
 }
 
 .mtrol-personaje-sheet .mtrol-hero-nameplate::after {
@@ -388,6 +389,71 @@
   background: linear-gradient(90deg, #9a742d, #e1c269);
   border-color: rgba(232, 205, 127, .76);
   box-shadow: 0 0 5px rgba(201, 168, 95, .36);
+}
+
+.mtrol-personaje-sheet .mtrol-hero-conditions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: calc(100% - 8px);
+  max-width: 470px;
+  margin-top: 5px;
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition {
+  min-width: 0;
+  padding: 3px 6px;
+  background: rgba(5, 6, 8, .36);
+  border-left: 1px solid rgba(201, 168, 95, .18);
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  color: #a79d8d;
+  font-size: 9px;
+  line-height: 12px;
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition-heading strong {
+  font-size: 9px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition-segments {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  margin-top: 3px;
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition-segment {
+  height: 4px;
+  background: rgba(100, 91, 73, .24);
+  border: 1px solid rgba(201, 168, 95, .2);
+  transform: skewX(-14deg);
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition-segment.is-editable {
+  cursor: pointer;
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition-segment.is-editable:hover {
+  border-color: rgba(255, 231, 163, .82);
+  filter: brightness(1.18);
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition.corrupcion .is-active {
+  background: #84629b;
+  border-color: #ae8bc4;
+}
+
+.mtrol-personaje-sheet .mtrol-hero-condition.estres .is-active {
+  background: #873b4a;
+  border-color: #c5818c;
 }
 
 .mtrol-personaje-sheet .mtrol-hero-vitals {
@@ -683,7 +749,7 @@
   color: var(--mtrol-muted);
 }
 
-/* Attributes: color is an accent, never a surface. */
+/* Attributes: MT card art with dynamic HTML content. */
 
 .mtrol-personaje-sheet .mtrol-atributos-premium {
   display: grid;
@@ -708,21 +774,25 @@
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card {
-  min-height: 132px;
-  padding: 11px;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 9px;
-  background: rgba(7, 8, 10, .3);
+  min-width: 0;
+  min-height: 238px;
+  padding: 28px 12px 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 68px minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  color: #e8d9b2;
+  background: url("../../assets/ui/attributes/card-atributo-base.png") center / 100% 100% no-repeat;
   border: 0;
-  border-top: 1px solid rgba(var(--attribute-rgb), .35);
-  border-radius: 2px;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, .2);
+  border-radius: 0;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .28);
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card::before {
-  inset: 0;
-  background: linear-gradient(90deg, rgba(var(--attribute-rgb), .07), transparent 42%);
-  border-radius: 0;
+  display: none;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card::after {
@@ -731,100 +801,139 @@
 
 .mtrol-personaje-sheet .mtrol-attribute-card:hover {
   transform: translateY(-1px);
-  background: rgba(10, 11, 13, .48);
-  border-color: rgba(var(--attribute-rgb), .62);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, .28);
+  background: url("../../assets/ui/attributes/card-atributo-base.png") center / 100% 100% no-repeat;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, .34);
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-icon {
-  width: 34px;
-  height: 34px;
-  color: rgb(var(--attribute-rgb));
-  background: rgba(0, 0, 0, .28);
-  border-color: rgba(var(--attribute-rgb), .42);
-  font-size: 14px;
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   box-shadow: none;
-  text-shadow: 0 0 8px rgba(var(--attribute-rgb), .3);
+  text-shadow: none;
+}
+
+.mtrol-personaje-sheet .mtrol-attribute-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border: 0;
+  border-radius: 0;
+  filter: none;
+  box-shadow: none;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card:hover .mtrol-attribute-icon {
-  color: rgb(var(--attribute-rgb));
-  box-shadow: 0 0 8px rgba(var(--attribute-rgb), .18);
+  box-shadow: none;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-main {
-  grid-template-columns: minmax(0, 1fr) 42px;
-  gap: 3px 7px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "value" "label" "formula";
+  justify-items: center;
   align-items: center;
+  gap: 2px;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card label {
-  color: #c9c0ae;
-  font-size: 10px;
+  grid-area: label;
+  color: #ead59c;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-shadow: 0 1px 2px #000;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card input {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  width: 42px;
-  height: 34px;
-  color: #ead28e !important;
-  background: rgba(0, 0, 0, .42) !important;
-  border: 1px solid rgba(var(--attribute-rgb), .34) !important;
-  border-radius: 3px !important;
-  font-size: 19px;
+  grid-area: value;
+  width: 64px;
+  height: 44px;
+  color: #f4d77f !important;
+  background: rgba(3, 3, 3, .46) !important;
+  border: 1px solid rgba(206, 159, 63, .48) !important;
+  border-radius: 4px !important;
+  font-size: 27px;
+  line-height: 1;
   box-shadow: none !important;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-main .mtrol-action-formula {
-  grid-column: 1;
-  color: #8f897e;
-  font-size: 8px;
+  grid-area: formula;
+  color: #aaa18e;
+  font-size: 9px;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card > .mtrol-dharma-action {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(var(--attribute-rgb), .2);
+  grid-template-columns: minmax(0, 13fr) minmax(0, 7fr);
+  gap: 3px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+}
+
+.mtrol-personaje-sheet .mtrol-attribute-card .mtrol-dharma-prepare > i {
+  display: none;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card .mtrol-dharma-action button {
-  height: 29px;
-  padding: 0 6px;
-  border-radius: 2px;
-  font-size: 9px;
-  line-height: 27px;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 2px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+  transition: filter .14s ease, transform .08s ease;
 }
 
 .mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare {
-  color: #211507;
-  background: linear-gradient(180deg, #c9a65f 0%, #9a712f 100%);
-  border-color: #dfc17b;
-  box-shadow: inset 0 1px 0 rgba(255, 239, 183, .36), 0 1px 2px rgba(0, 0, 0, .36);
-}
-
-.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare:hover:not(:disabled),
-.mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare:focus-visible:not(:disabled) {
-  color: #160e04;
-  background: linear-gradient(180deg, #d8b872 0%, #ae8139 100%);
-  border-color: #efd38c;
-  box-shadow: inset 0 1px 0 rgba(255, 246, 205, .46), 0 1px 3px rgba(0, 0, 0, .4);
+  color: #f2d68c;
+  background-image: url("../../assets/ui/attributes/account tabs normal active.png");
+  background-repeat: no-repeat;
+  background-position: center top;
+  background-size: 100% 200%;
+  box-shadow: none;
 }
 
 .mtrol-personaje-sheet .mtrol-tab-personaje .mtrol-attribute-card .mtrol-dharma-prepare:disabled {
-  color: rgba(39, 29, 14, .78);
-  background: linear-gradient(180deg, #9d8552 0%, #72592d 100%);
-  border-color: rgba(190, 160, 96, .72);
-  box-shadow: inset 0 1px 0 rgba(235, 211, 151, .18);
-  opacity: .55;
+  color: rgba(226, 201, 137, .72);
+  background-image: url("../../assets/ui/attributes/account tabs normal active.png");
+  background-position: center top;
+  background-size: 100% 200%;
+  box-shadow: none;
+  opacity: .58;
 }
 
 .mtrol-personaje-sheet .mtrol-attribute-card .mtrol-action-execute {
   color: #f0ddae;
-  background: linear-gradient(180deg, rgba(113, 29, 34, .86), rgba(55, 12, 16, .9));
-  border-color: rgba(201, 168, 95, .5);
-  font-size: 10px;
+  background-image: url("../../assets/ui/attributes/account tabs normal active.png");
+  background-repeat: no-repeat;
+  background-position: center bottom;
+  background-size: 100% 200%;
+  font-size: 11px;
+}
+
+.mtrol-personaje-sheet .mtrol-attribute-card .mtrol-dharma-action button:not(.mtrol-dharma-prepare):hover:not(:disabled),
+.mtrol-personaje-sheet .mtrol-attribute-card .mtrol-dharma-action button:not(.mtrol-dharma-prepare):focus-visible:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.mtrol-personaje-sheet .mtrol-attribute-card .mtrol-dharma-action button:not(.mtrol-dharma-prepare):active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 /* Identity: one quiet dossier rather than six nested cards. */

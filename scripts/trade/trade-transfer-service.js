@@ -6,7 +6,8 @@ import {
   normalizeEquippedFlag
 } from "../items/item-invariants.js";
 import { transactionCoordinator } from "../runtime/runtime-foundation.js";
-import { tradeReceiptScope } from "./trade-runtime-repository.js";
+import { authorityService } from "../core/authority-service.js";
+import { sharedReservationLedger, tradeReceiptScope } from "./trade-runtime-repository.js";
 
 const PARTICIPANT_KEYS = Object.freeze(["participantA", "participantB"]);
 
@@ -21,6 +22,24 @@ function requiredString(value, label) {
   const result = String(value ?? "").trim();
   if (!result) throw new Error(`Falta ${label}.`);
   return result;
+}
+
+function tradeReservationOperationId(plan, entry) {
+  return `trade:${requiredString(plan?.sessionId, "sessionId")}:${requiredString(entry?.participantKey, "participantKey")}:${requiredString(entry?.item?.uuid, "itemUuid")}`;
+}
+
+async function authorizeCanonicalTradeSourceDelete(plan, entry, deleteEffect) {
+  const operationId = tradeReservationOperationId(plan, entry);
+  const reservation = sharedReservationLedger.get(operationId);
+  const authorityContext = authorityService.createWriteContext();
+  return sharedReservationLedger.withReservationOwnerDeleteAuthorization({
+    operationId,
+    domain: "trade",
+    actorUuid: entry.sourceActor.uuid,
+    itemUuid: entry.item.uuid,
+    fingerprint: reservation?.fingerprint,
+    authorityContext
+  }, deleteEffect);
 }
 
 function findItem(actor, reference) {
@@ -318,9 +337,14 @@ async function verifyPlanState(plan, checkpoints = {}, createdForEntry = new Map
 }
 
 export class TradeTransferCoordinator {
-  constructor({ coordinator = transactionCoordinator, receiptScope = tradeReceiptScope } = {}) {
+  constructor({
+    coordinator = transactionCoordinator,
+    receiptScope = tradeReceiptScope,
+    authorizeSourceDelete = null
+  } = {}) {
     this.coordinator = coordinator;
     this.receiptScope = receiptScope;
+    this.authorizeSourceDelete = authorizeSourceDelete;
   }
 
   getReceipt(executionId) {
@@ -429,11 +453,18 @@ export class TradeTransferCoordinator {
           const currentQuantity = current ? getItemQuantity(current) : 0;
           if (currentQuantity === entry.sourceQuantity) {
             if (entry.remainingQuantity === 0) {
-              await entry.sourceActor.deleteEmbeddedDocuments(
-                "Item",
-                [entry.item.id],
-                { render: false, mtrolTradeExecutionId: plan.executionId }
+              const deleteEffect = authorizationOptions => entry.sourceActor.deleteEmbeddedDocuments(
+                "Item", [entry.item.id], {
+                  render: false,
+                  mtrolTradeExecutionId: plan.executionId,
+                  ...authorizationOptions
+                }
               );
+              if (this.authorizeSourceDelete) {
+                await this.authorizeSourceDelete(plan, entry, deleteEffect);
+              } else {
+                await deleteEffect({});
+              }
               mutations.sources.push({ kind: "deleted", entry });
             } else {
               await entry.sourceActor.updateEmbeddedDocuments("Item", [{
@@ -486,4 +517,6 @@ export class TradeTransferCoordinator {
   }
 }
 
-export const tradeTransferCoordinator = new TradeTransferCoordinator();
+export const tradeTransferCoordinator = new TradeTransferCoordinator({
+  authorizeSourceDelete: authorizeCanonicalTradeSourceDelete
+});

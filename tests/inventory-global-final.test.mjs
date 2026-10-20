@@ -257,7 +257,7 @@ test("PersonajeSheet no conserva subrayados ornamentales de títulos", async () 
   assert.doesNotMatch(personaje, /\.mtrol-section-title\s*\{[\s\S]*?border-bottom:\s*1px/);
   assert.doesNotMatch(premium, /\.mtrol-main-tabs \.item\s*\{[\s\S]*?border-bottom:\s*1px/);
   assert.doesNotMatch(premium, /\.mtrol-tab-personaje \.mtrol-tab-header\s*\{[\s\S]*?border-bottom:\s*1px/);
-  assert.doesNotMatch(progresion, /\.progresion-section-header\s*\{[\s\S]*?border-bottom:\s*1px/);
+  assert.doesNotMatch(progresion, /\.progresion-section-header\s*\{[^}]*border-bottom:\s*1px/);
   assert.match(premium, /\.mtrol-hero-nameplate::after\s*\{[\s\S]*?display:\s*none/);
   assert.match(premium, /\.mtrol-master-header::before\s*\{[\s\S]*?display:\s*none/);
   assert.match(premium, /:is\(h1, h2, h3, h4, h5, h6\)::before[\s\S]*?content:\s*none/);

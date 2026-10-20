@@ -26,19 +26,78 @@ const {
   configureTradeReservationBoundary
 } = await import("../scripts/trade/trade-reservation-boundary.js");
 const {
+  RESERVATION_STATES,
+  SharedReservationLedger
+} = await import("../scripts/runtime/shared-reservation-ledger.js");
+const {
   adjustCompetenceLevel
 } = await import("../scripts/progression/competence-level-service.js");
 
 const reservations = new Map();
 
-configureTradeReservationBoundary({
-  getReservedQuantity(actorUuid, reference) {
-    const itemUuid = String(reference?.itemUuid ?? "").trim();
-    const itemId = String(reference?.itemId ?? "").trim();
-    if (!itemUuid && !itemId) throw new TypeError("La reserva necesita itemUuid o itemId.");
-    return reservations.get(itemUuid || `${actorUuid}::${itemId}`) ?? 0;
-  }
-});
+function configureLegacyBoundary(extra = {}) {
+  configureTradeReservationBoundary({
+    getReservedQuantity(actorUuid, reference) {
+      const itemUuid = String(reference?.itemUuid ?? "").trim();
+      const itemId = String(reference?.itemId ?? "").trim();
+      if (!itemUuid && !itemId) throw new TypeError("La reserva necesita itemUuid o itemId.");
+      return reservations.get(itemUuid || `${actorUuid}::${itemId}`) ?? 0;
+    },
+    ...extra
+  });
+}
+
+configureLegacyBoundary();
+
+function configureLedgerBoundary(ledger) {
+  configureLegacyBoundary({
+    getGlobalReservedQuantity(actorUuid, reference) {
+      return ledger.reservedQuantity(actorUuid, reference?.itemUuid ?? reference?.itemId);
+    },
+    isAuthorizedReservationOwnerDelete(actorUuid, reference, options) {
+      return ledger.consumeReservationOwnerDeleteAuthorization(
+        options?.mtrolReservationOwnerDeleteToken,
+        { actorUuid, itemUuid: reference?.itemUuid ?? reference?.itemId }
+      );
+    }
+  });
+}
+
+function createReservationLedger({
+  operationId = "ground:tx-a",
+  domain = "ground",
+  actorUuid = "Actor.actor-1",
+  itemUuid = "Actor.actor-1.Item.item-1",
+  state = RESERVATION_STATES.COMMITTING,
+  fingerprint = "fingerprint-a"
+} = {}) {
+  const authority = {
+    validateWriteContext(context) {
+      if (context?.generation !== "1:gm") throw new Error("stale authority");
+      return true;
+    }
+  };
+  const ledger = new SharedReservationLedger({ authority });
+  ledger.hydrate({ reservations: {
+    [operationId]: {
+      operationId, domain, actorUuid, itemUuid, quantity: 1, state, fingerprint,
+      authorityGeneration: "1:gm", revision: 1, evidence: {}, createdAt: 1, updatedAt: 2
+    }
+  } });
+  return ledger;
+}
+
+function ownerAuthorizationInput(overrides = {}) {
+  return {
+    operationId: "ground:tx-a",
+    domain: "ground",
+    actorUuid: "Actor.actor-1",
+    itemUuid: "Actor.actor-1.Item.item-1",
+    fingerprint: "fingerprint-a",
+    authorityContext: { generation: "1:gm" },
+    ...overrides
+  };
+}
 
 assert.equal(preUpdateItemDispatcher.subscribe(
   "trade.reservation-guard",
@@ -46,7 +105,10 @@ assert.equal(preUpdateItemDispatcher.subscribe(
   { priority: 5, critical: true }
 ), true);
 
-test.beforeEach(() => reservations.clear());
+test.beforeEach(() => {
+  reservations.clear();
+  configureLegacyBoundary();
+});
 
 function applyChanges(item, changes) {
   for (const [path, value] of Object.entries(changes)) {
@@ -193,6 +255,166 @@ test("preDeleteItem bloquea un Item reservado", () => {
   reservations.set(item.uuid, 3);
 
   assert.equal(preventReservedTradeItemDeletion(item), false);
+});
+
+test("P0 reserva Ground COMMITTING permite sólo el delete emitido por su propietario", async () => {
+  const item = createEmbeddedItem({ system: { cantidad: 1 } });
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+  let allowed = false;
+
+  await ledger.withReservationOwnerDeleteAuthorization(
+    ownerAuthorizationInput(),
+    async options => { allowed = preventReservedTradeItemDeletion(item, options); }
+  );
+
+  assert.equal(allowed, true);
+});
+
+test("P0 token ausente o inventado no autoriza el delete reservado", () => {
+  const item = createEmbeddedItem({ system: { cantidad: 1 } });
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+
+  assert.equal(preventReservedTradeItemDeletion(item), false);
+  assert.equal(preventReservedTradeItemDeletion(item, {
+    mtrolReservationOwnerDeleteToken: "forged-by-client"
+  }), false);
+});
+
+test("P0 una autorización válida se consume una sola vez", async () => {
+  const item = createEmbeddedItem({ system: { cantidad: 1 } });
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+
+  await ledger.withReservationOwnerDeleteAuthorization(
+    ownerAuthorizationInput(),
+    async options => {
+      assert.equal(preventReservedTradeItemDeletion(item, options), true);
+      assert.equal(preventReservedTradeItemDeletion(item, options), false);
+    }
+  );
+});
+
+test("P0 TX-B no puede consumir la reserva Ground de TX-A", async () => {
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+
+  await assert.rejects(
+    ledger.withReservationOwnerDeleteAuthorization(
+      ownerAuthorizationInput({ operationId: "ground:tx-b" }),
+      async () => assert.fail("TX-B no debe alcanzar el delete")
+    )
+  );
+});
+
+test("P0 autorización de TX-A queda limitada al Actor e Item reservados", async () => {
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+  const wrongItem = createEmbeddedItem({ id: "item-2", system: { cantidad: 1 } });
+  const wrongActorItem = createEmbeddedItem({ system: { cantidad: 1 } });
+  wrongActorItem.parent = { uuid: "Actor.actor-2" };
+  wrongActorItem.uuid = "Actor.actor-2.Item.item-1";
+
+  await ledger.withReservationOwnerDeleteAuthorization(
+    ownerAuthorizationInput(),
+    async options => {
+      assert.equal(preventReservedTradeItemDeletion(wrongItem, options), false);
+      assert.equal(preventReservedTradeItemDeletion(wrongActorItem, options), false);
+    }
+  );
+});
+
+test("P0 identidad Ground sin reserva durable no obtiene autorización", async () => {
+  const ledger = createReservationLedger();
+  ledger.hydrate({ reservations: {} });
+  configureLedgerBoundary(ledger);
+
+  await assert.rejects(
+    ledger.withReservationOwnerDeleteAuthorization(
+      ownerAuthorizationInput(),
+      async () => assert.fail("una reserva ausente no debe alcanzar el delete")
+    )
+  );
+});
+
+test("P0 fingerprint stale no obtiene autorización", async () => {
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+
+  await assert.rejects(
+    ledger.withReservationOwnerDeleteAuthorization(
+      ownerAuthorizationInput({ fingerprint: "stale-fingerprint" }),
+      async () => assert.fail("un fingerprint stale no debe alcanzar el delete")
+    )
+  );
+});
+
+test("P0 sólo COMMITTING puede emitir autorización destructiva", async () => {
+  for (const state of [
+    RESERVATION_STATES.RESERVED,
+    RESERVATION_STATES.COMMITTED,
+    RESERVATION_STATES.ROLLED_BACK,
+    RESERVATION_STATES.RELEASED,
+    RESERVATION_STATES.RECOVERY_REQUIRED
+  ]) {
+    const ledger = createReservationLedger({ state });
+    configureLedgerBoundary(ledger);
+    await assert.rejects(
+      ledger.withReservationOwnerDeleteAuthorization(
+        ownerAuthorizationInput(),
+        async () => assert.fail(`${state} no debe alcanzar el delete`)
+      )
+    );
+  }
+});
+
+test("P0 Ground no puede usar como propia una reserva Trade", async () => {
+  const operationId = "trade:session:participantA:Actor.actor-1.Item.item-1";
+  const ledger = createReservationLedger({ operationId, domain: "trade" });
+  configureLedgerBoundary(ledger);
+
+  await assert.rejects(
+    ledger.withReservationOwnerDeleteAuthorization(
+      ownerAuthorizationInput({ operationId }),
+      async () => assert.fail("Ground no debe consumir capacidad Trade")
+    )
+  );
+});
+
+test("P0 una marca Trade no propietaria no atraviesa una reserva Ground", () => {
+  const item = createEmbeddedItem({ system: { cantidad: 1 } });
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+
+  assert.equal(preventReservedTradeItemDeletion(item, {
+    mtrolTradeExecutionId: "unrelated-trade"
+  }), false);
+});
+
+test("P0 opciones Item Piles no atraviesan una reserva Ground", () => {
+  const item = createEmbeddedItem({ system: { cantidad: 1 } });
+  const ledger = createReservationLedger();
+  configureLedgerBoundary(ledger);
+
+  assert.equal(preventReservedTradeItemDeletion(item, {
+    itemPiles: true,
+    interactionId: "client-drag"
+  }), false);
+});
+
+test("P0 Trade propietario conserva su delete autorizado", async () => {
+  const operationId = "trade:session:participantA:Actor.actor-1.Item.item-1";
+  const ledger = createReservationLedger({ operationId, domain: "trade" });
+  const item = createEmbeddedItem({ system: { cantidad: 1 } });
+  configureLedgerBoundary(ledger);
+  let allowed = false;
+
+  await ledger.withReservationOwnerDeleteAuthorization({
+    ...ownerAuthorizationInput(), operationId, domain: "trade"
+  }, async options => { allowed = preventReservedTradeItemDeletion(item, options); });
+
+  assert.equal(allowed, true);
 });
 
 test("commit Trade con mtrolTradeExecutionId atraviesa el guard", async () => {

@@ -12,6 +12,11 @@ const resourceKey = (actorUuid, itemUuid) => `${encodeURIComponent(required(acto
 const stableValue = value => Array.isArray(value) ? value.map(stableValue) : value && typeof value === "object"
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stableValue(value[key])])) : value;
 const evidenceFingerprint = value => JSON.stringify(stableValue(value));
+const authorizationToken = () => {
+  const token = globalThis.crypto?.randomUUID?.() ?? globalThis.foundry?.utils?.randomID?.(32);
+  if (!token) throw errorWithCode("No existe un generador seguro para autorizar el débito.", "RESERVATION_DELETE_AUTHORIZATION_UNAVAILABLE");
+  return String(token);
+};
 const LEGAL_TRANSITIONS = Object.freeze({
   [RESERVATION_STATES.RESERVED]: Object.freeze([
     RESERVATION_STATES.RESERVED, RESERVATION_STATES.COMMITTING,
@@ -32,13 +37,62 @@ export function reservationFingerprint({ domain, actorUuid, itemUuid, quantity, 
 
 export class SharedReservationLedger {
   constructor({ repository = null, now = () => Date.now(), authority = null } = {}) {
-    this.repository = repository; this.now = now; this.authority = authority; this.reservations = new Map(); this.mutations = new Map(); this.quarantines = new Map(); this.queue = Promise.resolve();
+    this.repository = repository; this.now = now; this.authority = authority; this.reservations = new Map(); this.mutations = new Map(); this.quarantines = new Map(); this.ownerDeleteAuthorizations = new Map(); this.queue = Promise.resolve();
   }
   setAuthorityService(authority) { this.authority = authority; return this; }
   hydrate(runtime = {}) { this.reservations = new Map(Object.entries(runtime.reservations ?? {}).map(([id, value]) => [id, clone(value)])); this.mutations = new Map(Object.entries(runtime.reservationMutations ?? {}).map(([id, value]) => [id, clone(value)])); this.quarantines = new Map(Object.entries(runtime.resourceCapacityQuarantines ?? {}).map(([id, value]) => [id, clone(value)])); return this.list(); }
   async hydrateFromPersistence() { return this.hydrate(await this.repository?.ensure?.() ?? {}); }
   list({ activeOnly = false } = {}) { return [...this.reservations.values()].filter(r => !activeOnly || ACTIVE.includes(r.state)).map(clone); }
   get(operationId) { return clone(this.reservations.get(String(operationId)) ?? null); }
+  async withReservationOwnerDeleteAuthorization(input, deleteEffect) {
+    if (typeof deleteEffect !== "function") throw new TypeError("Falta el efecto destructivo autorizado.");
+    const operationId = required(input?.operationId, "operationId");
+    const domain = required(input?.domain, "domain");
+    const actorUuid = required(input?.actorUuid, "actorUuid");
+    const itemUuid = required(input?.itemUuid, "itemUuid");
+    const fingerprint = required(input?.fingerprint, "fingerprint");
+    const authorityContext = input?.authorityContext ?? null;
+    if (!authorityContext) throw errorWithCode("Falta contexto de autoridad para el débito.", "RESERVATION_DELETE_AUTHORITY_REQUIRED");
+    this.authority?.validateWriteContext(authorityContext);
+    const reservation = this.reservations.get(operationId) ?? null;
+    if (!reservation || reservation.operationId !== operationId || reservation.domain !== domain ||
+        reservation.actorUuid !== actorUuid || reservation.itemUuid !== itemUuid ||
+        reservation.fingerprint !== fingerprint || reservation.state !== RESERVATION_STATES.COMMITTING) {
+      throw errorWithCode("La reserva COMMITTING no pertenece al débito solicitado.", "RESERVATION_DELETE_OWNER_MISMATCH");
+    }
+    const token = authorizationToken();
+    this.ownerDeleteAuthorizations.set(token, {
+      operationId, domain, actorUuid, itemUuid, fingerprint, authorityContext
+    });
+    try {
+      return await deleteEffect({ mtrolReservationOwnerDeleteToken: token });
+    } finally {
+      this.ownerDeleteAuthorizations.delete(token);
+    }
+  }
+  consumeReservationOwnerDeleteAuthorization(token, { actorUuid, itemUuid } = {}) {
+    const normalizedToken = String(token ?? "").trim();
+    if (!normalizedToken) return false;
+    const authorization = this.ownerDeleteAuthorizations.get(normalizedToken);
+    if (!authorization || authorization.actorUuid !== String(actorUuid ?? "") ||
+        authorization.itemUuid !== String(itemUuid ?? "")) return false;
+    const reservation = this.reservations.get(authorization.operationId) ?? null;
+    try {
+      this.authority?.validateWriteContext(authorization.authorityContext);
+    } catch (_error) {
+      this.ownerDeleteAuthorizations.delete(normalizedToken);
+      return false;
+    }
+    if (!reservation || reservation.operationId !== authorization.operationId ||
+        reservation.domain !== authorization.domain || reservation.actorUuid !== authorization.actorUuid ||
+        reservation.itemUuid !== authorization.itemUuid || reservation.fingerprint !== authorization.fingerprint ||
+        reservation.state !== RESERVATION_STATES.COMMITTING) {
+      this.ownerDeleteAuthorizations.delete(normalizedToken);
+      return false;
+    }
+    this.ownerDeleteAuthorizations.delete(normalizedToken);
+    return true;
+  }
   getResourceQuarantine(actorUuid, itemUuid) { return clone(this.quarantines.get(resourceKey(actorUuid, itemUuid)) ?? null); }
   listResourceQuarantines() { return [...this.quarantines.values()].map(clone); }
   async quarantineResource(input, { authorityContext = null } = {}) {

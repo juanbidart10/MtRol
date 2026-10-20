@@ -9,7 +9,8 @@ function defineOrb({
   name,
   passiveName,
   passiveDescription,
-  automationMode
+  automationMode,
+  img = null
 }) {
   return Object.freeze({
     id,
@@ -17,6 +18,7 @@ function defineOrb({
     passiveName,
     passiveDescription,
     automationMode,
+    ...(img ? { img } : {}),
     weaknesses: Object.freeze([])
   });
 }
@@ -27,28 +29,32 @@ export const MTROL_ORB_REGISTRY = Object.freeze({
     name: "Ignis",
     passiveName: "Calcinatio",
     passiveDescription: "+5% al daño de fuego.",
-    automationMode: "automatic"
+    automationMode: "automatic",
+    img: "systems/mtrol/assets/orbs/ignis.png"
   }),
   aqua: defineOrb({
     id: "aqua",
     name: "Aqua",
     passiveName: "Vitalis",
     passiveDescription: "Regenera 5% de HP por turno dentro del agua.",
-    automationMode: "conditional"
+    automationMode: "conditional",
+    img: "systems/mtrol/assets/orbs/aqua.png"
   }),
   terran: defineOrb({
     id: "terran",
     name: "Terran",
     passiveName: "Lapis",
     passiveDescription: "+5 Defensa Mágica estando sobre suelo.",
-    automationMode: "conditional"
+    automationMode: "conditional",
+    img: "systems/mtrol/assets/orbs/terran.png"
   }),
   aeris: defineOrb({
     id: "aeris",
     name: "Aeris",
     passiveName: "Conjugatio",
     passiveDescription: "+5 Esquiva.",
-    automationMode: "automatic"
+    automationMode: "automatic",
+    img: "systems/mtrol/assets/orbs/aeris.png"
   }),
   animal: defineOrb({
     id: "animal",

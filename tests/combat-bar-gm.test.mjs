@@ -340,6 +340,9 @@ function createHtmlHarness() {
     html: {
       find(selector) {
         const chain = {
+          each() {
+            return chain;
+          },
           off() {
             return chain;
           },
@@ -617,8 +620,8 @@ test("la UI de Fase 3 usa evaluación dinámica, checklist y controles protegido
   assert.match(templateSource, /progressionEvaluation\.globalProgress\.text/);
   assert.match(templateSource, /progressionEvaluation\.globalProgress\.percent/);
   assert.match(templateSource, /progressionEvaluation\.requirements/);
-  assert.match(templateSource, /{{#if esGM}}\s*<div class="progresion-admin-grid">[\s\S]*?system\.progression\.missionsCompleted/);
-  assert.match(templateSource, /{{#if esGM}}\s*<div class="progresion-admin-grid">[\s\S]*?system\.progression\.dmApproval/);
+  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="progresion-admin-grid"[\s\S]*?system\.progression\.missionsCompleted/);
+  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="progresion-admin-grid"[\s\S]*?system\.progression\.dmApproval/);
   assert.match(progressionStyleSource, /width:\s*var\(--progresion-global-progress, 0%\)/);
   assert.doesNotMatch(progressionStyleSource, /\.progresion-global-progress[^}]*width:\s*42%/s);
   assert.doesNotMatch(templateSource, /subir(?:-|\s+)?de(?:-|\s+)?nivel[^<]*<button/i);
@@ -733,12 +736,14 @@ test("Fase 5 prepara múltiples Orbes por ID estable y tipos disponibles sin dup
   assert.equal(context.mtrolOrbAddOptions.some(option => option.value === "ignis"), false);
   assert.equal(context.mtrolOrbAddOptions.some(option => option.value === "aqua"), false);
   assert.match(context.mtrolOrbs[0].passiveName, /Calcinatio/);
+  assert.equal(context.mtrolOrbs.find(orb => orb.type === "ignis").img, "systems/mtrol/assets/orbs/ignis.png");
+  assert.equal(context.mtrolOrbs.find(orb => orb.type === "aqua").img, "systems/mtrol/assets/orbs/aqua.png");
 });
 
 test("Fase 5 expone administración de Orbes sólo dentro del bloque GM", () => {
   assert.match(templateSource, /class="progresion-orb-row" data-orb-id="{{id}}"/);
-  assert.match(templateSource, /{{#if \.\.\/esGM}}[\s\S]*?class="mtrol-orb-type"[\s\S]*?class="mtrol-orb-delete"/);
-  assert.match(templateSource, /{{#if esGM}}[\s\S]*?class="mtrol-orb-add"/);
+  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="mtrol-orb-type"[\s\S]*?class="mtrol-orb-delete mtrol-button--danger"/);
+  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="mtrol-orb-add add-competencia"/);
   assert.doesNotMatch(templateSource, /name="system\.orbs/);
   assert.match(templateSource, /class="progresion-orb-detail-label">Pasiva:<\/span>[\s\S]*?class="progresion-orb-passive-name">{{passiveName}}/);
   assert.match(templateSource, /class="progresion-orb-detail-label">Bonus de tirada:<\/span>[\s\S]*?class="progresion-orb-bonus-value">\+{{rollBonus}}/);

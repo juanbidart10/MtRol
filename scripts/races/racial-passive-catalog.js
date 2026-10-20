@@ -165,6 +165,9 @@ const PASSIVE_SOURCE = [
 function freezeDefinition(definition) {
   return Object.freeze({
     ...definition,
+    // Canonical presentation metadata. Individual definitions can override this
+    // when bespoke passive artwork is added without persisting UI data on Actors.
+    img: definition.img ?? "systems/mtrol/assets/ui/progression/orb-arcane/mtrol-orb-arcane-256.png",
     tags: Object.freeze([...(definition.tags ?? [])]),
     effects: Object.freeze(definition.effects.map(effect => Object.freeze({
       ...effect,

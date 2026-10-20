@@ -72,6 +72,7 @@
 /* Scoped Actor Sheet MVP overrides load last. */
 @import url("./sheets/personaje-premium.css");
 @import url("./sheets/inventory-workspace.css");
+@import url("./sheets/personaje-workspace.css");
 
 #hotbar {
   display: none !important;

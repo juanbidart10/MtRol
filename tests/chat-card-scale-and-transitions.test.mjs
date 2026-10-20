@@ -14,12 +14,12 @@ test("todas las familias de cards de chat aumentan 15% desde la escala anterior"
   );
 });
 
-test("el cambio de sección usa una transición breve y respeta movimiento reducido", async () => {
+test("la pestaña activa permanece visible al actualizar la ficha", async () => {
   const css = await readFile(
     new URL("../styles/animations/transitions.css", import.meta.url),
     "utf8"
   );
 
-  assert.match(css, /\.mtrol-sheet-body-v2\s*>\s*\.tab\.active\s*{[^}]*animation:\s*mtrolSectionEnter\s+\.2s/s);
-  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?animation:\s*none/);
+  assert.match(css, /\.mtrol-sheet-body-v2\s*>\s*\.tab\.active\s*{[^}]*animation:\s*none/s);
+  assert.doesNotMatch(css, /mtrolSectionEnter/);
 });

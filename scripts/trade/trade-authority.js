@@ -117,7 +117,12 @@ sharedReservationLedger.setAuthorityService(authorityService);
 
 configureTradeReservationBoundary({
   getGlobalReservedQuantity: (actorUuid, itemReference) =>
-    sharedReservationLedger.reservedQuantity(actorUuid, itemReference?.itemUuid ?? itemReference?.itemId)
+    sharedReservationLedger.reservedQuantity(actorUuid, itemReference?.itemUuid ?? itemReference?.itemId),
+  isAuthorizedReservationOwnerDelete: (actorUuid, itemReference, options) =>
+    sharedReservationLedger.consumeReservationOwnerDeleteAuthorization(
+      options?.mtrolReservationOwnerDeleteToken,
+      { actorUuid, itemUuid: itemReference?.itemUuid ?? itemReference?.itemId }
+    )
 });
 
 function requirePrimaryGM() {

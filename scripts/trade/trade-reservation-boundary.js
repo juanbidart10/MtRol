@@ -1,13 +1,25 @@
 let reservationProvider = () => 0;
 let globalReservationProvider = () => 0;
+let ownerDeleteAuthorizationProvider = () => false;
 
-export function configureTradeReservationBoundary({ getReservedQuantity, getGlobalReservedQuantity } = {}) {
+export function configureTradeReservationBoundary({
+  getReservedQuantity,
+  getGlobalReservedQuantity,
+  isAuthorizedReservationOwnerDelete
+} = {}) {
   reservationProvider = typeof getReservedQuantity === "function"
     ? getReservedQuantity
     : () => 0;
   globalReservationProvider = typeof getGlobalReservedQuantity === "function"
     ? getGlobalReservedQuantity
     : () => 0;
+  ownerDeleteAuthorizationProvider = typeof isAuthorizedReservationOwnerDelete === "function"
+    ? isAuthorizedReservationOwnerDelete
+    : () => false;
+}
+
+export function isAuthorizedReservationOwnerDelete(actorUuid, itemReference, options = {}) {
+  return ownerDeleteAuthorizationProvider(actorUuid, itemReference, options) === true;
 }
 
 export function getTradeReservedQuantity(actorUuid, itemReference) {

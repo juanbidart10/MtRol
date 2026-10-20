@@ -11,6 +11,66 @@ import {
   MTROL_ORB_CONTEXTUAL_HANDLER
 } from "../../combat/special-ability-service.js";
 import { logger } from "../../utils/logger.js";
+import { getActorResourceTransitionUpdate } from "../../actors/class-resource-service.js";
+import { getAwakeningState } from "../../actors/awakening-service.js";
+import { resolveProgressionGain, resolveCompetencyProgressionGain } from "../../effects/progression-policy.js";
+import { getRaceDefinition } from "../../races/race-catalog.js";
+import { getRacialPassiveDefinition } from "../../races/racial-passive-catalog.js";
+
+// Read-only previews: the advancement service remains the authority on execution.
+export function prepareProgressionBenefits(actor, evaluation) {
+  if (evaluation.maximumLevel) return null;
+  const signed = value => Number.isFinite(Number(value))
+    ? `${Number(value) >= 0 ? "+" : ""}${Number(value)}` : "—";
+  try {
+    const { transition } = getActorResourceTransitionUpdate(actor, { level: evaluation.nextLevel });
+    return {
+      attribute: signed(resolveProgressionGain(actor, 1).value),
+      competence: signed(resolveCompetencyProgressionGain(actor, 1).value),
+      hp: signed(transition.active ? transition.hp.max - Number(actor.system.vitales.hp.max) : 10),
+      mp: signed(transition.active ? transition.mp.max - Number(actor.system.vitales.mp.max) : 10)
+    };
+  } catch (error) {
+    logger.warn("SHEET", "No se pudo preparar la vista previa de ascenso", { error: error.message });
+    return { attribute: "—", competence: "—", hp: "—", mp: "—" };
+  }
+}
+
+export function prepareProgressionConditions(resources = {}) {
+  return [["corrupcion", "Corrupción"], ["estres", "Estrés"]].map(([key, label]) => {
+    const value = Number(resources[key]) || 0;
+    return { key, label, value, segments: Array.from({ length: 10 }, (_, index) => ({ active: index < value, position: index + 1 })) };
+  });
+}
+
+export function prepareCanonicalDevelopment(actor) {
+  const fallback = MTROL_FALLBACK_ITEM_IMG;
+  const race = getRaceDefinition(actor?.system?.identidad?.raceId);
+  const passive = getRacialPassiveDefinition(race?.basePassiveId);
+  const selections = getAwakeningState(actor).selections;
+  const awakeningDefinitions = selections
+    .map(selection => getRacialPassiveDefinition(selection?.passiveId))
+    .filter(Boolean);
+  const awakening = awakeningDefinitions[0] ?? null;
+  const extraAwakenings = Math.max(0, awakeningDefinitions.length - 1);
+
+  return Object.freeze({
+    passive: Object.freeze({
+      name: passive?.displayName ?? "Sin seleccionar",
+      description: passive?.description ?? "",
+      img: passive?.img ?? fallback,
+      status: passive ? "Asignada" : "Sin asignar"
+    }),
+    awakening: Object.freeze({
+      name: awakening?.displayName ?? "Sin seleccionar",
+      description: awakening?.description ?? "",
+      img: awakening?.img ?? fallback,
+      status: awakening
+        ? (extraAwakenings ? `Asignada · +${extraAwakenings}` : "Asignada")
+        : "Sin asignar"
+    })
+  });
+}
 
 export const MTROL_FALLBACK_ITEM_IMG = "icons/svg/item-bag.svg";
 

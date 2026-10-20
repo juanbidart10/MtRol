@@ -138,7 +138,7 @@ test("functional portrait, vital, attribute, Dharma and identity hooks remain pr
 test("the corrective sheet sizing docks each fresh open at the left edge", async () => {
   const sheet = await readFile(sheetPath, "utf8");
 
-  assert.match(sheet, /MTROL_PERSONAJE_INITIAL_WIDTH = 700/);
+  assert.match(sheet, /MTROL_PERSONAJE_INITIAL_WIDTH = 1100/);
   assert.match(sheet, /MTROL_PERSONAJE_MIN_WIDTH = 480/);
   assert.match(sheet, /MTROL_PERSONAJE_MIN_HEIGHT = 520/);
   assert.match(sheet, /left:\s*0/);
@@ -165,8 +165,8 @@ test("HP and MP use the MP geometry as their sole clipped ornamental frame", asy
   assert.equal((template.match(/resources\/mp-frame\.png/g) ?? []).length, 2);
   assert.doesNotMatch(template, /resources\/hp-frame\.png/);
   assert.equal((template.match(/class="mtrol-vital-icon-image"/g) ?? []).length, 2);
-  assert.match(template, /personaje-premium\/resources\/hp-icon\.png/);
-  assert.match(template, /personaje-premium\/resources\/mp-icon\.png/);
+  assert.match(template, /personaje-polish\/mt-icon-vida\.png/);
+  assert.match(template, /personaje-polish\/mt-icon-mana\.png/);
   assert.doesNotMatch(template, /<div class="mtrol-vital-icon">(?:&hearts;|&diams;)/);
   assert.match(style, /\.mtrol-vital-icon\s*\{[\s\S]*?width:\s*38px;[\s\S]*?height:\s*38px;[\s\S]*?overflow:\s*hidden/);
   assert.match(style, /\.mtrol-vital-icon-image\s*\{[\s\S]*?width:\s*100%;[\s\S]*?height:\s*100%;[\s\S]*?object-fit:\s*contain/);
@@ -201,13 +201,26 @@ test("HP and MP use the MP geometry as their sole clipped ornamental frame", asy
   }
 });
 
-test("Gastar Dharma has gold normal, hover, and disabled states", async () => {
+test("attribute cards and actions use the supplied MT artwork", async () => {
   const style = await readFile(stylePath, "utf8");
+  const template = await readFile(templatePath, "utf8");
 
-  assert.match(style, /\.mtrol-dharma-prepare\s*\{[\s\S]*?background:\s*linear-gradient\(180deg, #c9a65f/);
-  assert.match(style, /\.mtrol-dharma-prepare:hover:not\(:disabled\)[\s\S]*?background:\s*linear-gradient\(180deg, #d8b872/);
-  assert.match(style, /\.mtrol-dharma-prepare:disabled\s*\{[\s\S]*?background:\s*linear-gradient\(180deg, #9d8552[\s\S]*?opacity:\s*\.55/);
-  assert.match(style, /\.mtrol-action-execute\s*\{[\s\S]*?background:\s*linear-gradient\(180deg, rgba\(113, 29, 34, \.86\), rgba\(55, 12, 16, \.9\)\)/);
+  const attributeAssets = [
+    "card-atributo-base.png",
+    "account tabs normal active.png",
+    "attribute-symbols-clean-v2.png",
+    ...["resistencia", "fuerza", "destreza", "inteligencia", "voluntad", "percepcion", "carisma", "aura", "suerte"]
+      .map(attribute => `atributo-${attribute}.png`)
+  ];
+  await Promise.all(attributeAssets.map(fileName => access(
+    new URL(`../assets/ui/attributes/${fileName}`, import.meta.url)
+  )));
+
+  assert.match(style, /\.mtrol-attribute-card\s*\{[\s\S]*?card-atributo-base\.png/);
+  assert.match(style, /\.mtrol-dharma-prepare\s*\{[\s\S]*?account tabs normal active\.png[\s\S]*?background-position:\s*center top/);
+  assert.match(style, /\.mtrol-action-execute\s*\{[\s\S]*?account tabs normal active\.png[\s\S]*?background-position:\s*center bottom/);
+  assert.equal((template.match(/assets\/ui\/attributes\/attribute-symbols-clean-v2\.png/g) ?? []).length, 9);
+  assert.doesNotMatch(template, /mtrol-attribute-icon" aria-hidden="true"><i class=/);
 });
 
 test("attributes form one ordered 3 by 3 visual grid without category headings", async () => {

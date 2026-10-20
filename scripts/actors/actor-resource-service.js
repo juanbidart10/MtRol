@@ -28,7 +28,7 @@ const RESOURCE_ORIGINS = new Set([
 
 const RESTORABLE_RESOURCES = new Set(["hp", "mp"]);
 
-const MANUAL_SPIRITUAL_RESOURCES = new Set(["karma", "dharma"]);
+const MANUAL_SPIRITUAL_RESOURCES = new Set(["karma", "dharma", "corrupcion", "estres"]);
 
 const completedTransactions = new Map();
 const actorResourceQueues = new Map();
@@ -296,17 +296,18 @@ export async function setActorSpiritualResourceAuthoritative(payload = {}, {
 
   const requestingUser = getRequestingUser(requestingUserId);
   if (!game.user?.isGM || !requestingUser?.isGM) {
-    throw new Error("Sólo un GM puede fijar Karma o Dharma manualmente.");
+    throw new Error("Sólo un GM puede fijar recursos manualmente.");
   }
 
   const resource = String(payload.resource ?? "").trim().toLowerCase();
   if (!MANUAL_SPIRITUAL_RESOURCES.has(resource)) {
-    throw new TypeError("El recurso manual debe ser karma o dharma.");
+    throw new TypeError("El recurso manual debe ser karma, dharma, corrupcion o estres.");
   }
 
   const value = Number(payload.value);
-  if (!Number.isInteger(value) || value < 0 || value > 5) {
-    throw new RangeError("Karma y Dharma deben ser enteros entre 0 y 5.");
+  const cap = resource === "corrupcion" || resource === "estres" ? 10 : 5;
+  if (!Number.isInteger(value) || value < 0 || value > cap) {
+    throw new RangeError(`El recurso debe ser un entero entre 0 y ${cap}.`);
   }
 
   const actor = await getCanonicalActor(payload, trustedActor);
@@ -336,7 +337,7 @@ export async function setActorSpiritualResourceAuthoritative(payload = {}, {
 
 export async function setActorSpiritualResource(actor, resource, value) {
   if (!game.user?.isGM) {
-    throw new Error("Sólo un GM puede fijar Karma o Dharma manualmente.");
+    throw new Error("Sólo un GM puede fijar recursos manualmente.");
   }
 
   return setActorSpiritualResourceAuthoritative({

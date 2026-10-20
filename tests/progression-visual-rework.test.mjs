@@ -1,106 +1,107 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { prepareCanonicalDevelopment, prepareProgressionBenefits, prepareProgressionConditions, prepareProgressionEvaluationForSheet } from "../scripts/sheets/actors/personaje-sheet-view-model.js";
+import { getActorResourceTransitionUpdate } from "../scripts/actors/class-resource-service.js";
+import { resolveProgressionGain, resolveCompetencyProgressionGain } from "../scripts/effects/progression-policy.js";
+import { getOrbDefinition } from "../scripts/progression/orb-registry.js";
 
-const sheetSource = await readFile(new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url), "utf8");
-const sheetViewModelSource = await readFile(new URL("../scripts/sheets/actors/personaje-sheet-view-model.js", import.meta.url), "utf8");
-const templateSource = await readFile(new URL("../templates/actors/personaje-sheet.html", import.meta.url), "utf8");
-const styleSource = await readFile(new URL("../styles/sheets/progresion.css", import.meta.url), "utf8");
-const variablesSource = await readFile(new URL("../styles/ui/variables.css", import.meta.url), "utf8");
+const template = await readFile(new URL("../templates/actors/personaje-sheet.html", import.meta.url), "utf8");
+const tab = template.slice(template.indexOf('<div class="tab mtrol-tab-progresion"'));
+const css = await readFile(new URL("../styles/sheets/progresion.css", import.meta.url), "utf8");
+const premium = await readFile(new URL("../styles/sheets/personaje-premium.css", import.meta.url), "utf8");
 
-test("descriptor visual conserva todas las claves y prepara un detalle seleccionado", () => {
-  for (const key of [
-    "mvp", "exp", "missionsCompleted", "dungeonsCompleted", "attributesAtFive",
-    "competencesAtLeastThree", "competencesAtFive", "meritCredits",
-    "defeatedLevel5Enemy", "dmApproval"
-  ]) assert.match(sheetViewModelSource, new RegExp(`${key}:[\\s\\S]*?description:`));
-
-  assert.match(sheetViewModelSource, /selectedRequirement = requirements\.find/);
-  assert.match(sheetViewModelSource, /selected:\s*requirement\.key === selectedRequirement/);
+test("10 segmentos por condición reflejan extremos y valores sin mutar recursos", () => {
+  for (const value of [0, 1, 5, 10]) {
+    const resources = Object.freeze({ estres: value, corrupcion: value });
+    for (const display of prepareProgressionConditions(resources)) {
+      assert.equal(display.value, value);
+      assert.equal(display.segments.length, 10);
+      assert.equal(display.segments.filter(segment => segment.active).length, value);
+    }
+  }
+  assert.deepEqual(prepareProgressionConditions().map(row => row.value), [0, 0]);
 });
 
-test("elimina Ruta de ascenso y toda la representación interna de Estado espiritual", () => {
-  const progressionTab = templateSource.match(/<div class="tab mtrol-tab-progresion"[\s\S]*?<\/form>/)?.[0] ?? "";
-
-  assert.doesNotMatch(progressionTab, /RUTA DE ASCENSO|Ruta de ascenso/i);
-  assert.doesNotMatch(progressionTab, /Estado espiritual|progresion-section--spiritual|progresion-score/i);
-  assert.doesNotMatch(progressionTab, /system\.recursos\.(?:karma|dharma|estres|corrupcion)/);
-  assert.doesNotMatch(styleSource, /progresion-(?:card--spiritual|card--dharma|card--karma|card--estres|card--corrupcion|score)/);
+test("preview respeta transición canónica de Clase y fallback legacy, sin escrituras", () => {
+  for (const classId of [undefined, "guerrero", "mago"]) {
+    const actor = { system: { identidad: { classId }, recursos: { nivel: 2 }, atributos: { resistencia: 3, inteligencia: 2 }, vitales: { hp: {value: 35, max: 35}, mp: {value: 25, max: 25} } }, items: [], effects: [] };
+    const before = JSON.stringify(actor);
+    const view = prepareProgressionBenefits(actor, { nextLevel: 3 });
+    const { transition } = getActorResourceTransitionUpdate(actor, { level: 3 });
+    assert.equal(Number(view.hp), transition.active ? transition.hp.max - 35 : 10);
+    assert.equal(Number(view.mp), transition.active ? transition.mp.max - 25 : 10);
+    assert.equal(Number(view.attribute), resolveProgressionGain(actor, 1).value);
+    assert.equal(Number(view.competence), resolveCompetencyProgressionGain(actor, 1).value);
+    assert.equal(JSON.stringify(actor), before);
+  }
+  assert.equal(prepareProgressionBenefits({}, {maximumLevel: true}), null);
 });
 
-test("existe resumen real con nivel, objetivo y progreso global binario", () => {
-  assert.match(templateSource, /class="progresion-summary"/);
-  assert.match(templateSource, /Nivel actual[\s\S]*?progressionEvaluation\.level/);
-  assert.match(templateSource, /Objetivo[\s\S]*?progressionEvaluation\.nextLevel/);
-  assert.match(templateSource, /Progreso global[\s\S]*?progressionEvaluation\.globalProgress\.percent/);
-  assert.match(templateSource, /--progresion-global-progress:/);
+test("requisitos conservan selección, estado booleano y todos los descriptores", () => {
+  const keys = ["mvp", "exp", "missionsCompleted", "dungeonsCompleted", "attributesAtFive", "competencesAtLeastThree", "competencesAtFive", "meritCredits", "defeatedLevel5Enemy", "dmApproval"];
+  const evaluation = { requirements: keys.map(key => ({ key, current: 0, required: key === "dmApproval" ? true : 5, met: false })) };
+  const view = prepareProgressionEvaluationForSheet(evaluation, "dmApproval");
+  assert.equal(view.requirements.length, keys.length);
+  assert.equal(view.selectedRequirement.key, "dmApproval");
+  assert.equal(view.selectedRequirement.stateLabel, "PENDIENTE");
+  assert.ok(view.requirements.every(row => row.description && row.label));
+  assert.equal(evaluation.requirements.at(-1).selected, undefined);
 });
 
-test("workspace mantiene timeline izquierdo y detalle derecho seleccionable", () => {
-  assert.match(templateSource, /class="progresion-ascension-workspace"/);
-  assert.match(templateSource, /class="progresion-requirements"/);
-  assert.match(templateSource, /data-requirement-key="{{key}}"/);
-  assert.match(templateSource, /class="progresion-section progresion-requirement-detail"/);
-  assert.match(templateSource, /selectedRequirement\.description/);
-  assert.match(styleSource, /\.progresion-ascension-workspace\s*\{[\s\S]*?grid-template-columns:/);
-  assert.match(styleSource, /\.progresion-requirements::before/);
+test("administración reúne ediciones y conserva selectores usados por handlers", () => {
+  const adminStart = tab.indexOf('{{#if esGM}}<details class="progresion-section progresion-administration">');
+  assert.ok(adminStart > 0);
+  const player = tab.slice(0, adminStart);
+  const admin = tab.slice(adminStart);
+  assert.doesNotMatch(player, /name="system\.(?:recursos|progression)\.|mtrol-special-ability-(?:clear|override|lock)"|mtrol-restaurar-dia|mtrol-orb-(?:type|level|delete|add)"/);
+  for (const selector of ["mtrol-level-up", "mtrol-restaurar-dia", "mtrol-special-ability-clear", "mtrol-special-ability-override", "mtrol-special-ability-lock", "mtrol-orb-type", "mtrol-orb-level", "mtrol-orb-delete", "mtrol-orb-add"]) assert.ok(admin.includes(selector), selector);
+  assert.match(admin, /class="progresion-orb-row" data-orb-id="{{id}}"/);
+  assert.match(player, /mtrol-spend-pending-attribute/);
+  assert.match(player, /mtrol-spend-pending-competence/);
+  assert.match(player, /class="competencia-roll mtrol-special-ability-use mtrol-action-execute"[\s\S]*?unless canUse/);
+  assert.match(admin, /unless progressionEvaluation.eligible}}disabled/);
 });
 
-test("panel derecho evita redundancias y reserva el protagonismo gráfico al Orbe", () => {
-  const detail = templateSource.match(/<aside class="progresion-section progresion-requirement-detail"[\s\S]*?<\/aside>/)?.[0] ?? "";
-  assert.doesNotMatch(detail, /progresion-detail-icon|selectedRequirement\.icon/);
-  assert.doesNotMatch(detail, /fa-check|fa-circle/);
-  assert.match(detail, /selectedRequirement\.label[\s\S]*?selectedRequirement\.description[\s\S]*?progresion-detail-metrics[\s\S]*?Progreso[\s\S]*?Estado[\s\S]*?progresion-ascension-orb/);
-  assert.match(styleSource, /\.progresion-detail-metrics\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(styleSource, /\.progresion-ascension-orb\s*\{[\s\S]*?width:\s*clamp\(150px, 17cqi, 180px\)/);
+test("disclosure accesible, beneficios reales y CTA comparte los assets canónicos", () => {
+  assert.match(tab, /<details class="progresion-section progresion-requirement-detail"/);
+  assert.match(tab, /role="button" title="{{description}}"/);
+  for (const key of ["attribute", "competence", "hp", "mp"]) assert.ok(tab.includes(`{{mtrolProgressionBenefits.${key}}}`));
+  assert.match(css, /combat-execute-normal\.png/);
+  assert.match(css, /combat-execute-hover\.png/);
+  assert.match(css, /combat-execute-active\.png/);
+  assert.match(premium, /\.mtrol-tab-progresion\s*\)\s*\{[\s\S]*?bg-personaje-main\.webp/);
+  assert.match(css, /repeat\(10, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@container mtrol-sheet \(max-width: 760px\)/);
+  assert.match(css, /@container mtrol-sheet \(max-width: 520px\)/);
+  assert.match(css, /focus-visible/);
 });
 
-test("el Orbe runtime es el único CTA de ascenso y expresa los tres estados", () => {
-  const assetPath = "systems/mtrol/assets/ui/progression/orb-arcane/mtrol-orb-arcane-256.png";
-  assert.equal((templateSource.match(new RegExp(assetPath, "g")) ?? []).length, 2, "una rama GM y una rama Owner");
-  assert.match(templateSource, /class="mtrol-level-up progresion-ascension-orb/);
-  assert.match(templateSource, /Completa todos los requisitos para subir de nivel/);
-  assert.match(templateSource, /Ascender a Nivel {{progressionEvaluation\.nextLevel}}/);
-  assert.match(templateSource, /sólo el GM puede ejecutar el ascenso/);
-  assert.match(styleSource, /\.progresion-ascension-orb\.is-ready img/);
-  assert.match(styleSource, /prefers-reduced-motion/);
+test("desarrollo resuelve Pasiva y Despertar desde catálogos canónicos", () => {
+  const actor = {
+    system: {
+      identidad: { raceId: "bendito" },
+      recursos: { nivel: 3, pasiva: "texto legacy", despertar: "texto legacy" },
+      awakening: { grants: [], selections: [{ grantId: "gm:one", passiveId: "virtus" }] }
+    }
+  };
+  const view = prepareCanonicalDevelopment(actor);
+  assert.equal(view.passive.name, "Bendición");
+  assert.equal(view.awakening.name, "Virtus");
+  assert.match(view.passive.img, /systems\/mtrol\/assets\/ui\/progression/);
+  assert.equal(view.passive.status, "Asignada");
+  assert.equal(view.awakening.status, "Asignada");
+  assert.doesNotMatch(tab.slice(0, tab.indexOf('{{#if esGM}}<details class="progresion-section progresion-administration">')), /system\.recursos\.(?:pasiva|despertar)/);
 });
 
-test("beneficios, Orbes otorgados y Desarrollo del personaje permanecen", () => {
-  assert.match(templateSource, /Beneficios del siguiente nivel/i);
-  assert.match(templateSource, /progresion-benefit--attribute[\s\S]*?\+1[\s\S]*?Atributo/);
-  assert.match(templateSource, /progresion-benefit--competence[\s\S]*?\+1[\s\S]*?Competencia/);
-  assert.match(templateSource, /progresion-benefit--hp[\s\S]*?\+10[\s\S]*?HP m&aacute;x\./);
-  assert.match(templateSource, /progresion-benefit--mp[\s\S]*?\+10[\s\S]*?MP m&aacute;x\./);
-  assert.match(templateSource, /<h3>Orbes otorgados<\/h3>/);
-  assert.match(templateSource, /<h3>Desarrollo del personaje<\/h3>/);
-  assert.match(templateSource, /class="progresion-orb-row-icon"/);
-  assert.equal((templateSource.match(/placeholder="Sin seleccionar"/g) ?? []).length, 2);
-  assert.match(templateSource, /\{\{#each specialAbilitySlots\}\}/);
-  assert.match(templateSource, /class="competencia-roll mtrol-special-ability-use"/);
-  assert.match(styleSource, /\.progresion-lower-grid\s*\{[\s\S]*?grid-template-columns:\s*minmax\(260px, 2fr\) minmax\(0, 3fr\)/);
-});
-
-test("V2 aumenta jerarquía real sin scale global", () => {
-  assert.match(styleSource, /\.progresion-summary-stat:first-child strong\s*\{\s*font-size:\s*38px/);
-  assert.match(styleSource, /\.progresion-global-progress\s*\{[\s\S]*?height:\s*12px/);
-  assert.match(styleSource, /\.progresion-ascension-workspace\s*\{[\s\S]*?minmax\(300px, \.82fr\) minmax\(340px, 1\.18fr\)/);
-  assert.match(styleSource, /\.progresion-requirements li\s*\{[\s\S]*?min-height:\s*66px/);
-  assert.match(styleSource, /\.progresion-benefit\s*\{[\s\S]*?min-height:\s*clamp\(72px, 8cqi, 88px\)/);
-  assert.doesNotMatch(styleSource, /\.mtrol-tab-progresion\s*\{[^}]*transform:\s*scale/);
-});
-
-test("Morpheus, selects y responsive conservan el contrato premium", () => {
-  assert.match(variablesSource, /--mtrol-font-title:\s*\n?\s*"Morpheus"/);
-  assert.doesNotMatch(styleSource, /@font-face/);
-  assert.match(styleSource, /\.mtrol-tab-progresion select\s*\{[\s\S]*?font-family:\s*var\(--mtrol-font-title\)/);
-  assert.match(styleSource, /@container mtrol-sheet \(max-width: 760px\)[\s\S]*?\.progresion-ascension-workspace/);
-  assert.match(styleSource, /@container mtrol-sheet \(max-width: 520px\)[\s\S]*?\.progresion-benefits-grid/);
-});
-
-test("asset del CTA continúa siendo el PNG 256 por 256 aprobado", async () => {
-  const png = await readFile(new URL("../assets/ui/progression/orb-arcane/mtrol-orb-arcane-256.png", import.meta.url));
-  assert.equal(png.subarray(1, 4).toString("ascii"), "PNG");
-  assert.equal(png.readUInt32BE(16), 256);
-  assert.equal(png.readUInt32BE(20), 256);
+test("Orbes otorgados usan asset canónico sólo cuando existe y conservan fa-gem como fallback", () => {
+  assert.match(tab, /class="progresion-orb-card-header"[\s\S]*?class="progresion-orb-identity"/);
+  assert.match(tab, /progresion-orb-row-icon[\s\S]*?\{\{#if img\}\}<img src="\{\{img\}\}"/);
+  assert.match(tab, /\{\{else\}\}<i class="fas fa-gem"/);
+  assert.match(css, /progresion-orb-row-icon--asset/);
+  assert.match(css, /object-fit:\s*contain/);
+  assert.match(css, /aspect-ratio:\s*1/);
+  assert.match(css, /progresion-orb-card-header\s*\{[\s\S]*?grid-template-columns:\s*clamp\(44px, 5cqi, 52px\) minmax\(0, 1fr\)/);
+  assert.match(css, /progresion-orb-identity\s*\{[\s\S]*?min-width:\s*0/);
+  assert.equal(getOrbDefinition("animal").img, undefined);
 });
