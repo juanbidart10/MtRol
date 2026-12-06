@@ -11,6 +11,7 @@ import {
   toDocumentArray
 } from "./item-invariants.js";
 import { logger } from "../utils/logger.js";
+import { getTradeReservedQuantity } from "../trade/trade-reservation-boundary.js";
 
 export const MTROL_HAND_SLOTS = [
   "manoIzq",
@@ -177,6 +178,14 @@ export async function equiparObjeto(actor, item) {
 
   if (!item.system?.equipable) {
     notifyWarning("Este objeto no es equipable.");
+    return false;
+  }
+
+  // Un Item reservado (comercio activo o drop a Ground pendiente) no puede
+  // equiparse: el hook de comercio bloquearia solo el flag y dejaria el slot
+  // referenciando un Item reservado.
+  if (getTradeReservedQuantity(actor.uuid, { itemUuid: item.uuid ?? null, itemId: item.id ?? null }) > 0) {
+    notifyWarning("El objeto esta reservado por un comercio o un drop en curso.");
     return false;
   }
 

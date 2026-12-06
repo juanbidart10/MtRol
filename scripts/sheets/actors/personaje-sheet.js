@@ -744,6 +744,24 @@ export class PersonajeSheet extends ActorSheet {
   async _handleInternalItemDrop(event, item) {
     if (!canUserManageEquipment(this.actor)) return false;
 
+    // Fencing local por hoja: un drop interno a la vez. Dos drops rapidos
+    // calcularian sus flags sobre el mismo estado previo y dejarian
+    // system.equipado=true en un Item que ningun slot referencia.
+    if (this._mtrolInternalDropInFlight) {
+      ui.notifications.warn("Espera a que termine el cambio de equipamiento en curso.");
+      return false;
+    }
+
+    this._mtrolInternalDropInFlight = true;
+    try {
+      return await this._applyInternalItemDrop(event, item);
+    } finally {
+      this._mtrolInternalDropInFlight = false;
+    }
+  }
+
+  async _applyInternalItemDrop(event, item) {
+
     const slotTarget = event.target?.closest?.(
       ".mtrol-inventory-equipment-slot[data-slot]"
     );
@@ -786,7 +804,14 @@ export class PersonajeSheet extends ActorSheet {
       return false;
     }
 
-    const result = await importDroppedItem(this.actor, data);
+    let result;
+    try {
+      result = await importDroppedItem(this.actor, data);
+    } catch (error) {
+      logger.warn("SHEET", "Drop externo rechazado", { error: error?.message });
+      ui.notifications.warn("No se pudo leer el objeto arrastrado.");
+      return false;
+    }
     ui.notifications.info(`Objeto agregado: ${result.sourceName}`);
     this.render(true);
     return true;
