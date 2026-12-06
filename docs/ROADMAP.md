@@ -4,8 +4,8 @@ Aprobado por Dirección Técnica el 2026-12-06 (D06). Cada ola requiere GO expl�
 
 | Ola | Alcance | Objetivos | Criterio de cierre | Estado |
 | --- | --- | --- | --- | --- |
-| 0 | Fundación y baseline | 1 | Suite 0 fail, CI, `develop`, protección de `main`, docs centrales | QA final |
-| 1 | CORE-01 delay de críticos + D&D interno | 2, 3 | Cadena crítica validada en Foundry con 2 cuentas sin duplicados; D&D interno sin pérdidas | Briefs listos, sin GO |
+| 0 | Fundación y baseline | 1 | Suite 0 fail, CI, `develop`, protección de `main`, docs centrales | Cerrada (QA PASS Codex, `develop@7c88237`) |
+| 1 | CORE-01 delay de críticos + D&D interno | 2, 3 | Cadena crítica validada en Foundry con 2 cuentas sin duplicados; D&D interno sin pérdidas | En curso (GO condicionado 2026-12-06) |
 | 2 | Certificación de Ground destructivo G3B.1 | 3, 4 | G3B.1 ya implementado (v1.4.3, 23/23 PASS): no reimplementar. Certificar runtime GM/jugador, persistencia tras reload, ACK perdido, contención Ground/Trade, matriz F0-F15, cambios de Primary GM y recovery durable. Garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor | Pendiente |
 | 3 | Pickup, stacks, inventario y transferencias | 4, 5, 6 | Conservación de cantidades en todos los caminos (G3B.2, pickup, transferencias) | Pendiente |
 | 4 | Comercio, combate y habilidades | 6, 7 | Flujos de trade y combate certificados | Pendiente |
