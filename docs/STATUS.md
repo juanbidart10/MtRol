@@ -1,6 +1,6 @@
 # MtRol — Estado
 
-Actualizado: 2026-12-06 (cierre Ola 0) · Rama de integración: `develop` · Última estable: v1.4.3 (`49fc8a9`, `main`)
+Actualizado: 2026-12-06 (Ola 0 cerrada, Ola 1 en curso) · Rama de integración: `develop` · Última estable: v1.4.3 (`49fc8a9`, `main`)
 
 ## Baseline de tests
 | Fecha | Ref | Tests | Pass | Fail | Skip |
@@ -8,6 +8,7 @@ Actualizado: 2026-12-06 (cierre Ola 0) · Rama de integración: `develop` · Úl
 | 2026-12-06 | `main` 49fc8a9 | 1638 | 1634 | 3 | 1 |
 | 2026-12-06 | `wave0/baseline` 06b3dc5 (QA PASS Codex) | 1638 | 1637 | 0 | 1 |
 | 2026-12-06 | `develop` 474f135 (PR #1 + #2 integrados) | 1638 | 1637 | 0 | 1 |
+| 2026-12-06 | `develop` 7c88237 (PR #3 integrado, **baseline definitiva Ola 0**, CI `npm test` success) | 1638 | 1637 | 0 | 1 |
 
 Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere dos sesiones Foundry reales (replicación de documentos y SocketInterface). Se cubre en validación runtime, no en node.
 
@@ -23,7 +24,7 @@ Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere d
 | D&D interno | Hoja con drag/drop de slots; pendiente auditoría (Ola 1) |
 | Comercio P2P | Rework v1.2.7 + capacidad canónica G0-2B-R3 |
 | CI | `.github/workflows/ci.yml` en `develop` (workflow `CI`, check `npm test`) |
-| Protección de ramas | Preparada, no aplicada: sin evidencia remota (ver `docs/governance/branch-protection.md`) |
+| Protección de ramas | Activa: rulesets 28884035 (`main`) y 28884390 (`develop`), verificados por API |
 
 ## Diagnósticos abiertos
 - **Concurrencia de movimiento** (`phase6-profiling-stress.test.mjs:271`): MASTER observó el fallo de forma reproducible en su entorno (3/3 corridas, también en 7aab12b y 73c1962) y en el primer CI de GitHub sobre la base (run 47674993187). Codex no lo reprodujo en su entorno. Causa observada por MASTER: con apply asimétrico (1 ms vs 3 ms), el total queda dominado por la contabilidad de recibos de un mismo Combat en el repositorio simulado del test, que crece superlinealmente (N=50: 138 ms, 100: 341 ms, 200: 880 ms); `distinct < same` depende de la CPU. Corregido en PR #1 con apply simétrico de 10 ms, assertions intactas. `transaction-coordinator.js` sin cambios. Seguimiento: PERF-01.

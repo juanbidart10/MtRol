@@ -52,5 +52,10 @@ Solo documentación; sin cambios en tests ni código productivo. `develop` merge
 Verificar: que `AGENTS.md` no deje ningún archivo con dos dueños; que ningún test ni código productivo cambió en la ronda 2 (`git diff 7c7e32f..HEAD -- scripts tests` solo debe mostrar lo que vino de `develop`).
 
 ## QA Codex (ronda 2)
-Veredicto:
-Hallazgos:
+Veredicto: **OLA_0_QA_PASS** (Codex, 2026-12-06).
+
+## Cierre
+- PR #3 `c966e3e` integrado en `develop` → `7c88237`. CI efectivo `npm test` success.
+- `main` intacta en `49fc8a9`.
+- Protección activa: rulesets 28884035 y 28884390.
+- Estado: **OLA_0_CLOSED**.
