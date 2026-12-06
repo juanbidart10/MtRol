@@ -1,0 +1,58 @@
+# MtRol — Agentes y Mecanismo B
+
+Aplica a todo agente (Claude, Codex u otro). Aprobado por Dirección Técnica el 2026-12-06 (D01).
+
+## Roles
+| Rol | Quién | Responsabilidad |
+| --- | --- | --- |
+| Dirección Técnica | Juan + ChatGPT | Roadmap, prioridades, GO/NO-GO por ola, autorización de releases |
+| MASTER | Claude (hilo de coordinación) | Arquitectura, briefs, ownership, integración en `develop`, docs centrales |
+| A1 Dados | Claude | Cadenas críticas, delay, Dice So Nice |
+| A2 Inventario y D&D | Claude | Hoja, slots, equipamiento, drag interno |
+| A3 Ground | Claude | Ground, drop, pickup, stacks, render |
+| A4 Transferencias y comercio | Claude | Transferencias entre personajes, trade |
+| A5 Combate | Claude | Acciones, habilidades, turnos, automatizaciones, herramientas GM |
+| A6 Plataforma | Claude | Tests, CI, rendimiento, seguridad, runtime compartido |
+| QA | Codex | Auditoría independiente de cada rama antes de integrar. Solo lectura sobre el código |
+| Validación real | Juan | Pruebas en Foundry (GM + jugador) |
+
+## Ownership de archivos
+
+Regla general: cada archivo tiene un único dueño. Un archivo o test que no figure abajo pertenece a MASTER, que lo asigna en el brief antes de que alguien lo toque. Las exclusiones mandan sobre los directorios.
+
+| Agente | Código | Tests (lista cerrada) |
+| --- | --- | --- |
+| MASTER | `docs/`, `CLAUDE.md`, `AGENTS.md`, `.github/`, `package.json`, `system.json`, `lang/`, todo lo no asignado | los no asignados |
+| A1 | `scripts/rolls/`, `scripts/ui/chat-roll-card-renderer.js`, `scripts/ui/chat-card-assets.js` | `chat-roll-breakdown`, `dice-engine-characterization`, `roll-visualization-single-source`, `dharma-roll-integration`, `dharma-spend`, `dharma-consumption`, `dharma-selector`, `destiny-chat-cards`, `premium-chat-cards`, `chat-card-scale-and-transitions`, nuevos `critical-chain-*` |
+| A2 | `scripts/items/` **excepto** `item-transfer-data.js`; `scripts/sheets/`; `templates/actors/`; `templates/items/`; `styles/sheets/` | `equipment-*`, `inventory-*`, `personaje-*`, `item-invariants`, `item-data-repair`, `dharma-sheet-sections`, `phase5-personaje-controllers` |
+| A3 | `scripts/ground/`, `scripts/runtime/ground-commands.js` | `ground-*` |
+| A4 | `scripts/trade/`, `scripts/runtime/trade-commands.js`, `scripts/items/item-transfer-data.js` | `trade-*`, `item-transfer-data-g0` |
+| A5 | `scripts/combat/`, `scripts/actions/`, `scripts/effects/`, `scripts/states/`, `scripts/competencies/`, `scripts/progression/` | `combat-*`, `turn-*`, `opposed-*`, `shield-*`, `competenc*`, `competency-*`, `orb-*`, `progression-*`, `special-ability-*` |
+| A6 | `scripts/runtime/` **excepto** `ground-commands.js` y `trade-commands.js`; `scripts/core/`; `scripts/utils/` | `tests/helpers/`, `phase6-*`, `runtime-*`, `shared-*` |
+
+Si un patrón de tests de un agente coincide con un archivo listado para otro, gana la lista explícita. Un test que ejercita módulos de dos agentes lo edita solo su dueño de la tabla; el otro pide el cambio por handoff.
+
+Reglas: un archivo, un dueño por ola. `system.json`, `lang/`, el núcleo de `scripts/runtime/` y `personaje-sheet.js` no se tocan en paralelo. Un cambio fuera de tu ownership va como pedido en tu handoff, no como commit.
+
+## Ramas
+- `main`: solo versiones estables, vía PR desde `develop` con autorización expresa de Juan. Nunca commits directos.
+- `develop`: integración. Solo MASTER mergea, por PR, con QA PASS de Codex y CI verde.
+- `wave<N>/<tarea>`: una por tarea y agente, desde `develop`, en worktree propio.
+- Sin force-push en `main` ni `develop`. Sin releases automáticos al cerrar una ola.
+
+## Flujo por tarea (Mecanismo B)
+1. MASTER publica el brief en `docs/briefs/wave<N>-<tarea>.md` (objetivo, ownership, contrato, tests, criterio de salida).
+2. El agente crea rama + worktree, escribe tests rojos, implementa, corre `npm test` completo.
+3. El agente abre PR hacia `develop` y escribe su handoff en `docs/handoffs/wave<N>-<tarea>.md` (plantilla, ≤ 40 líneas).
+4. Codex audita la rama y agrega su veredicto QA al handoff: PASS / CHANGES_REQUIRED / BLOCKED.
+5. MASTER integra solo con QA PASS + CI verde + baseline sin regresiones. Actualiza `docs/STATUS.md`.
+6. Juan valida en Foundry lo marcado como "runtime requerido".
+7. Al cerrar la ola, MASTER reporta a Dirección Técnica y espera GO para la siguiente.
+
+## Economía de tokens
+- Leer `docs/STATUS.md` y el brief, no todo `docs/architecture/`.
+- Citar rutas y líneas, no pegar archivos. Handoffs ≤ 40 líneas.
+- Reutilizar infraestructura existente (TransactionCoordinator, SharedReservationLedger, ReceiptStore). No crear coordinadores ni ledgers paralelos.
+
+## Veredictos
+Reportes de agente: PASS / PARTIAL / BLOCKED. Cierre de ola por MASTER: `OLA_<N>_READY_FOR_QA` / PARTIAL / BLOCKED.
