@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: npm test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate manifests
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('system.json','utf8')); JSON.parse(require('fs').readFileSync('template.json','utf8'))"
+          if head -c3 system.json | grep -q $'\xEF\xBB\xBF'; then echo 'system.json has a UTF-8 BOM'; exit 1; fi
+      - name: Run test suite
+        run: npm test
