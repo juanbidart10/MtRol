@@ -1,25 +1,33 @@
-# Protección de ramas (preparada, pendiente de aplicar)
+# Protección de ramas: handoff para Juan
 
-Juan tiene permisos de admin. Aplicar en GitHub → Settings → Branches (o por API) después de mergear `wave0/ci`, para que exista el check `npm test`.
+Estado: **no aplicada**. No hay evidencia remota de protección en `main` ni `develop` (API: "Branch not protected", 2026-12-06). Este documento es el paso a paso para configurarla desde GitHub.
 
-| Regla | `main` | `develop` |
+## Check requerido (verificado)
+- Workflow: `CI` (`.github/workflows/ci.yml`), job `test`.
+- Nombre real del check en GitHub: **`npm test`** (app `github-actions`), visto en `develop@474f135`, run 47684342479, conclusión success.
+
+## Pasos en GitHub
+Settings → Branches → Add branch ruleset (o "Add classic branch protection rule"). Repetir para `main` y `develop`.
+
+| Opción | `main` | `develop` |
 | --- | --- | --- |
-| Requerir PR | Sí (0 aprobaciones: proyecto unipersonal) | Sí |
-| Check requerido | `npm test` (strict) | `npm test` |
-| Conversaciones resueltas | Sí | Sí |
-| Force-push | Bloqueado | Bloqueado |
-| Borrado | Bloqueado | Bloqueado |
-| Aplica a admins | No (emergencias) | No |
+| Require a pull request before merging | Sí | Sí |
+| Required approvals | **0** (repo unipersonal: no podés aprobar tus propios PRs) | **0** |
+| Require status checks to pass | Sí: `npm test` | Sí: `npm test` |
+| Require branches to be up to date | Sí | No (evita rebases constantes entre ramas de ola) |
+| Require conversation resolution | Sí | Sí |
+| Allow force pushes | No | No |
+| Allow deletions | No | No |
+| Do not allow bypassing / Include administrators | **No** (dejá el bypass de admin para emergencias) | **No** |
+| Restrict who can push | No (un solo usuario) | No |
 
-API equivalente (por rama):
+Qué evita: commits directos accidentales y merges con CI rojo. Qué no impide: que vos, como admin, fuerces un merge en una emergencia.
+
+## Verificación después de aplicar
 ```
-gh api -X PUT repos/juanbidart10/MtRol/branches/<rama>/protection --input proteccion.json
+gh api repos/juanbidart10/MtRol/branches/main/protection --jq '{checks: .required_status_checks.contexts, force: .allow_force_pushes.enabled}'
+gh api repos/juanbidart10/MtRol/branches/develop/protection --jq '{checks: .required_status_checks.contexts, force: .allow_force_pushes.enabled}'
 ```
-```json
-{"required_status_checks":{"strict":true,"contexts":["npm test"]},
- "enforce_admins":false,
- "required_pull_request_reviews":{"required_approving_review_count":0},
- "restrictions":null,"allow_force_pushes":false,"allow_deletions":false,
- "required_conversation_resolution":true}
-```
+Esperado: `checks: ["npm test"]`, `force: false`. Con un ruleset en vez de regla clásica, verificar con `gh api repos/juanbidart10/MtRol/rulesets`.
+
 Nota: el repositorio es público.

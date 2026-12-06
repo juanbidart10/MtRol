@@ -10,14 +10,14 @@ Restaurar 2.000 ms entre cada crítico y la ejecución de su siguiente dado en l
 - v1.0.1 (`62b74be`) animaba cada extra con `mtrolMostrarDados`. v1.2.4 (`6d08942`) lo quitó y apagaba el hook de Dice So Nice. v1.4.2 (`7aab12b`) hizo del ChatMessage la única fuente visual (`tests/roll-visualization-single-source.test.mjs`): base + extras van en un mensaje y DSN los tira juntos.
 - Nunca existió 2000 ms en el historial: el valor es nuevo.
 
-## Tabla de dados soportados (código actual, `mtrolReglaDado`)
+## Tabla de dados certificada (Codex QA-00, `mtrolReglaDado`)
 | Dado | Crítico | Pifia | Dharma | Karma |
 | --- | --- | --- | --- | --- |
 | d4 | No | No | No | No |
 | d6 | No | 1 | No | 1 |
-| d8, d10, d12, d20 y cualquier otro | 1 | 2 | 1 | 2 |
+| Demás dados (d8, d10, d12, d20…) | 1 | 2 | 1 | 2 |
 
-Uso en fórmulas del sistema: d4, d6, d8, d10, d12 (competencias niveles 1-5); d20 y otros vía fórmulas libres. Dharma puede neutralizar la pifia del d6 antes de Karma (`dharma-roll-integration.test.mjs:528`). **Confirmar con Dirección que la regla del d6 (pifia en 1, sin crítico) es la oficial.**
+Preservar íntegramente. Dharma puede neutralizar la pifia del d6 antes de Karma (`dharma-roll-integration.test.mjs:528`).
 
 Cadena: cada crítico encadena un dado del mismo tipo; multiplicador x2, sube +1 por cada crítico seguido; el dado no crítico suma `valor × multiplicador`; una pifia en cualquier eslabón anula la tirada. No alterar.
 

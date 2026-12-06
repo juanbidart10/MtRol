@@ -17,17 +17,22 @@ Aplica a todo agente (Claude, Codex u otro). Aprobado por Dirección Técnica el
 | Validación real | Juan | Pruebas en Foundry (GM + jugador) |
 
 ## Ownership de archivos
-| Agente | Puede modificar |
-| --- | --- |
-| MASTER | `docs/` (salvo `docs/architecture/` de otra ola), `CLAUDE.md`, `AGENTS.md`, `.github/`, `package.json` |
-| A1 | `scripts/rolls/`, `scripts/ui/chat-roll-card-renderer.js`, `scripts/ui/chat-card-assets.js`, tests `*roll*`, `*dice*`, `*dharma*` |
-| A2 | `scripts/items/`, `scripts/sheets/`, `templates/actors/`, `templates/items/`, `styles/sheets/`, tests de inventario/equipamiento/hoja |
-| A3 | `scripts/ground/`, `scripts/runtime/ground-commands.js`, tests `ground-*` |
-| A4 | `scripts/trade/`, `scripts/runtime/trade-commands.js`, `scripts/items/item-transfer-data.js` (con aviso a A2), tests `trade-*` |
-| A5 | `scripts/combat/`, `scripts/actions/`, `scripts/effects/`, `scripts/states/`, tests de combate |
-| A6 | `scripts/runtime/` (salvo comandos de dominio), `scripts/core/`, `scripts/utils/`, `tests/helpers/` |
 
-Reglas: un archivo, un dueño por ola. `system.json`, `lang/`, `scripts/runtime/*` núcleo y `personaje-sheet.js` no se tocan en paralelo. Un cambio fuera de tu ownership va como pedido en tu handoff, no como commit.
+Regla general: cada archivo tiene un único dueño. Un archivo o test que no figure abajo pertenece a MASTER, que lo asigna en el brief antes de que alguien lo toque. Las exclusiones mandan sobre los directorios.
+
+| Agente | Código | Tests (lista cerrada) |
+| --- | --- | --- |
+| MASTER | `docs/`, `CLAUDE.md`, `AGENTS.md`, `.github/`, `package.json`, `system.json`, `lang/`, todo lo no asignado | los no asignados |
+| A1 | `scripts/rolls/`, `scripts/ui/chat-roll-card-renderer.js`, `scripts/ui/chat-card-assets.js` | `chat-roll-breakdown`, `dice-engine-characterization`, `roll-visualization-single-source`, `dharma-roll-integration`, `dharma-spend`, `dharma-consumption`, `dharma-selector`, `destiny-chat-cards`, `premium-chat-cards`, `chat-card-scale-and-transitions`, nuevos `critical-chain-*` |
+| A2 | `scripts/items/` **excepto** `item-transfer-data.js`; `scripts/sheets/`; `templates/actors/`; `templates/items/`; `styles/sheets/` | `equipment-*`, `inventory-*`, `personaje-*`, `item-invariants`, `item-data-repair`, `dharma-sheet-sections`, `phase5-personaje-controllers` |
+| A3 | `scripts/ground/`, `scripts/runtime/ground-commands.js` | `ground-*` |
+| A4 | `scripts/trade/`, `scripts/runtime/trade-commands.js`, `scripts/items/item-transfer-data.js` | `trade-*`, `item-transfer-data-g0` |
+| A5 | `scripts/combat/`, `scripts/actions/`, `scripts/effects/`, `scripts/states/`, `scripts/competencies/`, `scripts/progression/` | `combat-*`, `turn-*`, `opposed-*`, `shield-*`, `competenc*`, `competency-*`, `orb-*`, `progression-*`, `special-ability-*` |
+| A6 | `scripts/runtime/` **excepto** `ground-commands.js` y `trade-commands.js`; `scripts/core/`; `scripts/utils/` | `tests/helpers/`, `phase6-*`, `runtime-*`, `shared-*` |
+
+Si un patrón de tests de un agente coincide con un archivo listado para otro, gana la lista explícita. Un test que ejercita módulos de dos agentes lo edita solo su dueño de la tabla; el otro pide el cambio por handoff.
+
+Reglas: un archivo, un dueño por ola. `system.json`, `lang/`, el núcleo de `scripts/runtime/` y `personaje-sheet.js` no se tocan en paralelo. Un cambio fuera de tu ownership va como pedido en tu handoff, no como commit.
 
 ## Ramas
 - `main`: solo versiones estables, vía PR desde `develop` con autorización expresa de Juan. Nunca commits directos.
