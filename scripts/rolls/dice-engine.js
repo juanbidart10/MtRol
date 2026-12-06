@@ -19,16 +19,35 @@ import { logger } from "../utils/logger.js";
 // =========================
 // DELAY CINEMÁTICO
 // =========================
+// CORE-01: 2.000 ms reales entre cada crítico y la evaluación de su
+// siguiente dado. Inyectable por llamada (opción `sleep`) para tests.
+// =========================
+
+export const MTROL_CRITICAL_CHAIN_DELAY_MS = 2000;
 
 function mtrolDelay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Rolls ya animados por la secuencia crítica (o por mtrolCreateRollMessage).
+// Estado por objeto Roll, sin flags globales: tiradas concurrentes no se
+// afectan. El ChatMessage final lleva flags["dice-so-nice"].skip cuando
+// contiene alguno de estos Rolls, para que DSN no los re-anime.
+const mtrolRollsMostrados = new WeakSet();
+
+export function mtrolRollYaMostrado(roll) {
+  return Boolean(roll) && typeof roll === "object" && mtrolRollsMostrados.has(roll);
 }
 
 export async function mtrolMostrarDados(roll, {
   user = game.user,
   synchronize = true
 } = {}) {
-  if (!roll || !game.dice3d) return;
+  if (!roll || !game.dice3d) return false;
+
+  if (typeof roll === "object") {
+    mtrolRollsMostrados.add(roll);
+  }
 
   try {
     await Promise.resolve(
@@ -46,6 +65,8 @@ export async function mtrolMostrarDados(roll, {
       error
     });
   }
+
+  return true;
 }
 
 // =========================
@@ -164,8 +185,13 @@ function prepareDharmaTraceState(roll, context) {
 // =========================
 
 export async function mtrolEvaluarDadosMtrol(roll, {
-  dharmaContext = null
+  dharmaContext = null,
+  sleep = mtrolDelay,
+  delayMs = MTROL_CRITICAL_CHAIN_DELAY_MS
 } = {}) {
+
+  // La tirada base se muestra una sola vez, al detectar el primer crítico.
+  let baseMostrada = false;
 
   let totalExtra = 0;
 
@@ -249,6 +275,11 @@ export async function mtrolEvaluarDadosMtrol(roll, {
 
       let multiplicador = 2;
 
+      if (!baseMostrada) {
+        baseMostrada = true;
+        await mtrolMostrarDados(roll);
+      }
+
       detalles.push(
         `🎯 Crítico en D${caras}`
       );
@@ -259,12 +290,15 @@ export async function mtrolEvaluarDadosMtrol(roll, {
         // DELAY CINEMÁTICO
         // =========================
 
-        await mtrolDelay(900);
+        await sleep(delayMs);
 
         const extraRoll =
           await new Roll(`1d${caras}`).evaluate();
 
         extraRolls.push(extraRoll);
+
+        // Una visual por dado: cada extra se anima justo tras evaluarse.
+        await mtrolMostrarDados(extraRoll);
 
         const extraValor =
           Number(extraRoll.total);

@@ -342,13 +342,28 @@ test("critico y cadena conservan cada Roll real y todos sus resultados", async (
     results: [4]
   }]);
 
-  const result =
-    await rollModule.mtrolRoll(
-      "2d10 + 3",
-      createActor("critico"),
-      "Critico encadenado"
-    );
+  // CORE-01: los 2 delays de 2000 ms usan setTimeout; se registran sin espera real.
+  const originalSetTimeout = globalThis.setTimeout;
+  const requestedDelays = [];
+  globalThis.setTimeout = (callback, ms) => {
+    requestedDelays.push(ms);
+    queueMicrotask(callback);
+    return 0;
+  };
 
+  let result;
+  try {
+    result =
+      await rollModule.mtrolRoll(
+        "2d10 + 3",
+        createActor("critico"),
+        "Critico encadenado"
+      );
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+  }
+
+  assert.deepEqual(requestedDelays, [2000, 2000]);
   assert.equal(result.total, 25);
   assert.equal(result.rolls.length, 3);
   assert.deepEqual(
@@ -359,7 +374,11 @@ test("critico y cadena conservan cada Roll real y todos sus resultados", async (
   );
   assert.deepEqual(chatMessages.at(-1).rolls, result.rolls);
   assert.equal(evaluationCount - beforeEvaluations, 3);
-  assert.equal(diceAnimations.length - beforeAnimations, 0);
+  // CORE-01 (opción B, D03): la cadena se anima dado por dado, una visual por
+  // Roll en orden real, y la tarjeta única no se re-anima (skip por mensaje).
+  assert.deepEqual(diceAnimations.slice(beforeAnimations), result.rolls);
+  assert.equal(chatMessages.at(-1).flags["dice-so-nice"].skip, true);
+  assert.equal(chatMessages.at(-1).messageHookDisabledAtCreate, false);
 });
 
 test("competencia, defensa, esquiva, contraataque, hechizo y meditacion comparten el Roll preservado", async () => {
