@@ -32,6 +32,11 @@ Regla general: cada archivo tiene un único dueño. Un archivo o test que no fig
 
 Delegaciones autorizadas por MASTER (registro): Ola 1 R2, A2 tocó `scripts/core/init.js` (+2, registro del comando) y `scripts/core/sockets.js` (+6, ruta `mtrolEquipmentTransition`) con alcance A6 delegado, y la clasificación `equipmentTransitionsInFlight` como `cache` en `tests/phase6-architecture-guardrails.test.mjs` (autorizada por Dirección, D01). `equipment-commands.js` pasa a A2.
 
+Delegaciones Ola 1 R3 (registradas por MASTER, resolución R3 de Dirección):
+- Frente 1 (PR #5, A5 lidera + A1 + A6 limitado): `scripts/actions/action-damage-engine.js`, `scripts/actions/pending-action-presentation.js`, `scripts/runtime/action-commands.js`, `scripts/rolls/dice-engine.js`; fuera de ownership: entradas de clasificación en `tests/phase6-architecture-guardrails.test.mjs` y `tests/phase6-socket-command-adoption.test.mjs` (nuevo comando `action.resolved-damage-query`).
+- Frente 2 (PR #6, A4 lidera + A2 + A6): `scripts/items/equipment-engine.js`, `scripts/runtime/equipment-commands.js`, `scripts/runtime/shared-reservation-ledger.js` (aditivo: `registerReservationGuard`), `scripts/runtime/recovery-coordinator.js` (aditivo: `registerActorReconciler`), `scripts/trade/trade-session-service.js` (+3 líneas).
+- Archivo compartido por ambos PR: `tests/phase6-architecture-guardrails.test.mjs` (entradas distintas; composición verificada sin conflictos).
+
 Si un patrón de tests de un agente coincide con un archivo listado para otro, gana la lista explícita. Un test que ejercita módulos de dos agentes lo edita solo su dueño de la tabla; el otro pide el cambio por handoff.
 
 Reglas: un archivo, un dueño por ola. `system.json`, `lang/`, el núcleo de `scripts/runtime/` y `personaje-sheet.js` no se tocan en paralelo. Un cambio fuera de tu ownership va como pedido en tu handoff, no como commit.
