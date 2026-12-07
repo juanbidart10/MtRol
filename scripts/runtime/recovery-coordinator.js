@@ -18,6 +18,51 @@ export class RecoveryCoordinator {
     this.logger = logger;
     this.hydrateCache = null;
     this.recoverPresentation = null;
+    // R3: reconciliadores de dominio para receipts de Actor (command exacto).
+    this.actorReconcilers = new Map();
+  }
+
+  registerActorReconciler(command, reconcile) {
+    const key = String(command ?? "").trim();
+    if (!key || typeof reconcile !== "function") {
+      throw new TypeError("El reconciliador de Actor requiere command y función.");
+    }
+    this.actorReconcilers.set(key, reconcile);
+    return this;
+  }
+
+  hasActorReconciler(command) {
+    return this.actorReconcilers.has(String(command ?? ""));
+  }
+
+  async recoverRegisteredActorReceipts(actor) {
+    // Discovery de receipts no terminales con reconciliador registrado. El
+    // dominio valida autoridad antes de cada escritura y respeta lo terminal;
+    // aquí solo se descubren y se reportan. Nunca se re-aplica un efecto.
+    const completedIds = [];
+    const requiredIds = [];
+    const deferredIds = [];
+    if (!this.actorReconcilers.size) return { completedIds, requiredIds, deferredIds };
+    const runtime = this.actorReceiptStore.repository.read(actor);
+    for (const receipt of Object.values(runtime?.receipts ?? {})) {
+      const reconcile = this.actorReconcilers.get(String(receipt?.command ?? ""));
+      if (!reconcile || receipt.status === "completed" || (receipt.status === "failed" &&
+          ["no-effects", "rolled-back"].includes(receipt.failureSafety))) continue;
+      try {
+        const result = await reconcile(actor, receipt.transactionId);
+        (result?.deferred ? deferredIds : completedIds).push(receipt.transactionId);
+      } catch (error) {
+        requiredIds.push(receipt.transactionId);
+        this.logger?.warn?.("RECOVERY", "Actor domain transaction requires review", {
+          actorUuid: actor?.uuid ?? null,
+          command: receipt.command,
+          transactionId: receipt.transactionId,
+          reasonCode: error?.reasonCode ?? "RECOVERY_REQUIRED",
+          error: error?.message ?? String(error)
+        });
+      }
+    }
+    return { completedIds, requiredIds, deferredIds };
   }
 
   async recoverTransactionReceipts(target, store) {
@@ -52,16 +97,20 @@ export class RecoveryCoordinator {
     }
     const completedIds = [];
     const requiredIds = [];
+    const deferredIds = [];
     for (const actor of Array.from(actors?.values?.() ?? actors ?? [])) {
       const recovered = await this.recoverTransactionReceipts(actor, this.actorReceiptStore);
-      completedIds.push(...recovered.completedIds);
-      requiredIds.push(...recovered.requiredIds);
-      if (recovered.requiredIds.length) this.logger?.warn?.("RECOVERY", "Actor transactions require review", {
-        actorUuid: actor.uuid, count: recovered.requiredIds.length
+      const domain = await this.recoverRegisteredActorReceipts(actor);
+      completedIds.push(...recovered.completedIds, ...domain.completedIds);
+      requiredIds.push(...recovered.requiredIds, ...domain.requiredIds);
+      deferredIds.push(...domain.deferredIds);
+      const actorRequired = recovered.requiredIds.length + domain.requiredIds.length;
+      if (actorRequired) this.logger?.warn?.("RECOVERY", "Actor transactions require review", {
+        actorUuid: actor.uuid, count: actorRequired
       });
     }
     if (requiredIds.length) notify?.(`MTROL | ${requiredIds.length} transacción(es) de Actor requieren revisión del GM.`);
-    return { recovered: true, completedIds, requiredIds };
+    return { recovered: true, completedIds, requiredIds, deferredIds };
   }
 
   async recoverGroundTransactions(scenes = [], {
