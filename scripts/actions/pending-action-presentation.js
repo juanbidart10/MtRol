@@ -70,6 +70,7 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     : damageAvailable ? "Esperando lanzamiento de daño"
     : p.damage?.status === "rolling" ? "Lanzando daño"
     : p.damage?.status === "recovery-required" ? "Daño requiere revisión del GM"
+    : p.damage?.status === "close-pending" ? "Cierre de daño pendiente (GM)"
     : movementAvailable ? "Esperando movimiento o renuncia" : "Resuelta";
   const winner = result ? (result.success ? source : target) : null;
   const winnerItem = result ? (result.success ? p.sourceItemName : p.responseItemName ?? p.defenseItemName) : null;
@@ -105,6 +106,18 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
   const damageRecovery = p.damage?.status === "recovery-required"
     ? `<p>Resultado del daño desconocido: no se repetirá automáticamente. El GM debe revisar y cerrar.</p>
        <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${escapeHTML(p.id)}">CERRAR DAÑO (GM)</button>` : "";
+  // CORE-01 R5: cierre iniciado con el MP de la resolución sin resolver; el
+  // GM decide sólo si la evidencia durable no alcanza.
+  const pid = escapeHTML(p.id);
+  const closeState = p.damage?.closure?.state;
+  const damageClosePending = p.damage?.status === "close-pending"
+    ? closeState === "awaiting-gm-mp-decision"
+      ? `<p>Cierre pendiente: no hay evidencia durable del débito MP de la resolución. El GM debe decidir (no se reembolsa ni se descuenta MP).</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}" data-mp-decision="debited">MP FUE DEBITADO</button>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}" data-mp-decision="not-debited">MP NO FUE DEBITADO</button>`
+      : `<p>Cierre pendiente (${escapeHTML(closeState ?? "en curso")}): el recibo MP de la resolución no está resuelto.</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}">REINTENTAR CIERRE (GM)</button>`
+    : "";
   const closed = p.damage?.status === "cancelled"
     ? p.damage?.cancellationReason === "gm-recovery-closed"
       ? "<p>Daño cerrado por GM tras revisión.</p>"
@@ -114,7 +127,7 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     <p><strong>${escapeHTML(source)} — ${escapeHTML(p.sourceItemName)}</strong><br>Resultado: ${escapeHTML(p.attackerRoll?.total ?? "—")}
     ${p.declaredMode ? `<br>Modo: ${escapeHTML(MODE_LABELS[p.declaredMode] ?? "Modo declarado")}` : ""}
     <br>Consecuencia configurada: ${escapeHTML(CONSEQUENCE_LABELS[p.resolutionResult] ?? "Resultado aplicado")}</p>
-    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${shield}${closed}</div>`;
+    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${damageClosePending}${shield}${closed}</div>`;
 }
 
 function appendRestoredRollEntries(entries, serializedRolls, label) {

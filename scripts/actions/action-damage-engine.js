@@ -99,6 +99,7 @@ export const DAMAGE_OPERATION_REASON_CODES = Object.freeze({
   NOT_FOUND: "DAMAGE_OPERATION_NOT_FOUND",
   MISMATCH: "DAMAGE_OPERATION_MISMATCH",
   FORBIDDEN: "DAMAGE_OPERATION_FORBIDDEN",
+  CLOSE_PENDING: "DAMAGE_OPERATION_CLOSE_PENDING",
   UNKNOWN: "DAMAGE_OPERATION_UNKNOWN"
 });
 
@@ -649,37 +650,81 @@ function readDamageApplyReceipt(pendingAction, targetActor, transactionId) {
   return null;
 }
 
-// CORE-01 R4: el débito MP de la resolución usa el recibo resource.mp-cost
-// existente con una identidad derivada de damage.transactionId. Evidencia:
-// none (sin efecto), applied (completado), confirmed (resultado durable sin
-// confirmar) o ambiguous (escritura posible sin resultado).
+// CORE-01 R4/R5: el débito MP de la resolución usa el recibo resource.mp-cost
+// existente con una identidad derivada de damage.transactionId. Evidencia
+// explícita (R5): absent (ningún scope legible lo tiene), no-effects (fallo
+// seguro), applied (completado), confirmed (resultado durable sin confirmar),
+// ambiguous (escritura posible sin resultado) y unreadable (la consulta
+// falló: nunca es evidencia de ausencia de efectos).
 const MP_RECEIPT_EVIDENCE = Object.freeze({
-  NONE: "none", APPLIED: "applied", CONFIRMED: "confirmed", AMBIGUOUS: "ambiguous"
+  ABSENT: "absent",
+  NO_EFFECTS: "no-effects",
+  APPLIED: "applied",
+  CONFIRMED: "confirmed",
+  AMBIGUOUS: "ambiguous",
+  UNREADABLE: "unreadable"
 });
+export const DAMAGE_MP_RECEIPT_EVIDENCE = MP_RECEIPT_EVIDENCE;
 const MP_ATTEMPT_LIMIT = 20;
+const MP_RECEIPT_UNREADABLE_REASON = "DAMAGE_MP_RECEIPT_UNREADABLE";
 
-function classifyMpReceipt(receipt) {
-  if (!receipt) return MP_RECEIPT_EVIDENCE.NONE;
+// Igual que readDamageApplyReceipt, pero sin tragar errores de lectura: un
+// scope que lanza deja la evidencia en "unreadable" salvo que otro scope
+// legible tenga el recibo.
+function locateDamageReceipt(pendingAction, actor, transactionId) {
+  if (!transactionId) return { receipt: null, scope: null, readError: null };
+  const scopes = actor
+    ? damageReceiptScopes(pendingAction, actor)
+    : damageReceiptScopes(pendingAction, null).filter(scope => scope.combat);
+  let readError = null;
+  for (const scope of scopes) {
+    let receipt;
+    try {
+      receipt = transactionCoordinator.get(scope, transactionId);
+    } catch (error) {
+      readError ??= error;
+      continue;
+    }
+    if (receipt) return { receipt, scope, readError: null };
+  }
+  return { receipt: null, scope: null, readError };
+}
+
+function classifyMpEvidence({ receipt, readError } = {}) {
+  if (!receipt) return readError ? MP_RECEIPT_EVIDENCE.UNREADABLE : MP_RECEIPT_EVIDENCE.ABSENT;
   if (receipt.status === "failed" &&
-      ["no-effects", "rolled-back"].includes(receipt.failureSafety)) return MP_RECEIPT_EVIDENCE.NONE;
+      ["no-effects", "rolled-back"].includes(receipt.failureSafety)) return MP_RECEIPT_EVIDENCE.NO_EFFECTS;
   if (receipt.status === "completed") return MP_RECEIPT_EVIDENCE.APPLIED;
   if ((receipt.status === "applied" && receipt.result != null) ||
       receipt.checkpoints?.["resource-applied"]) return MP_RECEIPT_EVIDENCE.CONFIRMED;
   return MP_RECEIPT_EVIDENCE.AMBIGUOUS;
 }
 
+function mpReceiptUnreadableError(transactionId, cause) {
+  return damageOperationError(
+    `No se pudo leer el recibo MP ${transactionId}; no se escribirá MP sin evidencia.`,
+    MP_RECEIPT_UNREADABLE_REASON,
+    { mpTransactionId: transactionId, cause: cause?.message ?? null }
+  );
+}
+
 // `<transactionId>:mp`, o `<transactionId>:mp:<n>` cuando los intentos previos
 // quedaron sin efecto (fallo seguro) o reembolsados. Un recibo con débito
-// vigente o ambiguo se reutiliza: nunca se genera otro id sobre él.
+// vigente o ambiguo se reutiliza: nunca se genera otro id sobre él. Un recibo
+// ilegible detiene la selección antes de escribir (R5).
 function resolveDamageMpTransactionId(pendingAction, actor) {
   const base = `${getDamageOperationId(pendingAction)}:mp`;
   for (let attempt = 1; attempt <= MP_ATTEMPT_LIMIT; attempt += 1) {
     const id = attempt === 1 ? base : `${base}:${attempt}`;
-    const receipt = readDamageApplyReceipt(pendingAction, actor, id);
-    const evidence = classifyMpReceipt(receipt);
-    if (evidence === MP_RECEIPT_EVIDENCE.NONE && receipt) continue;
-    if (evidence === MP_RECEIPT_EVIDENCE.APPLIED &&
-        readDamageApplyReceipt(pendingAction, actor, `${id}:refund`)?.status === "completed") continue;
+    const located = locateDamageReceipt(pendingAction, actor, id);
+    const evidence = classifyMpEvidence(located);
+    if (evidence === MP_RECEIPT_EVIDENCE.UNREADABLE) throw mpReceiptUnreadableError(id, located.readError);
+    if (evidence === MP_RECEIPT_EVIDENCE.NO_EFFECTS) continue;
+    if (evidence === MP_RECEIPT_EVIDENCE.APPLIED) {
+      const refund = locateDamageReceipt(pendingAction, actor, `${id}:refund`);
+      if (refund.readError) throw mpReceiptUnreadableError(`${id}:refund`, refund.readError);
+      if (refund.receipt?.status === "completed") continue;
+    }
     return id;
   }
   throw new Error("Se agotaron los intentos de consumo MP de esta resolución de daño.");
@@ -690,14 +735,14 @@ async function applyDamageResolutionMp(pendingAction, actor, costReceipt) {
     return await aplicarConsumoMP(actor, costReceipt);
   } catch (error) {
     const id = costReceipt.transactionId;
-    let evidence = classifyMpReceipt(readDamageApplyReceipt(pendingAction, actor, id));
+    const located = locateDamageReceipt(pendingAction, actor, id);
+    let evidence = classifyMpEvidence(located);
     if (evidence === MP_RECEIPT_EVIDENCE.APPLIED) {
       // ACK perdido: el débito está confirmado; se reutiliza su resultado.
-      const receipt = readDamageApplyReceipt(pendingAction, actor, id);
       logger.warn("RESOURCE", "damage MP debit reconciled from completed receipt", {
         transactionId: id, pendingActionId: pendingAction.id, error: error.message
       });
-      return { ...(receipt.result ?? {}), transactionId: id, replayed: true };
+      return { ...(located.receipt.result ?? {}), transactionId: id, replayed: true };
     }
     if (evidence === MP_RECEIPT_EVIDENCE.CONFIRMED) {
       // Mismo id: el coordinador completa el recibo sin volver a aplicar.
@@ -706,12 +751,199 @@ async function applyDamageResolutionMp(pendingAction, actor, costReceipt) {
         evidence = MP_RECEIPT_EVIDENCE.AMBIGUOUS;
       }
     }
-    if (evidence !== MP_RECEIPT_EVIDENCE.NONE) {
+    // ABSENT sólo es "sin efectos" porque el protocolo lo prueba: el
+    // TransactionCoordinator persiste el recibo (begin) antes de apply y
+    // runActorResourceTransaction persiste "resource-write-intent" antes de
+    // canonicalActor.update; sin recibo en ningún scope legible no hubo
+    // escritura. UNREADABLE nunca lo es (R5 P1-B).
+    if (evidence !== MP_RECEIPT_EVIDENCE.ABSENT &&
+        evidence !== MP_RECEIPT_EVIDENCE.NO_EFFECTS) {
       error.mpDebitAmbiguous = true;
       error.mpTransactionId = id;
+      error.mpEvidence = evidence;
     }
     throw error;
   }
+}
+
+// ---- R5: cierre del daño ligado a su dependencia MP ----
+const MP_CLOSE_DECISIONS = Object.freeze(["debited", "not-debited"]);
+const MP_NON_TERMINAL_STATUSES = Object.freeze(["processing", "prepared", "applying", "recovery-required"]);
+
+function mpReceiptInFlight(transactionId) {
+  for (const key of transactionCoordinator.inFlight?.keys?.() ?? []) {
+    if (String(key).endsWith(`:${transactionId}`)) return true;
+  }
+  return false;
+}
+
+// Evidencia de cierre: además de la de ejecución, un recibo no terminal sin
+// checkpoint "resource-write-intent" ni "resource-applied" prueba ausencia de
+// escritura (mp-cost/mp-refund usan tracksWrites: el checkpoint se persiste
+// antes de canonicalActor.update).
+function classifyMpCloseEvidence(located, transactionId) {
+  const evidence = classifyMpEvidence(located);
+  if (evidence !== MP_RECEIPT_EVIDENCE.AMBIGUOUS) return evidence;
+  const receipt = located.receipt;
+  const checkpoints = receipt.checkpoints ?? {};
+  if (MP_NON_TERMINAL_STATUSES.includes(receipt.status) &&
+      !checkpoints["resource-write-intent"] && !checkpoints["resource-applied"] &&
+      !mpReceiptInFlight(transactionId)) return "no-write-intent";
+  return evidence;
+}
+
+// Reconciliación existente: TransactionCoordinator.execute con el mismo id y
+// la regla de runActorResourceTransaction (checkpoint resource-applied o
+// applied+result ⇒ completed sin re-aplicar). apply nunca se invoca porque el
+// recibo existe.
+async function reconcileMpReceipt(located, transactionId, actorUuid, origin) {
+  return transactionCoordinator.execute(located.scope, {
+    transactionId,
+    command: `resource.${origin}`,
+    metadata: { actorUuid, origin },
+    apply: async () => {
+      throw Object.assign(new Error("Reconciliación MP sin recibo previo."), { transactionNoEffects: true });
+    },
+    reconcile: async persisted => {
+      const applied = persisted.checkpoints?.["resource-applied"];
+      if (!applied) return { resolved: false };
+      return {
+        resolved: true,
+        result: persisted.result ?? { ...applied, actorUuid, transactionId, origin, replayed: true }
+      };
+    }
+  });
+}
+
+// Resolución administrativa trazable (evidencia o decisión del GM). Nunca
+// borra el recibo ni escribe MP: sólo fija su estado terminal.
+async function resolveMpReceiptRecord(located, transactionId, {
+  applied, source, decision = null, decidedByUserId = null, decidedAt = null,
+  resolvedByUserId, evidence, pendingAction, actorUuid, origin
+}) {
+  const { store, target } = transactionCoordinator.resolveStore(located.scope);
+  const now = Date.now();
+  return store.update(target, transactionId, receipt => {
+    if (receipt.status === "completed" || (receipt.status === "failed" &&
+        ["no-effects", "rolled-back"].includes(receipt.failureSafety))) return receipt;
+    receipt.resolution = {
+      source,
+      decision,
+      resolvedAs: applied ? "applied" : "not-applied",
+      decidedByUserId: decidedByUserId ?? resolvedByUserId,
+      decidedAt: decidedAt ?? now,
+      resolvedByUserId,
+      resolvedAt: now,
+      previousStatus: receipt.status,
+      evidence,
+      evidenceCheckpoints: Object.keys(receipt.checkpoints ?? {}).sort(),
+      pendingActionId: pendingAction.id,
+      damageTransactionId: getDamageOperationId(pendingAction)
+    };
+    if (applied) {
+      receipt.status = "completed";
+      receipt.completedAt = now;
+      receipt.failureSafety = null;
+      receipt.error = null;
+      receipt.result = {
+        ...(receipt.checkpoints?.["resource-applied"] ?? {}),
+        actorUuid, transactionId, origin, replayed: false, administrativeResolution: source
+      };
+    } else {
+      receipt.status = "failed";
+      receipt.failedAt = now;
+      receipt.failureSafety = "no-effects";
+      receipt.error = `Resuelto sin efectos (${source}).`;
+      receipt.result = {
+        ok: false, transactionId, status: "failed", changed: false, result: null,
+        reasonCode: "TRANSACTION_FAILED", administrativeResolution: source
+      };
+    }
+    return receipt;
+  });
+}
+
+// Resuelve los recibos MP de la operación (`:mp`, `:mp:<n>` y sus `:refund`).
+// Devuelve { resolved, state, outcome, source, entries }. Sin escritura MP.
+async function resolveDamageMpDependency(pendingAction, { closure, requestingUserId }) {
+  const damage = pendingAction.damage;
+  const actor = damage.sourceActorUuid ? await fromUuid(damage.sourceActorUuid) : null;
+  const actorUuid = actor?.uuid ?? damage.sourceActorUuid ?? null;
+  const base = `${getDamageOperationId(pendingAction)}:mp`;
+  const ids = [];
+  for (let attempt = 1; attempt <= MP_ATTEMPT_LIMIT; attempt += 1) {
+    const id = attempt === 1 ? base : `${base}:${attempt}`;
+    ids.push(id);
+    const located = locateDamageReceipt(pendingAction, actor, id);
+    if (!located.receipt) break;
+  }
+  if (damage.additionalCostTransactionId && !ids.includes(damage.additionalCostTransactionId)) {
+    ids.push(damage.additionalCostTransactionId);
+  }
+
+  const entries = [];
+  for (const id of ids) {
+    for (const [kind, transactionId, origin] of [["cost", id, "mp-cost"], ["refund", `${id}:refund`, "mp-refund"]]) {
+      const located = locateDamageReceipt(pendingAction, actor, transactionId);
+      entries.push({ kind, attemptId: id, transactionId, origin, located,
+        evidence: classifyMpCloseEvidence(located, transactionId) });
+    }
+  }
+  const summary = () => entries
+    .filter(entry => entry.evidence !== MP_RECEIPT_EVIDENCE.ABSENT || entry.transactionId === damage.additionalCostTransactionId)
+    .map(entry => ({ transactionId: entry.transactionId, kind: entry.kind, evidence: entry.evidence }));
+
+  if (entries.some(entry => entry.evidence === MP_RECEIPT_EVIDENCE.UNREADABLE)) {
+    return { resolved: false, state: "mp-receipt-unreadable", entries: summary() };
+  }
+
+  // Evidencia durable suficiente: se resuelve sin decisión.
+  for (const entry of entries) {
+    if (entry.evidence === MP_RECEIPT_EVIDENCE.CONFIRMED) {
+      try {
+        await reconcileMpReceipt(entry.located, entry.transactionId, actorUuid, entry.origin);
+        entry.evidence = MP_RECEIPT_EVIDENCE.APPLIED;
+      } catch (error) {
+        entry.located = locateDamageReceipt(pendingAction, actor, entry.transactionId);
+        entry.evidence = classifyMpEvidence(entry.located) === MP_RECEIPT_EVIDENCE.APPLIED
+          ? MP_RECEIPT_EVIDENCE.APPLIED
+          : MP_RECEIPT_EVIDENCE.AMBIGUOUS;
+        entry.reconcileError = error.message;
+      }
+    } else if (entry.evidence === "no-write-intent") {
+      await resolveMpReceiptRecord(entry.located, entry.transactionId, {
+        applied: false, source: "durable-evidence", evidence: "no-write-intent-checkpoint",
+        resolvedByUserId: requestingUserId, pendingAction, actorUuid, origin: entry.origin
+      });
+      entry.evidence = MP_RECEIPT_EVIDENCE.NO_EFFECTS;
+    }
+  }
+
+  const ambiguous = entries.filter(entry => entry.evidence === MP_RECEIPT_EVIDENCE.AMBIGUOUS);
+  let source = "durable-evidence";
+  if (ambiguous.length > 1) return { resolved: false, state: "mp-multiple-ambiguous", entries: summary() };
+  if (ambiguous.length === 1) {
+    const entry = ambiguous[0];
+    if (!closure.decision) return { resolved: false, state: "awaiting-gm-mp-decision", entries: summary() };
+    // La decisión es sobre el débito NETO de la operación: "debited" ⇒ el
+    // consumo se aplicó y su reembolso no; "not-debited" ⇒ lo contrario.
+    const applied = entry.kind === "cost"
+      ? closure.decision === "debited"
+      : closure.decision === "not-debited";
+    await resolveMpReceiptRecord(entry.located, entry.transactionId, {
+      applied, source: "gm-decision", decision: closure.decision,
+      decidedByUserId: closure.decidedByUserId, decidedAt: closure.decidedAt,
+      resolvedByUserId: requestingUserId, evidence: entry.reconcileError ? "reconcile-failed" : "write-intent-without-result",
+      pendingAction, actorUuid, origin: entry.origin
+    });
+    entry.evidence = applied ? MP_RECEIPT_EVIDENCE.APPLIED : MP_RECEIPT_EVIDENCE.NO_EFFECTS;
+    source = "gm-decision";
+  }
+
+  const isApplied = (attemptId, kind) => entries.some(entry =>
+    entry.attemptId === attemptId && entry.kind === kind && entry.evidence === MP_RECEIPT_EVIDENCE.APPLIED);
+  const debited = ids.some(id => isApplied(id, "cost") && !isApplied(id, "refund"));
+  return { resolved: true, outcome: debited ? "debited" : "not-debited", source, entries: summary() };
 }
 
 function describeDamageOperation(pendingAction, extra = {}) {
@@ -739,6 +971,10 @@ function describeDamageOperation(pendingAction, extra = {}) {
   } else if (damage.status === "recovery-required") {
     recoveryRequired = true;
     reasonCode = DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED;
+  } else if (damage.status === "close-pending") {
+    // R5: cierre del GM iniciado con la dependencia MP sin resolver.
+    recoveryRequired = true;
+    reasonCode = DAMAGE_OPERATION_REASON_CODES.CLOSE_PENDING;
   }
   return {
     operationId,
@@ -775,8 +1011,8 @@ async function reconcileOrphanedDamageOperation(pendingAction) {
     ? await fromUuid(damage.sourceActorUuid)
     : null;
   const mpEvidence = costActor
-    ? classifyMpReceipt(readDamageApplyReceipt(pendingAction, costActor, damage.additionalCostTransactionId))
-    : MP_RECEIPT_EVIDENCE.NONE;
+    ? classifyMpEvidence(locateDamageReceipt(pendingAction, costActor, damage.additionalCostTransactionId))
+    : MP_RECEIPT_EVIDENCE.ABSENT;
   // Re-leer tras el await: otra consulta pudo reconciliar en paralelo.
   if (damage.status !== "rolling" || ownInFlightDamage(pendingAction.id)) {
     return describeDamageOperation(pendingAction);
@@ -831,11 +1067,13 @@ async function reconcileOrphanedDamageOperation(pendingAction) {
 
   damage.status = "recovery-required";
   damage.recoveryReason = !receipt
-    ? mpEvidence === MP_RECEIPT_EVIDENCE.NONE
+    ? [MP_RECEIPT_EVIDENCE.ABSENT, MP_RECEIPT_EVIDENCE.NO_EFFECTS].includes(mpEvidence)
       ? "damage-authority-lost-before-damage-receipt"
-      : mpEvidence === MP_RECEIPT_EVIDENCE.AMBIGUOUS
-        ? "damage-authority-lost-mp-debit-ambiguous"
-        : "damage-authority-lost-after-mp-debit"
+      : mpEvidence === MP_RECEIPT_EVIDENCE.UNREADABLE
+        ? "damage-authority-lost-mp-receipt-unreadable"
+        : mpEvidence === MP_RECEIPT_EVIDENCE.AMBIGUOUS
+          ? "damage-authority-lost-mp-debit-ambiguous"
+          : "damage-authority-lost-after-mp-debit"
     : receipt.status === "completed"
       ? "after-damage-effects-unconfirmed"
       : `damage-receipt-${receipt.status}`;
@@ -1168,7 +1406,8 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
         ? error?.mtrolEvaluationPartial === true
           ? "critical-chain-partially-emitted"
           : "damage-operation-partial-effects"
-        : error.mpRefundError ? "mp-refund-failed" : "mp-debit-ambiguous";
+        : error.mpRefundError ? "mp-refund-failed"
+          : error.mpEvidence === MP_RECEIPT_EVIDENCE.UNREADABLE ? "mp-receipt-unreadable" : "mp-debit-ambiguous";
       error.damageOperationState = DAMAGE_OPERATION_STATES.UNKNOWN;
       error.recoveryRequired = true;
       logger.error("RECOVERY", "damage operation failed after effects started", {
@@ -1436,25 +1675,36 @@ export async function requestResolvedDamageOperation(pendingActionId, {
 
 export async function cancelResolvedDamageAuthoritative(
   pendingActionId,
-  { requestingUserId = game.user?.id } = {}
+  { requestingUserId = game.user?.id, mpDecision = null } = {}
 ) {
   if (!game.user?.isGM) throw new Error("Sólo el Primary GM puede cancelar daño.");
   const requestingUser = game.users?.get?.(requestingUserId);
   if (!requestingUser?.isGM) throw new Error("Sólo un GM puede cancelar daño.");
+  if (mpDecision != null && !MP_CLOSE_DECISIONS.includes(mpDecision)) {
+    throw new Error("Decisión MP inválida: usar \"debited\" o \"not-debited\".");
+  }
   const pendingAction = actions().getPendingAction(pendingActionId);
-  // CORE-01 R3: un daño recovery-required sólo se cierra por el GM tras
-  // revisión manual; nunca se re-ejecuta.
-  const closingRecovery = pendingAction?.damage?.status === "recovery-required";
-  if (!closingRecovery) assertCanExecuteResolvedDamage(pendingAction);
+  const status = pendingAction?.damage?.status;
+  // R5: CANCELAR repetido sobre un daño ya cerrado es idempotente.
+  if (status === "cancelled") return pendingAction;
+  // CORE-01 R3/R5: un daño recovery-required sólo se cierra por el GM tras
+  // revisión; nunca se re-ejecuta y su dependencia MP se resuelve antes.
+  if (status === "recovery-required" || status === "close-pending") {
+    return closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mpDecision });
+  }
+  assertCanExecuteResolvedDamage(pendingAction);
   const damage = pendingAction.damage;
-  if (closingRecovery) damage.previousStatus = "recovery-required";
   damage.status = "cancelled";
   damage.available = false;
   damage.cancelledAt = Date.now();
   damage.cancelledByUserId = requestingUserId;
-  damage.cancellationReason = closingRecovery ? "gm-recovery-closed" : "gm-cancelled";
+  damage.cancellationReason = "gm-cancelled";
   await publishPendingDamageState(pendingAction);
+  await completeCancelledDamageTurn(pendingAction);
+  return pendingAction;
+}
 
+async function completeCancelledDamageTurn(pendingAction) {
   const turnActor = pendingAction.sourceActorUuid
     ? await fromUuid(pendingAction.sourceActorUuid)
     : null;
@@ -1464,14 +1714,87 @@ export async function cancelResolvedDamageAuthoritative(
       completionId: `damage-cancelled:${pendingAction.id}`
     });
   }
+}
+
+// R5 P1-A: cierre en dos fases, idempotente y reanudable. (1) Se persiste
+// `close-pending` con la intención y, si la hay, la decisión del GM. (2) Se
+// resuelven los recibos MP por evidencia durable o por esa decisión. (3) Sólo
+// entonces `cancelled`/`gm-recovery-closed`. Si se interrumpe, el daño queda
+// `close-pending` y cualquier Primary GM retoma con la decisión persistida.
+async function closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mpDecision }) {
+  if (!isPrimaryActiveGM()) throw new Error("Sólo el Primary GM puede cerrar el daño.");
+  if (ownInFlightDamage(pendingAction.id)) throw new Error("El daño sigue en ejecución.");
+  const damage = pendingAction.damage;
+  const now = Date.now();
+  const closure = damage.closure && typeof damage.closure === "object" ? damage.closure : {
+    requestedAt: now,
+    requestedByUserId: requestingUserId
+  };
+  if (mpDecision && closure.decision && closure.decision !== mpDecision) {
+    throw new Error(`La decisión MP de este cierre ya fue registrada (${closure.decision}).`);
+  }
+  if (mpDecision && !closure.decision) {
+    closure.decision = mpDecision;
+    closure.decidedByUserId = requestingUserId;
+    closure.decidedAt = now;
+  }
+  if (damage.status === "recovery-required") damage.previousStatus = "recovery-required";
+  closure.state = "resolving-mp";
+  closure.attempts = Number(closure.attempts ?? 0) + 1;
+  closure.lastAttemptAt = now;
+  closure.lastAttemptByUserId = requestingUserId;
+  closure.lastError = null;
+  damage.closure = closure;
+  damage.status = "close-pending";
+  await publishPendingDamageState(pendingAction);
+
+  let mp;
+  try {
+    mp = await resolveDamageMpDependency(pendingAction, { closure, requestingUserId });
+  } catch (error) {
+    closure.lastError = error.message;
+    logger.error("RECOVERY", "damage close interrupted while resolving MP receipt", {
+      transactionId: damage.transactionId ?? null, pendingActionId: pendingAction.id,
+      status: "close-pending", error: error.message
+    });
+    try { await publishPendingDamageState(pendingAction); } catch { /* sigue close-pending persistido */ }
+    throw error;
+  }
+  closure.mpReceipts = mp.entries;
+  if (!mp.resolved) {
+    closure.state = mp.state;
+    await publishPendingDamageState(pendingAction);
+    logger.warn("RECOVERY", "damage close waiting on MP receipt resolution", {
+      transactionId: damage.transactionId ?? null, pendingActionId: pendingAction.id,
+      status: "close-pending", reasonCode: DAMAGE_OPERATION_REASON_CODES.CLOSE_PENDING, closureState: mp.state
+    });
+    return pendingAction;
+  }
+
+  const closedAt = Date.now();
+  closure.state = "closed";
+  closure.mpOutcome = mp.outcome;
+  closure.mpResolutionSource = mp.source;
+  closure.closedAt = closedAt;
+  closure.closedByUserId = requestingUserId;
+  damage.status = "cancelled";
+  damage.available = false;
+  damage.cancelledAt = closedAt;
+  damage.cancelledByUserId = requestingUserId;
+  damage.cancellationReason = "gm-recovery-closed";
+  await publishPendingDamageState(pendingAction);
+  await completeCancelledDamageTurn(pendingAction);
   return pendingAction;
 }
 
-export async function cancelResolvedDamage(pendingActionId) {
+export async function cancelResolvedDamage(pendingActionId, { mpDecision = null } = {}) {
   if (game.user?.isGM && isPrimaryActiveGM()) {
-    return cancelResolvedDamageAuthoritative(pendingActionId, { requestingUserId: game.user.id });
+    return cancelResolvedDamageAuthoritative(pendingActionId, { requestingUserId: game.user.id, mpDecision });
   }
-  const response = await requestPrimaryGM("mtrolCancelResolvedDamage", { pendingActionId });
+  const response = await requestPrimaryGM("mtrolCancelResolvedDamage", {
+    pendingActionId,
+    ...(mpDecision ? { mpDecision } : {})
+  });
   if (!response.ok) throw new Error(response.error ?? "No se pudo cancelar el daño.");
   return actions().receivePendingActionSync(response.result?.pendingAction);
 }
@@ -1483,7 +1806,14 @@ async function onCancelDamageClick(event) {
   event.stopPropagation();
   button.disabled = true;
   try {
-    await cancelResolvedDamage(button.dataset.pendingActionId);
+    const pending = await cancelResolvedDamage(button.dataset.pendingActionId, {
+      mpDecision: button.dataset.mpDecision || null
+    });
+    const closePending = (pending ?? actions().getPendingAction(button.dataset.pendingActionId))?.damage;
+    if (closePending?.status === "close-pending") {
+      ui.notifications.info("Cierre pendiente: el MP de la resolución requiere evidencia o decisión del GM.");
+      button.disabled = false;
+    }
   } catch (error) {
     ui.notifications.warn(error.message);
     button.disabled = false;

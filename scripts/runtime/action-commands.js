@@ -60,7 +60,11 @@ export function registerActionCommands(registry = commandRegistry, services = SE
   if (typeof services.cancelDamage === "function" && !registry.has("action.resolved-damage-cancel")) {
     registry.register("action.resolved-damage-cancel", async (payload, context) => ({
       pendingAction: services.serialize(await services.cancelDamage(payload.pendingActionId, {
-        requestingUserId: context.requestingUserId
+        requestingUserId: context.requestingUserId,
+        // CORE-01 R5: decisión MP explícita del GM al cerrar un daño ambiguo.
+        ...(typeof payload.mpDecision === "string" && payload.mpDecision
+          ? { mpDecision: payload.mpDecision }
+          : {})
       }))
     }), options);
   }
