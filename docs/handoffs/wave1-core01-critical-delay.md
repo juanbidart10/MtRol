@@ -111,3 +111,33 @@ Agente: A5 · Base `develop@bebe035` · Tests rojos `5871ae0` · Código `64a93d
 ## QA Codex R4
 Veredicto:
 Hallazgos:
+
+## R5 (QA R4 CHANGES_REQUIRED → P1-A cierre incompleto vía CANCELAR + P1-B error de lectura del recibo)
+Agentes: A5 + A6 (delegado) · Base `develop@bebe035` · Rojo `b4a2323` · Código `0e4d61f`. Veredicto: CORE_R5_READY_FOR_QA.
+**Auditoría de salidas (daño × recibo `resource.mp-cost` `<op>:mp[:n]` y `:refund`):**
+| Daño | Recibo MP | ¿Permitido? | Siguiente acción |
+| --- | --- | --- | --- |
+| available | ausente / failed no-effects·rolled-back / completed+refund completed | Sí | Reintento (`:mp` o `:mp:<n>`) |
+| available | ilegible al elegir id | Sí (sin escritura) | Rechazo `DAMAGE_MP_RECEIPT_UNREADABLE`; antes R4 elegía id a ciegas |
+| rolling | en curso propio | Sí | Esperar; huérfano ⇒ reconcile R3/R4 |
+| rolled | completed | Sí | Terminal |
+| recovery-required | completed / confirmed / ambiguo / ilegible | Sí | GM CERRAR (antes R4: ilegible ⇒ available ✗) |
+| close-pending (nuevo) | ambiguo sin decisión / ilegible / >1 ambiguo | Sí | Decisión GM o reintento de cierre |
+| cancelled gm-recovery-closed | recovery-required / applying / applied | **No** (era el P1-A) | Ya no alcanzable: el cierre resuelve antes |
+| cancelled gm-recovery-closed | completed (debitado) / failed no-effects (no debitado) / ausente | Sí | Terminal; nuevos consumos libres |
+| cancelled gm-cancelled | ausente / failed seguro / completed+refund | Sí | Terminal (sólo desde available) |
+- **P1-A causa:** `cancelResolvedDamageAuthoritative` cerraba el daño sin mirar el recibo MP; `recovery-required` bloqueaba al Actor en `assertNoBlockingTransaction`. **Solución:** cierre en 3 fases idempotente/reanudable: (1) persiste `damage.status="close-pending"` + `damage.closure` (+ decisión si viene); (2) resuelve `<op>:mp`, `:mp:<n>` y sus `:refund`: completed ⇒ debitado; confirmed (checkpoint `resource-applied`/applied+result) ⇒ `TransactionCoordinator.execute` mismo id con la regla de reconcile de `runActorResourceTransaction` (completa sin re-aplicar); no terminal sin `resource-write-intent` ⇒ `failed no-effects` por evidencia (el checkpoint se persiste antes de `actor.update`); ambiguo ⇒ exige decisión GM `debited|not-debited` (débito NETO: cost→completed/failed, refund→inverso); ilegible ⇒ espera. Nunca escribe MP ni borra recibos. (3) recién entonces `cancelled`/`gm-recovery-closed`. Fallo o cambio de Primary a mitad ⇒ queda `close-pending`; cualquier Primary retoma con la decisión persistida. CANCELAR sobre `cancelled` ⇒ no-op. Sólo GM pide; sólo Primary escribe.
+- **P1-B causa:** `readDamageApplyReceipt` tragaba excepciones ⇒ `null` ⇒ "sin efecto" ⇒ `available`. **Solución:** `locateDamageReceipt` (sin tragar) + evidencia `absent|no-effects|applied|confirmed|ambiguous|unreadable`. Tras error: ilegible ⇒ `recovery-required` (`mp-receipt-unreadable`). Ausente ⇒ reintentable sólo porque el protocolo lo prueba (begin persistido antes de apply; write-intent antes de update).
+**Archivos:** `scripts/actions/action-damage-engine.js`, `scripts/actions/pending-action-presentation.js` (botones MP FUE/NO FUE DEBITADO, REINTENTAR CIERRE); A6 delegado: `scripts/runtime/action-commands.js` (+`mpDecision` en `action.resolved-damage-cancel`, 4 líneas). Test nuevo `tests/damage-mp-close-r5.test.mjs` (12). Sin cambios en `scripts/rolls/*`, `mp-engine.js`, ReceiptStore/TransactionCoordinator/RecoveryCoordinator, timeouts, ledger, DND-01.
+**Contrato:** `damage.status="close-pending"`; `damage.closure={requestedAt,requestedByUserId,state(resolving-mp|awaiting-gm-mp-decision|mp-receipt-unreadable|mp-multiple-ambiguous|closed),decision,decidedByUserId,decidedAt,attempts,lastAttemptAt,lastAttemptByUserId,lastError,mpReceipts[],mpOutcome(debited|not-debited),mpResolutionSource(durable-evidence|gm-decision),closedAt,closedByUserId}`. Recibo: `resolution={source,decision,resolvedAs,decidedByUserId,decidedAt,resolvedByUserId,resolvedAt,previousStatus,evidence,evidenceCheckpoints,pendingActionId,damageTransactionId}`, `result.administrativeResolution`. reasonCodes `DAMAGE_OPERATION_CLOSE_PENDING`, `DAMAGE_MP_RECEIPT_UNREADABLE`; recoveryReasons `mp-receipt-unreadable`, `damage-authority-lost-mp-receipt-unreadable`. `cancelResolvedDamageAuthoritative(id,{requestingUserId,mpDecision})`, `cancelResolvedDamage(id,{mpDecision})`; export `DAMAGE_MP_RECEIPT_EVIDENCE`.
+**Tests:** rojo `b4a2323` sobre `5d4e95a`: 10/12 fallan (2 verdes de guarda: recibo ausente, reenvío tras cierre). Verde `0e4d61f`: 12/12 (×3 idénticas); focalizados r5+r4+r3+opposed-damage-flow+phase6 socket/guardrails 87/87; `npm test` 1700/1699/0/1 (+12 vs R4 1688). Cubre: débito aplicado+error, consulta que lanza (tras error y al elegir id), recibo ausente, CANCELAR con débito confirmado / confirmed sin completar / sin débito (sin write-intent y ausente) / ambiguo (decisión obligatoria, valor inválido, no-GM), CANCELAR repetido, fallo durante el cierre, cambio de Primary durante el cierre, consumo legítimo posterior con otro id, reenvío original tras cierre, sin duplicar HP/MP/tarjetas/recibos.
+**Riesgos residuales:** (1) La decisión GM es administrativa: si el GM afirma mal, el recibo queda coherente con su decisión, no con el MP real (trazado en `resolution`). (2) Recibos `damage.apply`/`:destiny` recovery-required tras efectos parciales siguen bloqueando al objetivo tras el cierre (fuera de este contrato MP; candidato R6/A6). (3) Fallo al publicar el estado final con recibos ya resueltos: en memoria `cancelled`; tras recarga `close-pending` y reintento por evidencia. (4) Sin CAS: fencing local + recovery durable.
+**Runtime Foundry (mundo aislado, GM A + GM B + jugador, `damageCostType: basic`, MP 28):**
+- [ ] Repro Codex: breakpoint en `aplicarConsumoMPAuthoritative` tras `canonicalActor.update` + `throw`. CERRAR DAÑO ⇒ "Cierre pendiente" con MP FUE/NO FUE DEBITADO; MP 27 intacto. Pulsar MP FUE DEBITADO ⇒ "Daño cerrado por GM tras revisión"; recibo `<op>:mp` `completed` con `resolution`; nueva habilidad con coste MP funciona (MP 26).
+- [ ] Débito completado + fallo de HP (breakpoint `throw` en escritura HP): CERRAR DAÑO cierra directo, sin preguntar, MP 27.
+- [ ] Cambio de Primary durante el cierre: breakpoint en GM A dentro de `resolveDamageMpDependency`, cerrar pestaña; GM B pulsa REINTENTAR/CERRAR ⇒ cierra con la decisión de A.
+- [ ] Reenvío del jugador tras el cierre (consola R3) ⇒ `DAMAGE_OPERATION_CANCELLED`, MP sin cambios.
+
+## QA Codex R5
+Veredicto:
+Hallazgos:
