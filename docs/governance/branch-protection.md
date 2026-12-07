@@ -1,12 +1,19 @@
-# Protección de ramas: handoff para Juan
+# Protección de ramas
 
-Estado: **no aplicada**. No hay evidencia remota de protección en `main` ni `develop` (API: "Branch not protected", 2026-12-06). Este documento es el paso a paso para configurarla desde GitHub.
+Estado: **activa** desde 2026-12-06, configurada por Juan con rulesets y verificada por API (`gh api repos/juanbidart10/MtRol/rulesets`).
+
+| Ruleset | Rama | Enforcement | Reglas | Bypass |
+| --- | --- | --- | --- | --- |
+| 28884035 "MTROL - Main Protection" | `main` | active | PR obligatorio, check `npm test` (strict), conversaciones resueltas, sin force-push (`non_fast_forward`), sin borrado | Rol de repositorio (admin), solo emergencias |
+| 28884390 "MTROL - Develop Protection" | `develop` | active | PR obligatorio, check `npm test` (no strict), conversaciones resueltas, sin force-push, sin borrado | Rol de repositorio (admin), solo emergencias |
+
+Regla de operación: MASTER integra solo por PR con CI verde y QA PASS, sin usar el bypass.
 
 ## Check requerido (verificado)
 - Workflow: `CI` (`.github/workflows/ci.yml`), job `test`.
 - Nombre real del check en GitHub: **`npm test`** (app `github-actions`), visto en `develop@474f135`, run 47684342479, conclusión success.
 
-## Pasos en GitHub
+## Configuración de referencia (aplicada)
 Settings → Branches → Add branch ruleset (o "Add classic branch protection rule"). Repetir para `main` y `develop`.
 
 | Opción | `main` | `develop` |
