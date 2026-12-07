@@ -66,7 +66,11 @@ registerEquipmentCommands();
 await readyMtrol();
 
 const SLOT_IDS = ["cabeza", "cuello", "hombros", "brazos", "pecho", "piernas", "pies", "manoIzq", "manoDer", "extra"];
-const settle = async (rounds = 30) => { for (let i = 0; i < rounds; i += 1) await new Promise(done => setImmediate(done)); };
+// Ventana acotada en tiempo real (no en número de vueltas) para que la carga del
+// runner completo no altere el resultado; waitFor sale en cuanto se cumple.
+const tick = () => new Promise(done => setImmediate(done));
+const settle = async (ms = 40) => { const end = Date.now() + ms; do await tick(); while (Date.now() < end); };
+const waitFor = async (predicate, ms = 2000) => { const end = Date.now() + ms; while (!predicate() && Date.now() < end) await tick(); await settle(); };
 let actorCounter = 0;
 
 function makeActor({ items: itemSpecs = [] } = {}) {
@@ -149,8 +153,11 @@ function configureGmA() {
 // se va (hook updateActor) antes de escribir equipado=true: receipt `applying`.
 async function shieldInterruptedByGmADeath(extraItems = []) {
   const actor = makeActor({ items: [{ id: "shield", slot: "manoIzq" }, ...extraItems] });
-  actor.hooks.afterSlots = () => new Promise(() => {}); // GM-A nunca continúa
+  let slotWritten;
+  const slotPersisted = new Promise(done => { slotWritten = done; });
+  actor.hooks.afterSlots = () => { slotWritten(); return new Promise(() => {}); }; // GM-A nunca continúa
   void oldGmEngine.equiparObjeto(actor, actor.items.get("shield"));
+  await slotPersisted;
   await settle();
   assert.equal(actor.system.equipamiento.manoIzq, "shield", "slot persistido por GM-A");
   assert.equal(actor.items.get("shield").system.equipado, false, "flag sin escribir");
@@ -167,7 +174,8 @@ function gmADisconnects({ flagBeforeHook = true } = {}) {
   if (!flagBeforeHook) USERS.gm.active = false;
 }
 
-function assertReconciled({ actor, transactionId, writes }) {
+async function assertReconciled({ actor, transactionId, writes }) {
+  await waitFor(() => receipts(actor).find(entry => entry.transactionId === transactionId)?.status === "completed");
   assertConsistent(actor);
   assert.equal(actor.system.equipamiento.manoIzq, "shield");
   assert.equal(actor.items.get("shield").system.equipado, true);
@@ -199,14 +207,14 @@ test("R4 F1 relevo real: GM-B ya conectado asume Primary al desconectarse GM-A y
   const state = await shieldInterruptedByGmADeath();
   gmADisconnects();
   await settle();
-  assertReconciled(state);
+  await assertReconciled(state);
 });
 
 test("R4 F1 relevo real: user.active/activeGM recomputado después del hook en el mismo tick", async () => {
   const state = await shieldInterruptedByGmADeath();
   gmADisconnects({ flagBeforeHook: false });
   await settle();
-  assertReconciled(state);
+  await assertReconciled(state);
 });
 
 test("R4 F1 relevo real: un paso previo de recovery que lanza no aborta el recovery de Actor", async () => {
@@ -221,7 +229,7 @@ test("R4 F1 relevo real: un paso previo de recovery que lanza no aborta el recov
     recoveryCoordinator.recover = original;
     game.combat = null;
   }
-  assertReconciled(state);
+  await assertReconciled(state);
 });
 
 test("R4 F1 relevo real: eventos de relevo repetidos son idempotentes", async () => {
@@ -230,14 +238,14 @@ test("R4 F1 relevo real: eventos de relevo repetidos son idempotentes", async ()
   Hooks.callAll("userConnected", USERS.gm, false);
   Hooks.callAll("userConnected", USERS.owner, true);
   await settle();
-  assertReconciled(state);
+  await assertReconciled(state);
   const writes = state.actor.log.length;
   Hooks.callAll("userConnected", USERS.gm3, false);
   Hooks.callAll("userConnected", USERS.gm, false);
   await settle();
   assert.equal(state.actor.log.length, writes, "sin escrituras adicionales");
   assert.equal(receipts(state.actor).filter(entry => entry.status === "completed").length, 1);
-  assertReconciled(state);
+  await assertReconciled(state);
 });
 
 test("R4 F1 autoridad caducada: GM-A vuelve antes de que GM-B ejecute → GM-B no escribe", async () => {
@@ -270,7 +278,7 @@ test("R4 F1 autoridad caducada a mitad del recovery: sin escrituras; el siguient
 
   gmADisconnects();
   await settle();
-  assertReconciled(state);
+  await assertReconciled(state);
 });
 
 test("R4 F1 relevo real preserva reservas Trade/Ground ajenas al Item reconciliado", async () => {
@@ -283,7 +291,7 @@ test("R4 F1 relevo real preserva reservas Trade/Ground ajenas al Item reconcilia
   const before = structuredClone(sharedReservationLedger.list());
   gmADisconnects();
   await settle();
-  assertReconciled(state);
+  await assertReconciled(state);
   assert.deepEqual(sharedReservationLedger.list(), before);
   assert.equal(item.system.cantidad, 3);
 });

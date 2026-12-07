@@ -89,25 +89,55 @@ async function recoverGroundRuntime() {
 function installRuntimeRecoveryHooks() {
   if (recoveryHooksInstalled) return;
   recoveryHooksInstalled = true;
+  // R4: Foundry v14 entrega conexión/desconexión por el socket `userActivity`
+  // (`user.active` + `userConnected`); `active` no es campo persistido del User
+  // y `updateUser` nunca lo trae. Se conserva `updateUser` como vía redundante.
+  Hooks.on("userConnected", () => scheduleAuthorityRecovery());
   Hooks.on("updateUser", (_user, changes) => {
-    if (!("active" in (changes ?? {})) || !isPrimaryActiveGM()) return;
-    if (authorityRecoveryScheduled) return;
-    authorityRecoveryScheduled = true;
-    queueMicrotask(async () => {
-      authorityRecoveryScheduled = false;
-      try {
-        await recoverActiveCombatRuntime();
-        await recoverMovementTransactions(game.combat);
-        await recoverActorRuntime();
-        await recoverGroundRuntime();
-      } catch (error) {
-        logger.error("RECOVERY", "authority change recovery failed", {
-          combatId: game.combat?.id ?? null,
-          error: error.message
-        });
-      }
+    if ("active" in (changes ?? {})) scheduleAuthorityRecovery();
+  });
+}
+
+let authorityRecoveryRunning = null;
+let authorityRecoveryRerun = false;
+
+function scheduleAuthorityRecovery() {
+  // La primacía se evalúa en la tarea diferida (no en el hook): el orden entre
+  // `user.active`/`activeGM` y el disparo del hook no condiciona el resultado.
+  if (authorityRecoveryRunning) { authorityRecoveryRerun = true; return; }
+  if (authorityRecoveryScheduled) return;
+  authorityRecoveryScheduled = true;
+  queueMicrotask(() => {
+    authorityRecoveryScheduled = false;
+    if (!isPrimaryActiveGM()) return;
+    authorityRecoveryRunning = runAuthorityRecovery().finally(() => {
+      authorityRecoveryRunning = null;
+      if (authorityRecoveryRerun) { authorityRecoveryRerun = false; scheduleAuthorityRecovery(); }
     });
   });
+}
+
+async function runAuthorityRecovery() {
+  // Cada paso es independiente: un fallo previo no impide recoverActorRuntime().
+  // Cada paso re-evalúa isPrimaryActiveGM() y el dominio valida autoridad antes
+  // de cada escritura.
+  const steps = [
+    ["combat", () => recoverActiveCombatRuntime()],
+    ["movement", () => recoverMovementTransactions(game.combat)],
+    ["actor", () => recoverActorRuntime()],
+    ["ground", () => recoverGroundRuntime()]
+  ];
+  for (const [step, run] of steps) {
+    try {
+      await run();
+    } catch (error) {
+      logger.error("RECOVERY", "authority change recovery failed", {
+        step,
+        combatId: game.combat?.id ?? null,
+        error: error.message
+      });
+    }
+  }
 }
 
 // =========================
