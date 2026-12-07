@@ -744,24 +744,8 @@ export class PersonajeSheet extends ActorSheet {
   async _handleInternalItemDrop(event, item) {
     if (!canUserManageEquipment(this.actor)) return false;
 
-    // Fencing local por hoja: un drop interno a la vez. Dos drops rapidos
-    // calcularian sus flags sobre el mismo estado previo y dejarian
-    // system.equipado=true en un Item que ningun slot referencia.
-    if (this._mtrolInternalDropInFlight) {
-      ui.notifications.warn("Espera a que termine el cambio de equipamiento en curso.");
-      return false;
-    }
-
-    this._mtrolInternalDropInFlight = true;
-    try {
-      return await this._applyInternalItemDrop(event, item);
-    } finally {
-      this._mtrolInternalDropInFlight = false;
-    }
-  }
-
-  async _applyInternalItemDrop(event, item) {
-
+    // La exclusion por Actor y la autoridad (Primary GM) viven en
+    // equipment-engine: dos hojas del mismo Actor comparten la misma exclusion.
     const slotTarget = event.target?.closest?.(
       ".mtrol-inventory-equipment-slot[data-slot]"
     );

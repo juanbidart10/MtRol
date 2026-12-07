@@ -60,6 +60,11 @@ const {
 const { configureTradeReservationBoundary } =
   await import("../scripts/trade/trade-reservation-boundary.js");
 
+// DND-01 R2: las mutaciones de equipamiento pasan por el Primary GM.
+const { createEquipmentAuthorityHarness } =
+  await import("./equipment-authority-fixture.mjs");
+const equipmentAuthority = createEquipmentAuthorityHarness();
+
 const SLOT_IDS = [
   "cabeza", "cuello", "hombros", "brazos", "pecho",
   "piernas", "pies", "manoIzq", "manoDer", "extra"
@@ -138,7 +143,7 @@ function createActor(items, equipped = {}, { id = "dnd", uuid = "Actor.dnd", del
   };
 
   for (const item of items) item.parent = actor;
-  return actor;
+  return equipmentAuthority.register(actor);
 }
 
 function rawDropEvent(raw, { slot = "", inventory = false } = {}) {

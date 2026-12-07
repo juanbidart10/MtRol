@@ -129,6 +129,7 @@ const MAP_SET_CLASSIFICATION = Object.freeze({
     "scripts/items/consumable-service.js:authoritativeUsesInProgress",
     "scripts/items/consumable-service.js:clientUsesInProgress",
     "scripts/items/consumable-service.js:completedUses",
+    "scripts/items/equipment-engine.js:equipmentTransitionsInFlight",
     "scripts/items/item-destruction-engine.js:destructionInProgress",
     "scripts/progression/orb-management-service.js:actorQueues",
     "scripts/rolls/dharma-spend-service.js:actorConsumptionQueues",

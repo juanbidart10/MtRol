@@ -52,6 +52,7 @@ import {
 
 import { logger } from "../utils/logger.js";
 import { dispatchOrbSocketCommand, getOrbCommandForSocketAction } from "../runtime/orb-commands.js";
+import { dispatchEquipmentSocketCommand, getEquipmentCommandForSocketAction } from "../runtime/equipment-commands.js";
 import { authorityService } from "./authority-service.js";
 import { integrationObservability } from "./integration-observability.js";
 import { NARRATIVE_CAPABILITY_SOCKET_ACTION, dispatchNarrativeCapabilityCommand } from "../runtime/narrative-capability-commands.js";
@@ -187,6 +188,11 @@ export function registerMtrolSockets() {
 
     if (getOrbCommandForSocketAction(request.action)) {
       await respondWithResult(request, async () => (await dispatchOrbSocketCommand(request)).result);
+      return;
+    }
+
+    if (getEquipmentCommandForSocketAction(request.action)) {
+      await respondWithResult(request, async () => (await dispatchEquipmentSocketCommand(request)).result);
       return;
     }
 
