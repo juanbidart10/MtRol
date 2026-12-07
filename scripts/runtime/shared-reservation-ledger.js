@@ -37,9 +37,21 @@ export function reservationFingerprint({ domain, actorUuid, itemUuid, quantity, 
 
 export class SharedReservationLedger {
   constructor({ repository = null, now = () => Date.now(), authority = null } = {}) {
-    this.repository = repository; this.now = now; this.authority = authority; this.reservations = new Map(); this.mutations = new Map(); this.quarantines = new Map(); this.ownerDeleteAuthorizations = new Map(); this.queue = Promise.resolve();
+    this.repository = repository; this.now = now; this.authority = authority; this.reservations = new Map(); this.mutations = new Map(); this.quarantines = new Map(); this.ownerDeleteAuthorizations = new Map(); this.reservationGuards = new Map(); this.queue = Promise.resolve();
   }
   setAuthorityService(authority) { this.authority = authority; return this; }
+  // R3: guards de dominio evaluados DENTRO de la cola serializada, sobre el
+  // estado vigente, antes de adquirir o ampliar capacidad (CREATE, REACQUIRE,
+  // REPLACE). Un guard rechaza lanzando un error con reasonCode. No es CAS.
+  registerReservationGuard(name, guard) {
+    if (typeof guard !== "function") throw new TypeError("El guard de reserva debe ser una función.");
+    this.reservationGuards.set(required(name, "nombre del guard"), guard);
+    return this;
+  }
+  unregisterReservationGuard(name) { return this.reservationGuards.delete(String(name ?? "")); }
+  async #assertReservationGuards(candidate) {
+    for (const guard of [...this.reservationGuards.values()]) await guard(clone(candidate));
+  }
   hydrate(runtime = {}) { this.reservations = new Map(Object.entries(runtime.reservations ?? {}).map(([id, value]) => [id, clone(value)])); this.mutations = new Map(Object.entries(runtime.reservationMutations ?? {}).map(([id, value]) => [id, clone(value)])); this.quarantines = new Map(Object.entries(runtime.resourceCapacityQuarantines ?? {}).map(([id, value]) => [id, clone(value)])); return this.list(); }
   async hydrateFromPersistence() { return this.hydrate(await this.repository?.ensure?.() ?? {}); }
   list({ activeOnly = false } = {}) { return [...this.reservations.values()].filter(r => !activeOnly || ACTIVE.includes(r.state)).map(clone); }
@@ -139,6 +151,8 @@ export class SharedReservationLedger {
       if (!Number.isFinite(available) || available < 0) throw new RangeError("La cantidad real del Item no es válida.");
       const used = Object.values(draft).filter(r => ACTIVE.includes(r.state) && r.actorUuid === String(input.actorUuid) && r.itemUuid === String(input.itemUuid)).reduce((n, r) => n + r.quantity, 0);
       const quantity = qty(input.quantity); if (used + quantity > available) throw new Error("Cantidad no disponible: existe una reserva incompatible.");
+      await this.#assertReservationGuards({ type: "CREATE", operationId, domain: input.domain, actorUuid: String(input.actorUuid), itemUuid: String(input.itemUuid), quantity });
+      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
       const record = { operationId, domain: required(input.domain, "domain"), actorUuid: required(input.actorUuid, "actorUuid"), itemUuid: required(input.itemUuid, "itemUuid"), quantity, state: RESERVATION_STATES.RESERVED, fingerprint, authorityGeneration: authorityContext?.generation ?? input.authorityGeneration ?? null, revision: 0, evidence: clone(input.evidence ?? {}), createdAt: this.now(), updatedAt: this.now() };
       draft[operationId] = record; return record;
     });
@@ -257,6 +271,12 @@ export class SharedReservationLedger {
           .reduce((sum, record) => sum + record.quantity, 0);
         if (reserved > real) throw errorWithCode("Cantidad no disponible: existe una reserva incompatible.", "RESERVATION_CAPACITY_CONFLICT");
       }
+      for (const operation of capacityOperations) {
+        const type = operation.type.toUpperCase();
+        if (!["CREATE", "REACQUIRE", "REPLACE"].includes(type)) continue;
+        const record = simulated[operation.operationId];
+        await this.#assertReservationGuards({ type, operationId: record.operationId, domain: record.domain, actorUuid: record.actorUuid, itemUuid: record.itemUuid, quantity: record.quantity });
+      }
       if (authorityContext) this.authority?.validateWriteContext(authorityContext);
 
       for (const operationId of operationIds) draft[operationId] = clone(simulated[operationId]);
@@ -332,6 +352,9 @@ export class SharedReservationLedger {
         if (!Number.isFinite(real) || real < 0) throw new RangeError("La cantidad real del Item no es válida.");
         const total = Object.values(draft).filter(r => ACTIVE.includes(r.state) && r.actorUuid === actorUuid && r.itemUuid === itemUuid).reduce((sum, current) => sum + (proposed.get(current.operationId)?.quantity ?? current.quantity), 0);
         if (total > real) throw errorWithCode("Cantidad no disponible: existe una reserva incompatible.", "RESERVATION_CAPACITY_CONFLICT");
+      }
+      for (const [operationId, record] of proposed) {
+        await this.#assertReservationGuards({ type: "REPLACE", operationId, domain: record.domain, actorUuid: record.actorUuid, itemUuid: record.itemUuid, quantity: record.quantity });
       }
       if (authorityContext) this.authority?.validateWriteContext(authorityContext);
 

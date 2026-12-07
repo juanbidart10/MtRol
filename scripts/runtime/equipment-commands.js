@@ -1,10 +1,12 @@
 // DND-01 R2 — wiring de transporte del command autoritativo de equipamiento.
 // La lógica de dominio vive en scripts/items/equipment-engine.js (A2).
-import { commandRegistry } from "./runtime-foundation.js";
+import { commandRegistry, recoveryCoordinator } from "./runtime-foundation.js";
 import { authorityService } from "../core/authority-service.js";
 import {
   EQUIPMENT_COMMAND,
   EQUIPMENT_SOCKET_ACTION,
+  recoverEquipmentTransaction,
+  registerEquipmentReservationGuard,
   runEquipmentTransitionCommand
 } from "../items/equipment-engine.js";
 
@@ -20,6 +22,13 @@ export function registerEquipmentCommands() {
     // El dominio persiste su receipt de Actor vía TransactionCoordinator.
     { scope: "world", idempotent: false });
   }
+  // R3: reconciliador de dominio (RecoveryCoordinator, arranque y cambio de
+  // Primary) y guard del ledger compartido (frontera de adquisición).
+  if (!recoveryCoordinator.hasActorReconciler(EQUIPMENT_COMMAND)) {
+    recoveryCoordinator.registerActorReconciler(EQUIPMENT_COMMAND,
+      (actor, transactionId) => recoverEquipmentTransaction(actor, transactionId));
+  }
+  registerEquipmentReservationGuard();
   return commandRegistry;
 }
 

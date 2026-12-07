@@ -7,7 +7,9 @@ import {
   getEquipmentItemForSlot,
   getEquipmentState,
   getReferencedSlotsForItem,
+  isItemActuallyEquipped,
   isMtrolObject,
+  normalizeEquippedFlag,
   toDocumentArray
 } from "./item-invariants.js";
 import { logger } from "../utils/logger.js";
@@ -118,8 +120,13 @@ export const EQUIPMENT_REASON = Object.freeze({
   WRITE_REJECTED: "EQUIPMENT_WRITE_REJECTED",
   UPDATE_FAILED: "EQUIPMENT_UPDATE_FAILED",
   ROLLBACK_INCOMPLETE: "EQUIPMENT_ROLLBACK_INCOMPLETE",
+  RECEIPT_NOT_FOUND: "EQUIPMENT_RECEIPT_NOT_FOUND",
+  // R3: rechazo del guard del ledger (reserva sobre un Item equipado).
+  RESERVATION_ITEM_EQUIPPED: "RESERVATION_ITEM_EQUIPPED",
   RECOVERY_REQUIRED: "RECOVERY_REQUIRED"
 });
+
+export const EQUIPMENT_RESERVATION_GUARD = "equipment";
 
 const MESSAGES = Object.freeze({
   inFlight: "Espera a que termine el cambio de equipamiento en curso.",
@@ -470,13 +477,19 @@ async function applyEquipmentOperation(actor, request, { checkpoint, assertAutho
 async function reconcileEquipmentReceipt(actor, receipt, { assertAuthority }) {
   // Conservador: slots = fuente canónica; flags se derivan. Nunca re-equipa.
   // Si el Item de la operación quedó referenciado pero reservado, se libera.
+  // R3: con autoridad caducada se propaga el error sin escribir (ni siquiera
+  // el estado del receipt): el Primary vigente reconcilia después.
   const deps = equipmentAuthority;
+  assertAuthority();
   await settleReservationLedger(deps.reservationLedger);
   const itemId = receipt?.itemId ?? receipt?.prepared?.itemId ?? receipt?.checkpoints?.["equipment-planned"]?.itemId ?? null;
   const item = itemId ? getDocumentById(actor.items, itemId) : null;
   const overrides = item && isItemReserved(actor, item) ? buildUnequipOverrides(actor, item) : {};
   const transition = await applyEquipmentTransition(actor, overrides, "reconciliar equipamiento", { assertAuthority });
-  if (!transition.ok) return { resolved: false };
+  if (!transition.ok) {
+    if (isAuthorityError(transition.error)) throw transition.error;
+    return { resolved: false };
+  }
   if (buildFlagUpdates(actor, getEquipmentState(actor)).length) return { resolved: false };
   return {
     resolved: true,
@@ -537,6 +550,88 @@ async function recoverInterruptedEquipmentTransitions(actor, { authorityContext,
       }
     }));
   }
+}
+
+/**
+ * R3 — reconciliador de dominio registrado en RecoveryCoordinator. Se ejecuta
+ * en el Primary GM al arrancar y al cambiar la autoridad (ready.js), sin
+ * requerir otra transición del Actor. Respeta receipts terminales, valida la
+ * autoridad antes de cada escritura (TransactionCoordinator + reconcile) y es
+ * idempotente: un receipt completado no vuelve a escribirse.
+ */
+export async function recoverEquipmentTransaction(actor, transactionId) {
+  const deps = equipmentAuthority;
+  const id = String(transactionId ?? "").trim();
+  if (!canonicalActorUuid(actor) || !id) {
+    throw equipmentError(EQUIPMENT_REASON.PAYLOAD_INVALID, "Recovery de equipamiento invalido.", { noEffects: true });
+  }
+  if (!deps.authority.isPrimaryGM()) {
+    throw equipmentError(EQUIPMENT_REASON.NOT_PRIMARY, "Solo el Primary GM reconcilia el equipamiento.", { noEffects: true });
+  }
+  const coordinator = deps.transactionCoordinator;
+  const receipt = coordinator.get({ actor }, id);
+  if (!receipt || receipt.command !== EQUIPMENT_COMMAND) {
+    throw equipmentError(EQUIPMENT_REASON.RECEIPT_NOT_FOUND, "Receipt de equipamiento no encontrado.", { noEffects: true });
+  }
+  if (!isUnresolvedEquipmentReceipt(receipt)) {
+    return { ...(receipt.result ?? {}), transactionId: id, recovered: false, terminal: true };
+  }
+  const authorityContext = deps.authority.createWriteContext();
+  try {
+    // Si la transición sigue viva en este GM, execute devuelve esa operación.
+    return await coordinator.execute({ actor }, equipmentExecuteOptions(actor, {
+      transactionId: id,
+      fingerprint: receipt.fingerprint ?? null,
+      authorityContext,
+      token: `equipment-recovery:${id}`,
+      metadata: { actorUuid: actor.uuid, itemId: receipt.itemId ?? null, operation: receipt.operation ?? null },
+      apply: async () => {
+        throw equipmentError(EQUIPMENT_REASON.RECOVERY_REQUIRED, "Receipt de equipamiento sin evidencia.", { noEffects: true });
+      }
+    }));
+  } catch (error) {
+    // Otra transición local ocupa el Actor: la reconciliará antes de escribir.
+    if (error?.reasonCode === EQUIPMENT_REASON.IN_FLIGHT) {
+      return { ok: false, deferred: true, transactionId: id, reasonCode: EQUIPMENT_REASON.IN_FLIGHT };
+    }
+    throw error;
+  }
+}
+
+function resolveReservationItem(actor, itemReference) {
+  const reference = String(itemReference ?? "").trim();
+  if (!reference) return null;
+  const item = getDocumentById(actor.items, reference.split(".").at(-1)) ??
+    toDocumentArray(actor.items).find(candidate => candidate?.uuid === reference) ?? null;
+  if (!item || (item.uuid && item.uuid !== reference && item.id !== reference)) return null;
+  return item;
+}
+
+/**
+ * R3 — guard del SharedReservationLedger. Corre dentro de la cola serializada
+ * del ledger, sobre el estado vigente, antes de adquirir capacidad Trade/Ground:
+ * un Item con slot ocupado o equipado=true no puede reservarse. Junto con la
+ * verificación posterior de equiparObjeto (settle + re-lectura de reservas)
+ * cierra la ventana check→adquisición en ambos órdenes.
+ */
+export async function assertItemReservableForEquipment({ actorUuid, itemUuid } = {}) {
+  const actor = await equipmentAuthority.resolveActor(String(actorUuid ?? ""));
+  if (!actor) return true;
+  const item = resolveReservationItem(actor, itemUuid);
+  if (!item || !isMtrolObject(item)) return true;
+  if (isItemActuallyEquipped(actor, item) || normalizeEquippedFlag(item.system?.equipado)) {
+    throw equipmentError(
+      EQUIPMENT_REASON.RESERVATION_ITEM_EQUIPPED,
+      "El Item está equipado y no puede reservarse; desequípalo antes de ofrecerlo o soltarlo.",
+      { noEffects: true }
+    );
+  }
+  return true;
+}
+
+export function registerEquipmentReservationGuard(ledger = sharedReservationLedger) {
+  ledger?.registerReservationGuard?.(EQUIPMENT_RESERVATION_GUARD, assertItemReservableForEquipment);
+  return ledger;
 }
 
 function normalizeEquipmentPayload(payload) {
