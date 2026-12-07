@@ -105,7 +105,7 @@ test("registros son idempotentes y no sustituyen handlers instalados", () => {
   const instance = registry(); registerActionCommands(instance); registerProgressionCommands(instance);
   const definitions = [...instance.handlers.values()];
   registerActionCommands(instance); registerProgressionCommands(instance);
-  assert.equal(instance.handlers.size, 6); assert.deepEqual([...instance.handlers.values()], definitions);
+  assert.equal(instance.handlers.size, 7); assert.deepEqual([...instance.handlers.values()], definitions);
 });
 
 test("nombres de transporte existentes convergen en los commands y rechazan prototype keys", async () => {
@@ -115,6 +115,7 @@ test("nombres de transporte existentes convergen en los commands y rechazan prot
   assert.equal(getActionCommandForSocketAction("mtrolCreateReadyDamageAction"), "action.ready-damage-create");
   assert.equal(getActionCommandForSocketAction("mtrolExecuteResolvedDamage"), "action.resolved-damage-execute");
   assert.equal(getActionCommandForSocketAction("mtrolCancelResolvedDamage"), "action.resolved-damage-cancel");
+  assert.equal(getActionCommandForSocketAction("mtrolQueryDamageOperation"), "action.resolved-damage-query");
   for (const name of ["constructor", "toString", "__proto__", "other"]) {
     assert.equal(getActionCommandForSocketAction(name), null); assert.equal(getProgressionCommandForSocketAction(name), null);
   }

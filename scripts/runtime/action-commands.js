@@ -5,7 +5,9 @@ import {
 } from "../actions/action-engine.js";
 import {
   cancelResolvedDamageAuthoritative,
-  executeResolvedDamageAuthoritative
+  executeResolvedDamageAuthoritative,
+  queryDamageOperationAuthoritative,
+  serializeResolvedDamageResult
 } from "../actions/action-damage-engine.js";
 import { commandRegistry } from "./runtime-foundation.js";
 import { authorityService } from "../core/authority-service.js";
@@ -13,42 +15,21 @@ import { authorityService } from "../core/authority-service.js";
 const SOCKET_COMMANDS = Object.freeze({
   mtrolCreateReadyDamageAction: "action.ready-damage-create",
   mtrolExecuteResolvedDamage: "action.resolved-damage-execute",
-  mtrolCancelResolvedDamage: "action.resolved-damage-cancel"
+  mtrolCancelResolvedDamage: "action.resolved-damage-cancel",
+  // CORE-01 R3: consulta/reconciliación de la operación de daño original.
+  mtrolQueryDamageOperation: "action.resolved-damage-query"
 });
 const SERVICES = Object.freeze({
   createReady: createReadyDamageActionAuthoritative,
   executeDamage: executeResolvedDamageAuthoritative,
   cancelDamage: cancelResolvedDamageAuthoritative,
+  queryDamage: queryDamageOperationAuthoritative,
   getPending: getPendingAction,
   serialize: serializePendingAction
 });
 
 /** Wire projection formerly in sockets.js. Preserve the public response exactly. */
-export function serializeResolvedDamageResult(result) {
-  return {
-    success: result?.success === true,
-    fumble: result?.fumble === true,
-    totalBaseDanio: Number(result?.totalBaseDanio ?? 0),
-    totalFinalDanio: Number(result?.totalFinalDanio ?? 0),
-    resultadoDanio: result?.resultadoDanio
-      ? {
-          numeroLocalizacion: Number(result.resultadoDanio.numeroLocalizacion ?? 0),
-          slot: result.resultadoDanio.slot ?? null,
-          zona: result.resultadoDanio.zona ?? null,
-          item: result.resultadoDanio.item ?? null,
-          defensaInicial: Number(result.resultadoDanio.defensaInicial ?? 0),
-          defensaFinal: Number(result.resultadoDanio.defensaFinal ?? 0),
-          danioOriginal: Number(result.resultadoDanio.danioOriginal ?? 0),
-          danioAbsorbido: Number(result.resultadoDanio.danioAbsorbido ?? 0),
-          hpPerdido: Number(result.resultadoDanio.hpPerdido ?? 0),
-          hpAnterior: Number(result.resultadoDanio.hpAnterior ?? 0),
-          hpNuevo: Number(result.resultadoDanio.hpNuevo ?? 0),
-          itemDestruido: result.resultadoDanio.itemDestruido === true,
-          aplicacion: result.resultadoDanio.aplicacion ?? null
-        }
-      : null
-  };
-}
+export { serializeResolvedDamageResult };
 
 export function registerActionCommands(registry = commandRegistry, services = SERVICES) {
   // Domain keeps its existing Combat lookup, guards and damage/resource receipts.
@@ -63,8 +44,12 @@ export function registerActionCommands(registry = commandRegistry, services = SE
   }
   if (!registry.has("action.resolved-damage-execute")) {
     registry.register("action.resolved-damage-execute", async (payload, context) => {
+      // operationId: identidad lógica estable (reenvío idempotente, R3).
       const result = await services.executeDamage(payload.pendingActionId, {
-        requestingUserId: context.requestingUserId
+        requestingUserId: context.requestingUserId,
+        ...(typeof payload.operationId === "string" && payload.operationId
+          ? { operationId: payload.operationId }
+          : {})
       });
       return {
         pendingAction: services.serialize(services.getPending(payload.pendingActionId)),
@@ -78,6 +63,19 @@ export function registerActionCommands(registry = commandRegistry, services = SE
         requestingUserId: context.requestingUserId
       }))
     }), options);
+  }
+  if (typeof services.queryDamage === "function" && !registry.has("action.resolved-damage-query")) {
+    registry.register("action.resolved-damage-query", async (payload, context) => {
+      const outcome = await services.queryDamage(payload.pendingActionId, {
+        requestingUserId: context.requestingUserId,
+        operationId: typeof payload.operationId === "string" ? payload.operationId : null
+      });
+      return {
+        ...outcome,
+        pendingAction: services.serialize(outcome.pendingAction ?? null),
+        damageResult: outcome.damageResult ? serializeResolvedDamageResult(outcome.damageResult) : null
+      };
+    }, options);
   }
   return registry;
 }

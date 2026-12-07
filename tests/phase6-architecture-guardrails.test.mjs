@@ -116,6 +116,7 @@ test("logging productivo usa logger central y no existen catches vacíos", () =>
 
 const MAP_SET_CLASSIFICATION = Object.freeze({
   cache: new Set([
+    "scripts/actions/action-damage-engine.js:clientDamageOperations",
     "scripts/actions/action-damage-engine.js:executingResolvedDamageActions",
     "scripts/actors/actor-resource-service.js:actorResourceQueues",
     "scripts/actors/actor-resource-service.js:completedTransactions",

@@ -26,8 +26,10 @@ import {
 
 import {
   isPrimaryActiveGM,
-  requestPrimaryGM
+  requestPrimaryGM,
+  SOCKET_TIMEOUT_REASON_CODE
 } from "../core/socket-requests.js";
+import { transactionCoordinator } from "../runtime/runtime-foundation.js";
 
 import {
   applyOrbDamagePassives
@@ -70,8 +72,85 @@ const CANCEL_DAMAGE_ACTION = "mtrol-cancel-damage";
 let chatHandlerRegistered =
   false;
 
+// pendingActionId -> { operationId, executorUserId, promise }. Sólo contiene
+// ejecuciones de ESTE proceso (Primary GM local); no es un ledger.
 const executingResolvedDamageActions =
-  new Set();
+  new Map();
+
+// CORE-01 R3 (P1): identidad lógica estable de la operación de daño. Es el
+// mismo id que ya usaba el dominio como transactionId del recibo durable
+// "damage.apply" (TransactionCoordinator): no se crea otro ledger.
+export const DAMAGE_OPERATION_STATES = Object.freeze({
+  PENDING: "pending",
+  COMPLETED: "completed",
+  REJECTED: "rejected",
+  UNKNOWN: "unknown"
+});
+
+export const DAMAGE_OPERATION_REASON_CODES = Object.freeze({
+  TIMEOUT: "DAMAGE_OPERATION_TIMEOUT",
+  PENDING: "DAMAGE_OPERATION_PENDING",
+  PREVIOUS_AUTHORITY_ACTIVE: "DAMAGE_OPERATION_PREVIOUS_AUTHORITY_ACTIVE",
+  RECOVERY_REQUIRED: "DAMAGE_OPERATION_RECOVERY_REQUIRED",
+  RECONCILED: "DAMAGE_OPERATION_RECONCILED",
+  NOT_STARTED: "DAMAGE_OPERATION_NOT_STARTED",
+  REJECTED: "DAMAGE_OPERATION_REJECTED",
+  CANCELLED: "DAMAGE_OPERATION_CANCELLED",
+  NOT_FOUND: "DAMAGE_OPERATION_NOT_FOUND",
+  MISMATCH: "DAMAGE_OPERATION_MISMATCH",
+  FORBIDDEN: "DAMAGE_OPERATION_FORBIDDEN",
+  UNKNOWN: "DAMAGE_OPERATION_UNKNOWN"
+});
+
+const DAMAGE_QUERY_SOCKET_ACTION = "mtrolQueryDamageOperation";
+
+// Opciones del motor de dados para el daño autoritativo (sleep/now/timers).
+// Sólo para tests y entornos aislados; null = valores reales del motor.
+let resolvedDamageDiceOptions = null;
+
+export function configureResolvedDamageDiceOptions(options = null) {
+  resolvedDamageDiceOptions = options && typeof options === "object" ? { ...options } : null;
+}
+
+export function getDamageOperationId(pendingAction) {
+  if (!pendingAction?.id) return null;
+  return pendingAction.damage?.transactionId ??
+    `damage:${pendingAction.id}:${pendingAction.damage?.id ?? "1"}`;
+}
+
+function damageOperationError(message, reasonCode, extra = {}) {
+  const error = new Error(message);
+  error.reasonCode = reasonCode;
+  Object.assign(error, extra);
+  return error;
+}
+
+/** Wire projection of a resolved damage result (also stored for replays). */
+export function serializeResolvedDamageResult(result) {
+  return {
+    success: result?.success === true,
+    fumble: result?.fumble === true,
+    totalBaseDanio: Number(result?.totalBaseDanio ?? 0),
+    totalFinalDanio: Number(result?.totalFinalDanio ?? 0),
+    resultadoDanio: result?.resultadoDanio
+      ? {
+          numeroLocalizacion: Number(result.resultadoDanio.numeroLocalizacion ?? 0),
+          slot: result.resultadoDanio.slot ?? null,
+          zona: result.resultadoDanio.zona ?? null,
+          item: result.resultadoDanio.item ?? null,
+          defensaInicial: Number(result.resultadoDanio.defensaInicial ?? 0),
+          defensaFinal: Number(result.resultadoDanio.defensaFinal ?? 0),
+          danioOriginal: Number(result.resultadoDanio.danioOriginal ?? 0),
+          danioAbsorbido: Number(result.resultadoDanio.danioAbsorbido ?? 0),
+          hpPerdido: Number(result.resultadoDanio.hpPerdido ?? 0),
+          hpAnterior: Number(result.resultadoDanio.hpAnterior ?? 0),
+          hpNuevo: Number(result.resultadoDanio.hpNuevo ?? 0),
+          itemDestruido: result.resultadoDanio.itemDestruido === true,
+          aplicacion: result.resultadoDanio.aplicacion ?? null
+        }
+      : null
+  };
+}
 
 let actionDependencies = null;
 
@@ -336,7 +415,8 @@ async function executeCompetenciaDamage({
   formula = "",
   flatValue = null,
   costoTotal = 0,
-  damageContext = {}
+  damageContext = {},
+  progress = { effectsStarted: false }
 } = {}) {
   if (!actor) {
     throw new Error("No hay actor atacante para ejecutar dano.");
@@ -373,15 +453,30 @@ async function executeCompetenciaDamage({
     throw new Error(`Formula de dano invalida: ${formula || flatValue}`);
   }
 
-  const evaluacionDanio =
-    await mtrolEvaluarDadosMtrol(
-      damageRoll
-    );
+  // CORE-01 R3: desde que la cadena se emite (o se evalúa un dado extra) la
+  // operación tiene efectos visibles/mecánicos; un fallo posterior ya no es
+  // un rechazo seguro y no se reintenta automáticamente.
+  let evaluacionDanio;
+  try {
+    evaluacionDanio =
+      await mtrolEvaluarDadosMtrol(
+        damageRoll,
+        resolvedDamageDiceOptions ?? {}
+      );
+  } catch (error) {
+    if (error?.mtrolEvaluationPartial === true) progress.effectsStarted = true;
+    throw error;
+  }
+  progress.effectsStarted = true;
 
+  // Id hijo estable: un replay nunca vuelve a sumar Dharma/Karma.
   await mtrolAplicarDharmaKarma(
     actor,
     evaluacionDanio.cantidadDharma,
-    evaluacionDanio.cantidadKarma
+    evaluacionDanio.cantidadKarma,
+    damageContext.transactionId
+      ? { transactionId: `${damageContext.transactionId}:destiny` }
+      : undefined
   );
 
   if (evaluacionDanio.pifia) {
@@ -501,30 +596,328 @@ async function executeCompetenciaDamage({
   };
 }
 
+async function assertCanAccessDamageOperation(pendingAction, requestingUserId) {
+  const requestingUser = game.users?.get?.(requestingUserId) ?? null;
+  if (requestingUser?.isGM === true) return;
+  const source = pendingAction?.damage?.sourceActorUuid
+    ? await fromUuid(pendingAction.damage.sourceActorUuid)
+    : null;
+  if (source && actions().userCanControlActor(source, requestingUserId)) return;
+  throw damageOperationError(
+    "No tenes permisos sobre esta operación de daño.",
+    DAMAGE_OPERATION_REASON_CODES.FORBIDDEN
+  );
+}
+
+function assertDamageOperationIdentity(pendingAction, operationId) {
+  const expected = getDamageOperationId(pendingAction);
+  if (operationId && operationId !== expected) {
+    throw damageOperationError(
+      "El identificador no corresponde a la operación de daño de esta acción.",
+      DAMAGE_OPERATION_REASON_CODES.MISMATCH
+    );
+  }
+  return expected;
+}
+
+function ownInFlightDamage(pendingActionId) {
+  const entry = executingResolvedDamageActions.get(pendingActionId);
+  return entry && entry.executorUserId === (game.user?.id ?? null) ? entry : null;
+}
+
+function damageReceiptScopes(pendingAction, targetActor) {
+  const combats = [
+    pendingAction?.combatId ? game.combats?.get?.(pendingAction.combatId) : null,
+    game.combat ?? null
+  ].filter(Boolean);
+  return [
+    ...Array.from(new Set(combats)).map(combat => ({ combat, actor: targetActor })),
+    { actor: targetActor }
+  ];
+}
+
+function readDamageApplyReceipt(pendingAction, targetActor, transactionId) {
+  if (!targetActor || !transactionId) return null;
+  for (const scope of damageReceiptScopes(pendingAction, targetActor)) {
+    try {
+      const receipt = transactionCoordinator.get(scope, transactionId);
+      if (receipt) return receipt;
+    } catch {
+      // Scope sin repositorio persistente: probar el siguiente.
+    }
+  }
+  return null;
+}
+
+function describeDamageOperation(pendingAction, extra = {}) {
+  const damage = pendingAction?.damage ?? {};
+  const operationId = getDamageOperationId(pendingAction);
+  let state = DAMAGE_OPERATION_STATES.UNKNOWN;
+  let reasonCode = DAMAGE_OPERATION_REASON_CODES.UNKNOWN;
+  let retryable = false;
+  let recoveryRequired = false;
+  if (damage.status === "rolled") {
+    state = DAMAGE_OPERATION_STATES.COMPLETED;
+    reasonCode = damage.reconciledAt ? DAMAGE_OPERATION_REASON_CODES.RECONCILED : null;
+  } else if (damage.status === "cancelled") {
+    state = DAMAGE_OPERATION_STATES.REJECTED;
+    reasonCode = DAMAGE_OPERATION_REASON_CODES.CANCELLED;
+  } else if (damage.status === "available") {
+    state = DAMAGE_OPERATION_STATES.REJECTED;
+    reasonCode = damage.error
+      ? DAMAGE_OPERATION_REASON_CODES.REJECTED
+      : DAMAGE_OPERATION_REASON_CODES.NOT_STARTED;
+    retryable = true;
+  } else if (damage.status === "rolling") {
+    state = DAMAGE_OPERATION_STATES.PENDING;
+    reasonCode = DAMAGE_OPERATION_REASON_CODES.PENDING;
+  } else if (damage.status === "recovery-required") {
+    recoveryRequired = true;
+    reasonCode = DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED;
+  }
+  return {
+    operationId,
+    state,
+    reasonCode,
+    retryable,
+    recoveryRequired,
+    error: damage.error ?? null,
+    damageResult: state === DAMAGE_OPERATION_STATES.COMPLETED
+      ? damage.operationResult ?? null
+      : null,
+    ...extra
+  };
+}
+
+// Una operación "rolling" sin ejecución local viva: la autoridad que la
+// ejecutaba se perdió (cambio de Primary, recarga del GM). Sólo se completa
+// con evidencia durable (recibo damage.apply completado); si no, queda
+// recovery-required y nunca se repite automáticamente.
+async function reconcileOrphanedDamageOperation(pendingAction) {
+  const damage = pendingAction.damage;
+  const executorId = damage.executorUserId ?? null;
+  const executor = executorId ? game.users?.get?.(executorId) ?? null : null;
+  if (executorId && executorId !== game.user?.id && executor?.active === true) {
+    return describeDamageOperation(pendingAction, {
+      reasonCode: DAMAGE_OPERATION_REASON_CODES.PREVIOUS_AUTHORITY_ACTIVE
+    });
+  }
+
+  const targetActor = damage.targetActorUuid ? await fromUuid(damage.targetActorUuid) : null;
+  const receipt = readDamageApplyReceipt(pendingAction, targetActor, damage.transactionId);
+  // Re-leer tras el await: otra consulta pudo reconciliar en paralelo.
+  if (damage.status !== "rolling" || ownInFlightDamage(pendingAction.id)) {
+    return describeDamageOperation(pendingAction);
+  }
+
+  const receiptDomain = receipt?.result?.result ?? receipt?.result ?? null;
+  // Sólo un recibo completado Y con los efectos post-daño confirmados prueba
+  // que todos los efectos mecánicos ocurrieron (MP → dados → Dharma/Karma →
+  // damage.apply → after-damage); cualquier otro estado es ambiguo.
+  if (receipt?.status === "completed" && receiptDomain?.afterDamageEffects) {
+    const domain = receiptDomain;
+    const total = Number(domain?.danioOriginal ?? 0);
+    damage.status = "rolled";
+    damage.rolled = true;
+    damage.rolledAt = Date.now();
+    damage.total = total;
+    damage.fumble = false;
+    damage.reconciledAt = damage.rolledAt;
+    damage.reconciledByUserId = game.user?.id ?? null;
+    damage.operationResult = serializeResolvedDamageResult({
+      success: true,
+      fumble: false,
+      totalFinalDanio: total,
+      resultadoDanio: domain
+    });
+    await publishPendingDamageState(pendingAction);
+    try {
+      const turnActor = pendingAction.sourceActorUuid
+        ? await fromUuid(pendingAction.sourceActorUuid)
+        : null;
+      if (turnActor) {
+        await completeResolvedTurnAction(turnActor, {
+          resolutionId: pendingAction.id,
+          completionId: `damage:${pendingAction.id}`
+        });
+      }
+    } catch (turnError) {
+      logger.error("TURN", "turn advance after reconciled damage failed", {
+        transactionId: damage.transactionId ?? null,
+        pendingActionId: pendingAction.id,
+        reasonCode: turnError.reasonCode ?? "TURN_ADVANCE_FAILED",
+        error: turnError.message
+      });
+    }
+    logger.info("DAMAGE", "orphaned damage operation reconciled from durable receipt", {
+      transactionId: damage.transactionId ?? null,
+      pendingActionId: pendingAction.id,
+      reasonCode: DAMAGE_OPERATION_REASON_CODES.RECONCILED
+    });
+    return describeDamageOperation(pendingAction);
+  }
+
+  damage.status = "recovery-required";
+  damage.recoveryReason = !receipt
+    ? "damage-authority-lost-before-damage-receipt"
+    : receipt.status === "completed"
+      ? "after-damage-effects-unconfirmed"
+      : `damage-receipt-${receipt.status}`;
+  damage.error = "Resultado del daño desconocido: la autoridad que lo ejecutaba se perdió.";
+  await publishPendingDamageState(pendingAction);
+  logger.warn("RECOVERY", "orphaned damage operation requires GM review", {
+    transactionId: damage.transactionId ?? null,
+    pendingActionId: pendingAction.id,
+    status: "recovery-required",
+    reasonCode: DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED,
+    recoveryReason: damage.recoveryReason
+  });
+  return describeDamageOperation(pendingAction);
+}
+
+/**
+ * Consulta autoritativa (Primary GM) del resultado de la operación de daño.
+ * Sólo escribe para reconciliar una operación huérfana (idempotente).
+ */
+export async function queryDamageOperationAuthoritative(
+  pendingActionId,
+  { requestingUserId = game.user?.id, operationId = null } = {}
+) {
+  if (!isPrimaryActiveGM()) {
+    throw damageOperationError(
+      "Solo el Primary GM puede consultar el dano resuelto.",
+      "NOT_PRIMARY_GM"
+    );
+  }
+  const pendingAction = actions().getPendingAction(pendingActionId);
+  if (!pendingAction?.damage) {
+    // Sin la acción (p. ej. retención expirada) no hay evidencia para afirmar
+    // nada: desconocido, nunca rechazo.
+    if (!game.users?.get?.(requestingUserId)) {
+      throw damageOperationError("Usuario desconocido.", DAMAGE_OPERATION_REASON_CODES.FORBIDDEN);
+    }
+    return {
+      operationId,
+      state: DAMAGE_OPERATION_STATES.UNKNOWN,
+      reasonCode: DAMAGE_OPERATION_REASON_CODES.NOT_FOUND,
+      retryable: false,
+      recoveryRequired: false,
+      error: null,
+      damageResult: null,
+      pendingAction: null
+    };
+  }
+  await assertCanAccessDamageOperation(pendingAction, requestingUserId);
+  assertDamageOperationIdentity(pendingAction, operationId);
+
+  let description;
+  if (pendingAction.damage.status === "rolling" && !ownInFlightDamage(pendingActionId)) {
+    description = await reconcileOrphanedDamageOperation(pendingAction);
+  } else {
+    description = describeDamageOperation(pendingAction);
+  }
+  return {
+    ...description,
+    pendingAction: actions().getPendingAction(pendingActionId) ?? pendingAction
+  };
+}
+
+// Reenvío con la misma identidad: une la ejecución en curso, devuelve el
+// resultado almacenado o reconcilia; null = no hay operación previa (ejecutar).
+async function resolveDamageOperationReplay(pendingAction, operationId, requestingUserId) {
+  if (!pendingAction?.damage) {
+    throw damageOperationError(
+      "La accion resuelta ya no existe en memoria.",
+      DAMAGE_OPERATION_REASON_CODES.NOT_FOUND
+    );
+  }
+  assertDamageOperationIdentity(pendingAction, operationId);
+  await assertCanAccessDamageOperation(pendingAction, requestingUserId);
+
+  const inFlight = ownInFlightDamage(pendingAction.id);
+  if (inFlight) return { joined: inFlight.promise };
+
+  let description = describeDamageOperation(pendingAction);
+  if (pendingAction.damage.status === "rolling") {
+    description = await reconcileOrphanedDamageOperation(pendingAction);
+  }
+  if (description.state === DAMAGE_OPERATION_STATES.COMPLETED) {
+    return { replayed: description.damageResult };
+  }
+  if (description.state === DAMAGE_OPERATION_STATES.PENDING) {
+    throw damageOperationError(
+      "El daño sigue en ejecución por la autoridad anterior.",
+      description.reasonCode
+    );
+  }
+  if (description.recoveryRequired) {
+    throw damageOperationError(
+      "El daño requiere revisión del GM; no se repetirá automáticamente.",
+      DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED
+    );
+  }
+  if (pendingAction.damage.status === "cancelled") {
+    throw damageOperationError("El daño fue cancelado.", DAMAGE_OPERATION_REASON_CODES.CANCELLED);
+  }
+  return null;
+}
+
 export async function executeResolvedDamageAuthoritative(
   pendingActionId,
   {
-    requestingUserId = game.user?.id
+    requestingUserId = game.user?.id,
+    operationId = null
   } = {}
 ) {
   if (!isPrimaryActiveGM()) {
     throw new Error("Solo el Primary GM puede ejecutar el dano resuelto.");
   }
 
-  const pendingAction =
+  let pendingAction =
     actions().getPendingAction(pendingActionId);
+
+  if (operationId) {
+    const replay = await resolveDamageOperationReplay(pendingAction, operationId, requestingUserId);
+    if (replay?.joined) return replay.joined;
+    if (replay) return replay.replayed;
+    pendingAction = actions().getPendingAction(pendingActionId);
+  }
+
+  const inFlight = executingResolvedDamageActions.get(pendingActionId);
+  if (inFlight) {
+    // Reenvío con la misma identidad que llegó mientras se validaba: unir.
+    if (operationId && inFlight.operationId === operationId &&
+        inFlight.executorUserId === (game.user?.id ?? null)) {
+      return inFlight.promise;
+    }
+    throw new Error("El dano ya esta en ejecucion.");
+  }
 
   assertCanExecuteResolvedDamage(pendingAction);
   actions().assertActivationConsolidated(pendingAction);
 
-  if (executingResolvedDamageActions.has(pendingActionId)) {
-    throw new Error("El dano ya esta en ejecucion.");
+  const entry = {
+    operationId: getDamageOperationId(pendingAction),
+    executorUserId: game.user?.id ?? null,
+    promise: null
+  };
+  executingResolvedDamageActions.set(pendingActionId, entry);
+  entry.promise = runResolvedDamageOperation(pendingAction, { requestingUserId });
+
+  try {
+    return await entry.promise;
+  } finally {
+    if (executingResolvedDamageActions.get(pendingActionId) === entry) {
+      executingResolvedDamageActions.delete(pendingActionId);
+    }
   }
+}
 
-  executingResolvedDamageActions.add(pendingActionId);
-
+async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
+  const pendingActionId = pendingAction.id;
   const damage =
     pendingAction.damage;
+  const progress = { effectsStarted: false };
 
   try {
     const actor =
@@ -586,6 +979,14 @@ export async function executeResolvedDamageAuthoritative(
     damage.error =
       null;
 
+    // Autoridad que ejecuta: permite a un nuevo Primary distinguir una
+    // operación huérfana de una que la autoridad anterior aún procesa.
+    damage.executorUserId =
+      game.user?.id ?? null;
+
+    damage.operationStartedAt =
+      Date.now();
+
     await publishPendingDamageState(pendingAction);
 
     if (additionalCostReceipt.costoTotal > 0) {
@@ -608,7 +1009,8 @@ export async function executeResolvedDamageAuthoritative(
               combatId: pendingAction.combatId ?? null,
               item: sourceItem
             }
-          : damage
+          : damage,
+        progress
       });
 
     damage.status =
@@ -625,6 +1027,9 @@ export async function executeResolvedDamageAuthoritative(
 
     damage.fumble =
       result.fumble === true;
+
+    damage.operationResult =
+      serializeResolvedDamageResult(result);
 
     await publishPendingDamageState(pendingAction);
 
@@ -648,6 +1053,38 @@ export async function executeResolvedDamageAuthoritative(
 
     return result;
   } catch (error) {
+    if (progress.effectsStarted && damage.status === "rolling") {
+      // Fallo entre efectos (cadena emitida, Dharma/Karma o daño en curso):
+      // resultado no reconciliable con garantías ⇒ recovery-required. Sin
+      // reembolso ni reintento automáticos: el GM revisa.
+      damage.status = "recovery-required";
+      damage.rolled = false;
+      damage.error = error.message;
+      damage.recoveryReason = error?.mtrolEvaluationPartial === true
+        ? "critical-chain-partially-emitted"
+        : "damage-operation-partial-effects";
+      error.damageOperationState = DAMAGE_OPERATION_STATES.UNKNOWN;
+      error.recoveryRequired = true;
+      logger.error("RECOVERY", "damage operation failed after effects started", {
+        transactionId: damage.transactionId ?? null,
+        pendingActionId,
+        status: "recovery-required",
+        reasonCode: DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED,
+        recoveryReason: damage.recoveryReason,
+        error: error.message
+      });
+      try {
+        await publishPendingDamageState(pendingAction);
+      } catch (publishError) {
+        logger.error("RECOVERY", "damage recovery state could not be persisted", {
+          transactionId: damage.transactionId ?? null,
+          pendingActionId,
+          error: publishError.message
+        });
+      }
+      throw error;
+    }
+
     if (damage.additionalCostApplied === true && damage.rolled !== true) {
       const actor = damage.sourceActorUuid
         ? await fromUuid(damage.sourceActorUuid)
@@ -676,9 +1113,124 @@ export async function executeResolvedDamageAuthoritative(
     }
 
     throw error;
-  } finally {
-    executingResolvedDamageActions.delete(pendingActionId);
   }
+}
+
+// ---- Cliente: estado de la operación durante la incertidumbre ----
+// pendingActionId -> { operationId, state, reasonCode, updatedAt }. Estado de
+// UI local (se pierde al recargar); tras recargar se deriva del pendingAction
+// sincronizado y se reconcilia consultando al Primary GM.
+const clientDamageOperations = new Map();
+
+const DAMAGE_RECONCILE_ATTEMPTS = 6;
+const DAMAGE_RECONCILE_INTERVAL_MS = 5000;
+
+function defaultReconcileSleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function setClientDamageOperation(pendingActionId, patch) {
+  const next = {
+    ...(clientDamageOperations.get(pendingActionId) ?? {}),
+    ...patch,
+    updatedAt: Date.now()
+  };
+  clientDamageOperations.set(pendingActionId, next);
+  return next;
+}
+
+export function getDamageOperationClientState(pendingActionId) {
+  const local = clientDamageOperations.get(pendingActionId) ?? null;
+  if (local) return { ...local };
+  const pendingAction = actions().getPendingAction(pendingActionId);
+  if (!pendingAction?.damage) return null;
+  const derived = describeDamageOperation(pendingAction);
+  return {
+    operationId: derived.operationId,
+    state: derived.state,
+    reasonCode: derived.reasonCode,
+    derived: true
+  };
+}
+
+export function resetDamageOperationClientState() {
+  clientDamageOperations.clear();
+}
+
+function damageOperationUnknownError(pendingActionId, outcome = {}) {
+  return damageOperationError(
+    outcome.recoveryRequired
+      ? "El daño requiere revisión del GM; no se repetirá automáticamente."
+      : "El resultado del daño todavía no está confirmado por el GM. No lo repitas: se actualizará al confirmarse.",
+    outcome.recoveryRequired
+      ? DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED
+      : outcome.reasonCode ?? DAMAGE_OPERATION_REASON_CODES.UNKNOWN,
+    {
+      pendingActionId,
+      operationId: outcome.operationId ?? null,
+      damageOperationState: outcome.state ?? DAMAGE_OPERATION_STATES.UNKNOWN,
+      recoveryRequired: outcome.recoveryRequired === true
+    }
+  );
+}
+
+/**
+ * Consulta al Primary GM el resultado de la operación original (misma
+ * identidad). Reintenta sólo la CONSULTA mientras siga pendiente/desconocida;
+ * nunca reenvía el daño por sí misma.
+ */
+export async function reconcileDamageOperation(pendingActionId, {
+  operationId = null,
+  request = requestPrimaryGM,
+  attempts = DAMAGE_RECONCILE_ATTEMPTS,
+  intervalMs = DAMAGE_RECONCILE_INTERVAL_MS,
+  sleep = defaultReconcileSleep
+} = {}) {
+  const pendingAction = actions().getPendingAction(pendingActionId);
+  const id = operationId ??
+    clientDamageOperations.get(pendingActionId)?.operationId ??
+    getDamageOperationId(pendingAction ?? { id: pendingActionId });
+  let last = { operationId: id, state: DAMAGE_OPERATION_STATES.UNKNOWN, reasonCode: DAMAGE_OPERATION_REASON_CODES.UNKNOWN };
+
+  for (let attempt = 0; attempt < Math.max(1, attempts); attempt += 1) {
+    if (attempt > 0) await sleep(intervalMs);
+    const response = await request(DAMAGE_QUERY_SOCKET_ACTION, {
+      pendingActionId,
+      operationId: id
+    }, { transactionId: id, notifyOnTimeout: false });
+
+    if (response?.ok) {
+      const result = response.result ?? {};
+      if (result.pendingAction) actions().receivePendingActionSync(result.pendingAction);
+      last = { ...result, operationId: result.operationId ?? id };
+      setClientDamageOperation(pendingActionId, {
+        operationId: last.operationId,
+        state: last.state,
+        reasonCode: last.reasonCode ?? null
+      });
+      if (last.state === DAMAGE_OPERATION_STATES.COMPLETED ||
+          last.state === DAMAGE_OPERATION_STATES.REJECTED ||
+          last.recoveryRequired === true) return last;
+      continue;
+    }
+
+    if (response?.reasonCode === DAMAGE_OPERATION_REASON_CODES.FORBIDDEN ||
+        response?.reasonCode === DAMAGE_OPERATION_REASON_CODES.MISMATCH) {
+      throw damageOperationError(response.error ?? "Consulta de daño rechazada.", response.reasonCode);
+    }
+    // Timeout de la consulta o GM ausente: seguimos sin saber.
+    last = {
+      operationId: id,
+      state: DAMAGE_OPERATION_STATES.UNKNOWN,
+      reasonCode: response?.reasonCode ?? DAMAGE_OPERATION_REASON_CODES.UNKNOWN
+    };
+    setClientDamageOperation(pendingActionId, {
+      operationId: id,
+      state: last.state,
+      reasonCode: last.reasonCode
+    });
+  }
+  return last;
 }
 
 export async function executeResolvedDamage(pendingActionId, options = {}) {
@@ -687,30 +1239,105 @@ export async function executeResolvedDamage(pendingActionId, options = {}) {
       pendingActionId,
       {
         requestingUserId:
-          options.requestingUserId ?? game.user.id
+          options.requestingUserId ?? game.user.id,
+        operationId: options.operationId ?? null
       }
     );
   }
+  return requestResolvedDamageOperation(pendingActionId, options);
+}
+
+/** Ruta jugador → Primary GM con identidad estable y reconciliación. */
+export async function requestResolvedDamageOperation(pendingActionId, {
+  operationId = null,
+  request = requestPrimaryGM,
+  timeoutMs = undefined,
+  reconcile = {}
+} = {}) {
+  const pendingAction = actions().getPendingAction(pendingActionId);
+  const id = operationId ??
+    getDamageOperationId(pendingAction ?? { id: pendingActionId });
+
+  setClientDamageOperation(pendingActionId, {
+    operationId: id,
+    state: DAMAGE_OPERATION_STATES.PENDING,
+    reasonCode: null
+  });
 
   const response =
-    await requestPrimaryGM(
+    await request(
       "mtrolExecuteResolvedDamage",
       {
-        pendingActionId
+        pendingActionId,
+        operationId: id
+      },
+      {
+        transactionId: id,
+        notifyOnTimeout: false,
+        ...(timeoutMs ? { timeoutMs } : {})
       }
     );
 
-  if (!response.ok) {
-    throw new Error(
-      response.error ?? "No se pudo ejecutar el dano resuelto."
+  if (response?.ok) {
+    actions().receivePendingActionSync(
+      response.result?.pendingAction
+    );
+    setClientDamageOperation(pendingActionId, {
+      operationId: id,
+      state: DAMAGE_OPERATION_STATES.COMPLETED,
+      reasonCode: null
+    });
+    return response.result?.damageResult ?? null;
+  }
+
+  const ambiguous =
+    response?.reasonCode === SOCKET_TIMEOUT_REASON_CODE ||
+    response?.reasonCode === DAMAGE_OPERATION_REASON_CODES.PENDING ||
+    response?.reasonCode === DAMAGE_OPERATION_REASON_CODES.PREVIOUS_AUTHORITY_ACTIVE ||
+    response?.reasonCode === DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED;
+
+  if (!ambiguous) {
+    setClientDamageOperation(pendingActionId, {
+      operationId: id,
+      state: DAMAGE_OPERATION_STATES.REJECTED,
+      reasonCode: response?.reasonCode ?? DAMAGE_OPERATION_REASON_CODES.REJECTED
+    });
+    throw damageOperationError(
+      response?.error ?? "No se pudo ejecutar el dano resuelto.",
+      response?.reasonCode ?? DAMAGE_OPERATION_REASON_CODES.REJECTED,
+      { damageOperationState: DAMAGE_OPERATION_STATES.REJECTED }
     );
   }
 
-  actions().receivePendingActionSync(
-    response.result?.pendingAction
-  );
+  // SOCKET_TIMEOUT no es un rechazo: el GM pudo (o puede aún) aplicar el daño.
+  setClientDamageOperation(pendingActionId, {
+    operationId: id,
+    state: DAMAGE_OPERATION_STATES.UNKNOWN,
+    reasonCode: response?.reasonCode === SOCKET_TIMEOUT_REASON_CODE
+      ? DAMAGE_OPERATION_REASON_CODES.TIMEOUT
+      : response.reasonCode
+  });
 
-  return response.result?.damageResult ?? null;
+  const outcome = await reconcileDamageOperation(pendingActionId, {
+    operationId: id,
+    request,
+    ...reconcile
+  });
+
+  if (outcome.state === DAMAGE_OPERATION_STATES.COMPLETED) {
+    return outcome.damageResult ?? null;
+  }
+  if (outcome.state === DAMAGE_OPERATION_STATES.REJECTED) {
+    throw damageOperationError(
+      outcome.error ?? "El daño no se ejecutó.",
+      outcome.reasonCode ?? DAMAGE_OPERATION_REASON_CODES.REJECTED,
+      {
+        damageOperationState: DAMAGE_OPERATION_STATES.REJECTED,
+        retryable: outcome.retryable === true
+      }
+    );
+  }
+  throw damageOperationUnknownError(pendingActionId, outcome);
 }
 
 export async function cancelResolvedDamageAuthoritative(
@@ -721,13 +1348,17 @@ export async function cancelResolvedDamageAuthoritative(
   const requestingUser = game.users?.get?.(requestingUserId);
   if (!requestingUser?.isGM) throw new Error("Sólo un GM puede cancelar daño.");
   const pendingAction = actions().getPendingAction(pendingActionId);
-  assertCanExecuteResolvedDamage(pendingAction);
+  // CORE-01 R3: un daño recovery-required sólo se cierra por el GM tras
+  // revisión manual; nunca se re-ejecuta.
+  const closingRecovery = pendingAction?.damage?.status === "recovery-required";
+  if (!closingRecovery) assertCanExecuteResolvedDamage(pendingAction);
   const damage = pendingAction.damage;
+  if (closingRecovery) damage.previousStatus = "recovery-required";
   damage.status = "cancelled";
   damage.available = false;
   damage.cancelledAt = Date.now();
   damage.cancelledByUserId = requestingUserId;
-  damage.cancellationReason = "gm-cancelled";
+  damage.cancellationReason = closingRecovery ? "gm-recovery-closed" : "gm-cancelled";
   await publishPendingDamageState(pendingAction);
 
   const turnActor = pendingAction.sourceActorUuid
@@ -785,6 +1416,18 @@ async function onResolvedDamageClick(event) {
   try {
     await executeResolvedDamage(pendingActionId);
   } catch (error) {
+    if (error?.damageOperationState === DAMAGE_OPERATION_STATES.UNKNOWN ||
+        error?.damageOperationState === DAMAGE_OPERATION_STATES.PENDING) {
+      // Incertidumbre: ni "falló" ni botón reactivado (evita doble daño).
+      logger.warn("DAMAGE", "resolved damage result unknown", {
+        pendingActionId,
+        status: error.recoveryRequired ? "recovery-required" : "unknown",
+        reasonCode: error.reasonCode ?? DAMAGE_OPERATION_REASON_CODES.UNKNOWN,
+        error: error.message
+      });
+      ui.notifications.info(error.message);
+      return;
+    }
     logger.warn("DAMAGE", "resolved damage request rejected", {
       pendingActionId,
       status: "rejected",

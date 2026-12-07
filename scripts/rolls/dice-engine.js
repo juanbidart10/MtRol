@@ -291,34 +291,71 @@ function prepareDharmaTraceState(roll, context) {
 
 // CORE-01 R2 (C03): un Roll es una operación de evaluación. La identidad del
 // objeto Roll es el identificador (los consumidores no pasan ids al motor);
-// el registro es por objeto (WeakSet), no global: tiradas independientes no
+// el registro es por objeto (WeakMap), no global: tiradas independientes no
 // se bloquean. Una segunda evaluación del mismo Roll, concurrente o posterior,
 // se rechaza con reasonCode MTROL_ROLL_EVALUATION_REENTRANT: devolver el
 // resultado compartido permitiría al segundo llamador aplicar Dharma/Karma y
-// crear otra tarjeta. Si la evaluación falla, el Roll queda libre.
-const mtrolRollsEnEvaluacion = new WeakSet();
+// crear otra tarjeta.
+// CORE-01 R3 (P2): un fallo ANTES de la primera emisión (animación de la base
+// emitida o primer dado extra evaluado) libera el Roll: no se vio ni se tiró
+// nada adicional. Un fallo DESPUÉS deja el Roll en estado "partial": la cadena
+// ya fue (parcialmente) transmitida y no se regenera; un reintento se rechaza
+// con MTROL_ROLL_EVALUATION_PARTIAL. Las animaciones ya emitidas no se
+// cancelan (no hay API para ello): se registra la degradación visual.
+const mtrolEstadosEvaluacion = new WeakMap();
 
 export const MTROL_ROLL_EVALUATION_REENTRANT = "MTROL_ROLL_EVALUATION_REENTRANT";
+export const MTROL_ROLL_EVALUATION_PARTIAL = "MTROL_ROLL_EVALUATION_PARTIAL";
+
+// null | "evaluating" | "completed" | "partial"
+export function mtrolEstadoEvaluacionRoll(roll) {
+  return isRollObject(roll) ? mtrolEstadosEvaluacion.get(roll) ?? null : null;
+}
 
 export async function mtrolEvaluarDadosMtrol(roll, options = {}) {
+  const progreso = { emitida: false, extrasEvaluados: 0 };
+
   if (isRollObject(roll)) {
-    if (mtrolRollsEnEvaluacion.has(roll)) {
+    const estadoPrevio = mtrolEstadosEvaluacion.get(roll);
+    if (estadoPrevio) {
+      const reasonCode = estadoPrevio === "partial"
+        ? MTROL_ROLL_EVALUATION_PARTIAL
+        : MTROL_ROLL_EVALUATION_REENTRANT;
       logger.warn("DICE", "critical chain re-entrance rejected", {
         command: "dice.evaluate",
         status: "rejected",
-        reasonCode: MTROL_ROLL_EVALUATION_REENTRANT
+        reasonCode
       });
-      const error = new Error("Este Roll ya fue evaluado por el motor MtRol.");
-      error.reasonCode = MTROL_ROLL_EVALUATION_REENTRANT;
+      const error = new Error(estadoPrevio === "partial"
+        ? "Este Roll falló tras emitir parte de su cadena crítica; no se regenera."
+        : "Este Roll ya fue evaluado por el motor MtRol.");
+      error.reasonCode = reasonCode;
       throw error;
     }
-    mtrolRollsEnEvaluacion.add(roll);
+    mtrolEstadosEvaluacion.set(roll, "evaluating");
   }
 
   try {
-    return await mtrolEvaluarDadosMtrolUnaVez(roll, options);
+    const result = await mtrolEvaluarDadosMtrolUnaVez(roll, options, progreso);
+    if (isRollObject(roll)) mtrolEstadosEvaluacion.set(roll, "completed");
+    return result;
   } catch (error) {
-    if (isRollObject(roll)) mtrolRollsEnEvaluacion.delete(roll);
+    const parcial = progreso.emitida || progreso.extrasEvaluados > 0;
+    if (isRollObject(roll)) {
+      if (parcial) mtrolEstadosEvaluacion.set(roll, "partial");
+      else mtrolEstadosEvaluacion.delete(roll);
+    }
+    if (parcial && error && typeof error === "object") {
+      error.mtrolEvaluationPartial = true;
+      error.mtrolExtraRollsEvaluated = progreso.extrasEvaluados;
+      logger.warn("DICE", "critical chain interrupted after emission", {
+        command: "dice.evaluate",
+        status: "recovery-required",
+        reasonCode: "DICE_CHAIN_VISUAL_DEGRADED",
+        extraRollsEvaluated: progreso.extrasEvaluados,
+        error: error.message
+      });
+    }
     throw error;
   }
 }
@@ -331,7 +368,7 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
   animationBudgetMs = MTROL_CRITICAL_CHAIN_ANIMATION_BUDGET_MS,
   animationTimer = mtrolCrearEsperaAnimacion,
   now = Date.now
-} = {}) {
+} = {}, progreso = { emitida: false, extrasEvaluados: 0 }) {
 
   // La tirada base se muestra una sola vez, al detectar el primer crítico.
   let baseMostrada = false;
@@ -342,10 +379,11 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
 
   async function mostrarEnCadena(targetRoll) {
     const inicio = Number(now());
-    await mtrolEntregarAnimacion(targetRoll, {
+    const estado = await mtrolEntregarAnimacion(targetRoll, {
       timeoutMs: Math.min(Math.max(0, Number(animationTimeoutMs) || 0), presupuestoVisual),
       animationTimer
     });
+    if (estadoEmitido(estado) || mtrolRollYaMostrado(targetRoll)) progreso.emitida = true;
     const esperado = Math.max(0, Number(now()) - inicio) || 0;
     presupuestoVisual = Math.max(0, presupuestoVisual - esperado);
   }
@@ -453,6 +491,7 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
           await new Roll(`1d${caras}`).evaluate();
 
         extraRolls.push(extraRoll);
+        progreso.extrasEvaluados++;
 
         // Una visual por dado: cada extra se anima justo tras evaluarse.
         await mostrarEnCadena(extraRoll);

@@ -69,6 +69,7 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     : p.status === "resolving" ? "Resolviendo oposición"
     : damageAvailable ? "Esperando lanzamiento de daño"
     : p.damage?.status === "rolling" ? "Lanzando daño"
+    : p.damage?.status === "recovery-required" ? "Daño requiere revisión del GM"
     : movementAvailable ? "Esperando movimiento o renuncia" : "Resuelta";
   const winner = result ? (result.success ? source : target) : null;
   const winnerItem = result ? (result.success ? p.sourceItemName : p.responseItemName ?? p.defenseItemName) : null;
@@ -99,13 +100,21 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     : "";
   const error = damageAvailable && p.damage?.error ? "<p>No se pudo completar el daño. Reintentá el lanzamiento o solicitá revisión del GM.</p>" : "";
   const shield = p.shieldWear?.destroyed ? `<p>${escapeHTML(p.shieldWear.shieldName)} se rompe y queda destruido.</p>` : "";
-  const closed = p.damage?.status === "cancelled" ? "<p>Daño cancelado por GM.</p>"
+  // CORE-01 R3: resultado desconocido ⇒ sin botón de lanzar (no se repite);
+  // el GM revisa y cierra.
+  const damageRecovery = p.damage?.status === "recovery-required"
+    ? `<p>Resultado del daño desconocido: no se repetirá automáticamente. El GM debe revisar y cerrar.</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${escapeHTML(p.id)}">CERRAR DAÑO (GM)</button>` : "";
+  const closed = p.damage?.status === "cancelled"
+    ? p.damage?.cancellationReason === "gm-recovery-closed"
+      ? "<p>Daño cerrado por GM tras revisión.</p>"
+      : "<p>Daño cancelado por GM.</p>"
     : p.damage?.rolled === true ? "<p>Lanzamiento de daño completado.</p>" : "";
   return `<div class="mtrol-chat-card"><h2>OPOSICIÓN · ${escapeHTML(status)}</h2>
     <p><strong>${escapeHTML(source)} — ${escapeHTML(p.sourceItemName)}</strong><br>Resultado: ${escapeHTML(p.attackerRoll?.total ?? "—")}
     ${p.declaredMode ? `<br>Modo: ${escapeHTML(MODE_LABELS[p.declaredMode] ?? "Modo declarado")}` : ""}
     <br>Consecuencia configurada: ${escapeHTML(CONSEQUENCE_LABELS[p.resolutionResult] ?? "Resultado aplicado")}</p>
-    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${shield}${closed}</div>`;
+    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${shield}${closed}</div>`;
 }
 
 function appendRestoredRollEntries(entries, serializedRolls, label) {
