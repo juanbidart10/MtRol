@@ -127,7 +127,7 @@ Base: `d234274` · Tests rojos: `108b7de` · Fix: `5f1d453` · Agente A4+A2+A6 (
 - Garantía: fencing local (cola del ledger + cola TC + `validateWriteContext`) + recovery durable. Sin CAS de servidor.
 
 ### Tests
-- Rojo en `108b7de`: race 8/4 fail (reproducción Codex "Missing expected rejection", barrera lectura Trade, Ground entre slot y flags "obtuvo dropped", contrato guard); recovery 9/6 fail (cambio de Primary, reinicio GM, repetido, autoridad caducada, exigencia de Primary, cableado). Verde en `5f1d453`: 17/17.
+- Rojo en `108b7de` (corregido por MASTER según QA R3): **17 tests, 10 FAIL, 7 PASS**. Race 8 tests: 4 FAIL (reproducción Codex "Missing expected rejection", barrera lectura Trade, Ground entre slot y flags "obtuvo dropped", contrato guard). Recovery 9 tests: 6 FAIL (cambio de Primary, reinicio GM, repetido, autoridad caducada, exigencia de Primary, cableado). Los 7 PASS previos protegen salvaguardas R2. Verde en `5f1d453`: 17/17.
 - Cobertura: reproducción Codex, orden inverso (Trade y Ground reales), barreras lectura/adquisición/escritura, cambio de Primary entre slot y flags, recovery sin nueva operación, reinicio GM, recovery repetido y concurrente, autoridad caducada, terminales, ACK perdido + replay mismo transactionId (y payload distinto → conflicto), replay de interrumpida.
 - `npm test`: 1684 / 1683 / 0 / 1 (R2 1667 → +17).
 
