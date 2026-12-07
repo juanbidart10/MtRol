@@ -106,3 +106,20 @@ Hooks.once("updateActor", actor => { if (actor.name === "Runtime A") location.hr
 
 ## 7. Evidencia a devolver
 Por caso: PASS/FAIL, captura de consola de las tres líneas de inspección, y para FAIL los `reasonCode` y receipts. Cierre: `DND_RUNTIME_PASS` o lista de FAIL.
+
+## Repetición incremental F1 (R4)
+Solo tras autorización de nueva versión de prueba. Baseline: los 21 PASS de `9f34567` se conservan; solo se repite F1 + smoke F2–F4.
+1. Cerrar la instancia aislada (`--dataPath=C:\FoundryRuntime\MtRolR3 --port=30001`) y todas las sesiones CDP.
+2. Actualizar **solo** la carpeta del sistema:
+   ```
+   cd C:\FoundryRuntime\MtRolR3\Data\systems\mtrol
+   git fetch origin wave1/dnd01-internal
+   git checkout <SHA_R4>
+   git rev-parse --short HEAD   # debe imprimir <SHA_R4>
+   git diff --stat 9f34567 <SHA_R4> -- . ':!docs' ':!tests'   # solo scripts/core/ready.js
+   ```
+   Mundo, usuarios, fixtures y módulos sin cambios.
+3. Reiniciar Foundry, abrir `mtrol-dnd-runtime`, conectar GM-A, GM-B y P1 (F5 en todos para cargar el SHA).
+4. F1 exacto: GM-A Primary, GM-B conectado; instalar en GM-A el mismo hook `updateActor` que navega fuera; P1 equipa Escudo; verificar estado parcial (manoIzq persistido, `equipado=false`, receipt `applying`); GM-A se desconecta. Sin ningún otro drop ni recarga, en ≤ 5 s en GM-B: manoIzq = Escudo, `equipado=true`, receipt `completed` (`result.recovered=true`), sin warnings de recovery.
+5. Smoke: F2 (reinicio de GM), F3 (F5 de GM-B ×2 sin escrituras nuevas), F4 (sin GM, rechazo limpio).
+6. Evidencia: SHA, capturas de flags/receipt antes y después, consola de GM-B (sin `authority change recovery failed`).

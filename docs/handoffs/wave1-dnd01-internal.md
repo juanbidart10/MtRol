@@ -147,3 +147,40 @@ Base: `d234274` · Tests rojos: `108b7de` · Fix: `5f1d453` · Agente A4+A2+A6 (
 ### QA Codex R3
 Veredicto:
 Hallazgos:
+
+## R4 (DND_RUNTIME_FAIL F1 → relevo real de Primary) — A6 + A2
+Baseline runtime: 21 PASS / 1 FAIL (F1) sobre `9f34567`; F2–F4 PASS en Foundry real (se conservan).
+
+### Causa raíz demostrada
+- `scripts/core/ready.js` (`installRuntimeRecoveryHooks`, R3 l.92-93) solo programaba el recovery por cambio de autoridad desde `Hooks.on("updateUser")` con `"active" in changes`.
+- En Foundry v14 la conexión/desconexión llega por el socket `userActivity` → `Users._handleUserActivity`: asigna `user.active` y emite `Hooks.callAll("userConnected", user, active)`. `active` no es campo persistido del User, así que `updateUser` nunca lo trae: en GM-B (ya conectado e inicializado) el recovery **nunca se ejecutaba**. Trade ya usaba `userConnected` (`scripts/trade/trade-hooks.js:128`).
+- No eran causa: registro del reconciliador (`registerEquipmentCommands()` en init, todos los clientes), discovery (`recoverRegisteredActorReceipts` no filtra por autoridad previa ni lease; `inFlight` es RAM local vacía en GM-B), reconciliador (R3 PASS por invocación directa).
+- Evidencia: con `ready.js` de `10dec8b`, el test R4 con `userConnected` falla (estado F1 idéntico: manoIzq=shield, equipado=false, receipt `applying`); el mismo test enviando `updateUser{active:false}` pasa → el único defecto era el disparador.
+- Agravante corregido: un throw en `recoverActiveCombatRuntime` abortaba actor/ground (riesgo anotado en R3).
+
+### Corrección (solo `scripts/core/ready.js`, A6)
+- `userConnected` programa el recovery; `updateUser{active}` se conserva como vía redundante.
+- La primacía (`isPrimaryActiveGM()`) se evalúa en la tarea diferida, no en el hook (independiente del orden `user.active`/`activeGM` ↔ hook).
+- Pasos combat → movement → actor → ground aislados (log por paso). Serializado: eventos durante un recovery activo provocan una re-ejecución, no solapamiento.
+- Sin cambios en reconciliador, reglas, receipts, ledger ni validación de autoridad (cada escritura sigue validando `createWriteContext`/`validateWriteContext`).
+
+### Archivos
+- `scripts/core/ready.js` (A6). `tests/equipment-recovery-relay-r4.test.mjs` (nuevo, A6/A2). Equipamiento (A2) sin cambios.
+
+### Contratos tocados
+- Disparador de recovery por autoridad: `updateUser{active}` → `userConnected` + `updateUser{active}`. Recovery de arranque sin cambios.
+
+### Tests y SHAs
+- RED `19bd68c`: 7 tests, 1 PASS / 6 FAIL (la variante "GM-A vuelve, sin escrituras" pasa por diseño).
+- GREEN `7b7a0cf`: 7/7 PASS (incluye deflake de espera acotada en tiempo; RED re-verificado con ese test sobre el `ready.js` anterior: 1/6). R3: 9/9.
+- Variantes: relevo real; `active` recomputado tras el hook; paso previo que lanza; eventos repetidos (idempotente, 1 completed); GM-A vuelve antes (sin escrituras); autoridad caducada a mitad (sin flags; el siguiente relevo completa); reservas Trade intactas.
+- `npm test`: 1691 / 1690 pass / 0 fail / 1 skipped (R3: 1684/1683/0/1, +7).
+
+### Riesgos
+- Sin acceso a Foundry real en R4: falta repetir F1 (procedimiento en `docs/runtime/dnd01-runtime-certification.md` §R4).
+- `resolvePrimaryGM` ordena por id (no por rol como `game.users.activeGM`); sin cambio, fuera de alcance.
+- Si `user.active` se actualizara en un tick posterior al hook, el siguiente evento de usuario lo cubriría; Foundry lo asigna antes del hook.
+
+### QA Codex R4
+Veredicto:
+Hallazgos:
