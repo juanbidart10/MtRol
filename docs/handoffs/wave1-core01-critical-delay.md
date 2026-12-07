@@ -94,3 +94,20 @@ Agentes: A5 (lidera) + A1 + A6 limitado · Base `develop@bebe035` · Tests rojos
 ## QA Codex R3
 Veredicto:
 Hallazgos:
+
+## R4 (QA R3 CHANGES_REQUIRED → P1 consumo MP ambiguo)
+Agente: A5 · Base `develop@bebe035` · Tests rojos `5871ae0` · Código `64a93d2`. Veredicto: READY_FOR_QA (CORE_R4_READY_FOR_QA).
+- **Causa:** el MP adicional de la resolución usaba un `transactionId` aleatorio (`validarConsumoMP`) y `damage.additionalCostApplied` sólo se marcaba si `aplicarConsumoMP` retornaba. Un error tras escribir (28 → 27) caía en la rama "antes de efectos" ⇒ `available` sin reembolso; el reenvío generaba otro id y el recibo `resource.mp-cost` pendiente bloqueaba el segundo débito (`conflicting-actor-transaction`).
+- **Solución (sólo `action-damage-engine.js`):** id estable `<damage.transactionId>:mp` sobre el recibo `resource.mp-cost` existente (TransactionCoordinator, sin ledger nuevo); `:mp:<n>` sólo si el intento previo terminó en fallo seguro (`failed` no-effects/rolled-back) o fue reembolsado (`:refund` completado). El id se persiste en `damage.additionalCostTransactionId` ANTES de escribir. Ante error se consulta el recibo: sin efecto ⇒ rechazo seguro (`available`, reintentable); `completed` ⇒ ACK perdido, se reutiliza el resultado y la operación continúa; `applied`/checkpoint `resource-applied` ⇒ reconcilia con el mismo id (el coordinador completa sin re-aplicar); ambiguo (write-intent sin resultado, applying, recovery-required) ⇒ `recovery-required`, sin reembolso ni reintento. Débito confirmado + fallo antes de efectos ⇒ reembolso idempotente (R3); si el reembolso falla ⇒ `recovery-required`. Huérfana por cambio de Primary: `recoveryReason` incluye la evidencia MP.
+- **Contrato:** ids `<op>:mp`, `<op>:mp:<n>`, `<op>:mp[:n]:refund`. Sin estados nuevos. Nuevos `damage.recoveryReason`: `mp-debit-ambiguous`, `mp-refund-failed`, `damage-authority-lost-after-mp-debit`, `damage-authority-lost-mp-debit-ambiguous`. Query: `unknown` + `recoveryRequired` + `retryable:false`; reenvío ⇒ `DAMAGE_OPERATION_RECOVERY_REQUIRED`. Cierre: GM CANCELAR (`gm-recovery-closed`; MP no se reembolsa automáticamente).
+- **Archivos:** `scripts/actions/action-damage-engine.js`; test nuevo `tests/damage-mp-identity-r4.test.mjs` (9, harness R3). Sin cambios en `scripts/runtime/*`, `scripts/rolls/*`, `mp-engine.js`, timeouts ni ledger (nada delegado a A6).
+- **Tests:** rojo `5871ae0` sobre código R3: 9/9 fallan. Verde `64a93d2`: 9/9 (×3 idénticas); focalizados r3 identidad + critical-chain-r3 + phase6 socket/guardrails 33/33; `npm test` 1688/1687/0/1 (+9 vs R3 1679). Cubre: reproducción Codex exacta (MP final 27, un solo recibo `:mp`), fallo antes del débito (retry `:mp:2`), fallo tras débito aplicado sin confirmar, débito confirmado + fallo antes de efectos (reembolso + `:mp:2`), ACK MP perdido + ACK daño perdido, reenvío durante/después, cambio de Primary tras débito, recibo completado reutilizado, recibo ambiguo.
+- **Riesgos residuales:** (1) Foundry sin CAS: la evidencia es el recibo durable del Primary (fencing local + recovery durable). (2) `recovery-required` por MP ambiguo exige revisión manual del MP por el GM. (3) Límite de 20 intentos derivados por operación (error explícito, sin efecto).
+**Runtime Foundry (mundo aislado, GM + jugador, habilidad con `damageCostType: basic`, MP 28 al resolver):**
+- [ ] Error tras escribir MP: en el GM, breakpoint en `aplicarConsumoMPAuthoritative` tras `canonicalActor.update`, `throw` desde consola. Esperado: MP 27, tarjeta "Daño requiere revisión del GM", reenvío rechazado, MP sigue 27; GM CERRAR DAÑO.
+- [ ] Fallo antes del débito (breakpoint antes de `beforeWrite` + `throw`): MP 28, botón disponible; reintento debita 1 una vez.
+- [ ] ACK perdido / cambio de Primary: igual que matriz R3; verificar MP descontado exactamente una vez y recibo `<op>:mp` en `flags.mtrol.runtime.receipts` del combate.
+
+## QA Codex R4
+Veredicto:
+Hallazgos:
