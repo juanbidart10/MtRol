@@ -178,6 +178,9 @@ export async function mtrolCreateRollMessage(data = {}, options = {}) {
   // Rolls (showForRoll sincronizado), se animan aquí los Rolls restantes y el
   // mensaje se crea con flags["dice-so-nice"].skip (flag por mensaje, leído en
   // cada cliente; DSN >= 6, API "Skip animation for a specific message").
+  // R2: "mostrado" = entrega emitida (confirmada o ambigua: false, rechazo o
+  // timeout); esos Rolls nunca se reintentan. Sólo los "not-started" o nunca
+  // intentados se animan aquí, una vez y con espera acotada.
   const rolls = hasRolls ? baseMessageData.rolls : [];
 
   if (rolls.some(mtrolRollYaMostrado)) {
