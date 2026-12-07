@@ -105,3 +105,45 @@ Base: `8dd2482` + merge `origin/develop@bebe035` · Fix R2: `42493a2` · Veredic
 ### QA Codex R2
 Veredicto:
 Hallazgos:
+
+## R3 (OLA_1_R2_QA_PARTIAL → P1 carrera Trade/equipo + P1 recovery automático)
+Base: `d234274` · Tests rojos: `108b7de` · Fix: `5f1d453` · Agente A4+A2+A6 (delegado MASTER) · Veredicto agente: PASS (runtime Foundry pendiente).
+
+### Causa raíz y corrección
+- **P1 carrera** `setOffer` validaba "no equipado" en `resolveOfferTradeItem` fuera de la cola del ledger; `realQuantity` solo devolvía cantidad. Entre validación y adquisición el equipamiento podía completar → slot ocupado + `equipado=true` + reserva activa. → `SharedReservationLedger.registerReservationGuard(name, fn)`: guards evaluados **dentro** de `#mutate` (cola serializada), sobre el estado vigente, tras la capacidad y antes de la última `validateWriteContext`, para `CREATE/REACQUIRE/REPLACE` (`reserve`, `mutateReservationSet`, `replaceReservationsBatch`). El guard de equipamiento (`assertItemReservableForEquipment`, registrado por `registerEquipmentCommands`) rechaza si slot ocupado o flag `equipado` → `RESERVATION_ITEM_EQUIPPED`. Cubre Trade y Ground (Ground ya rechazaba por fingerprint tras el flag; ahora también entre slot y flag). Orden inverso: `equiparObjeto` hace `settle` + re-lectura antes y después de escribir (R2) → la adquisición que comprobó antes del slot y persiste después se compensa. Reglas y cantidades sin cambios; backstops R2 intactos.
+- **P1 recovery** `RecoveryCoordinator` filtraba por regex y no conocía `equipment.`; la reconciliación solo ocurría en la siguiente transición. → `registerActorReconciler(command, fn)` + `recoverRegisteredActorReceipts` dentro de `recoverActorTransactions` (ya ejecutado por `ready.js` al arrancar y en `updateUser` del nuevo Primary: sin cambios en ready.js). `recoverEquipmentTransaction(actor, txId)`: exige Primary, ignora terminales (completed / failed no-effects|rolled-back), reutiliza `execute→reconcile` (slots canónicos → flags; libera slot si reservado; nunca re-equipa); `reconcile` valida autoridad al inicio y propaga el error de autoridad sin escribir (ni el estado del receipt); transición viva en el GM → `execute` deduplica; exclusión local ocupada → `deferred`.
+
+### Archivos (fuera de A2 marcados; todos dentro de la delegación R3)
+- A2: `scripts/items/equipment-engine.js`, `scripts/runtime/equipment-commands.js`.
+- **A6**: `scripts/runtime/shared-reservation-ledger.js` (+aditivo), `scripts/runtime/recovery-coordinator.js`.
+- **A4**: `scripts/trade/trade-session-service.js` (+3: import legacy en conflicto `RESERVATION_ITEM_EQUIPPED` → cuarentena en vez de abortar hidratación).
+- Tests nuevos: `tests/equipment-trade-race-r3.test.mjs` (8), `tests/equipment-recovery-r3.test.mjs` (9). Sin tocar sockets, socket-requests, rolls, actions, combat, action-commands, transaction-coordinator, receipt-store, ground-commands, ready.js, init.js.
+
+### Contratos compartidos (nuevos, aditivos)
+- Ledger: `registerReservationGuard(name, guard)`, `unregisterReservationGuard(name)`; guard `({type, operationId, domain, actorUuid, itemUuid, quantity}) → throw {reasonCode}`. Guard `"equipment"`.
+- RecoveryCoordinator: `registerActorReconciler(command, (actor, txId) → result|{deferred})`, `hasActorReconciler`, `recoverRegisteredActorReceipts`; `recoverActorTransactions` añade `deferredIds`.
+- Engine: `recoverEquipmentTransaction`, `assertItemReservableForEquipment`, `registerEquipmentReservationGuard`, `EQUIPMENT_RESERVATION_GUARD`.
+- reasonCodes: `RESERVATION_ITEM_EQUIPPED`, `EQUIPMENT_RECEIPT_NOT_FOUND`.
+- Garantía: fencing local (cola del ledger + cola TC + `validateWriteContext`) + recovery durable. Sin CAS de servidor.
+
+### Tests
+- Rojo en `108b7de`: race 8/4 fail (reproducción Codex "Missing expected rejection", barrera lectura Trade, Ground entre slot y flags "obtuvo dropped", contrato guard); recovery 9/6 fail (cambio de Primary, reinicio GM, repetido, autoridad caducada, exigencia de Primary, cableado). Verde en `5f1d453`: 17/17.
+- Cobertura: reproducción Codex, orden inverso (Trade y Ground reales), barreras lectura/adquisición/escritura, cambio de Primary entre slot y flags, recovery sin nueva operación, reinicio GM, recovery repetido y concurrente, autoridad caducada, terminales, ACK perdido + replay mismo transactionId (y payload distinto → conflicto), replay de interrumpida.
+- `npm test`: 1684 / 1683 / 0 / 1 (R2 1667 → +17).
+
+### Riesgos residuales
+- El guard depende de `registerEquipmentCommands()` en `init.js` (todos los clientes; solo muta el GM). Un ledger sin guard (tests aislados) mantiene el comportamiento R2.
+- Entre la comprobación del guard y la persistencia del runtime Trade hay `await`; lo cubre la re-lectura posterior de `equiparObjeto` (test "barrera adquisición→escritura"). No es atómico de servidor.
+- Recovery en cambio de Primary depende de `updateUser{active}`; si `recoverActiveCombatRuntime` lanza antes, el resto se omite (comportamiento previo de ready.js).
+- Timeout de socket de equipamiento sigue sin reintento automático (cliente avisa; replay con mismo transactionId es idempotente).
+
+### Runtime Foundry R3 (mundo de prueba aislado, GM + GM2 + jugador Owner)
+- [ ] Comercio abierto; jugador ofrece el casco mientras el GM lo suelta en Cabeza (repetir rápido): nunca casco equipado y ofrecido a la vez; F5 confirma.
+- [ ] Oferta activa del casco → intentar equiparlo: aviso "reservado". Drop a Ground pendiente → equipar: rechazo.
+- [ ] Matar el proceso/pestaña del GM durante un equipar (consola: `await new Promise(()=>{})` en hook `preUpdateActor` o desconexión de red tras soltar) → relanzar GM: al cargar, flags coherentes con slots sin tocar nada.
+- [ ] Con GM2 conectado, desconectar al Primary a mitad de un equipar → GM2 reconcilia solo (sin nuevo drop); receipt `completed` en `flags.mtrol.transactionRuntime`.
+- [ ] F5 de todos: mismos Items, cantidades, slots, flags y reservas.
+
+### QA Codex R3
+Veredicto:
+Hallazgos:
