@@ -649,6 +649,71 @@ function readDamageApplyReceipt(pendingAction, targetActor, transactionId) {
   return null;
 }
 
+// CORE-01 R4: el débito MP de la resolución usa el recibo resource.mp-cost
+// existente con una identidad derivada de damage.transactionId. Evidencia:
+// none (sin efecto), applied (completado), confirmed (resultado durable sin
+// confirmar) o ambiguous (escritura posible sin resultado).
+const MP_RECEIPT_EVIDENCE = Object.freeze({
+  NONE: "none", APPLIED: "applied", CONFIRMED: "confirmed", AMBIGUOUS: "ambiguous"
+});
+const MP_ATTEMPT_LIMIT = 20;
+
+function classifyMpReceipt(receipt) {
+  if (!receipt) return MP_RECEIPT_EVIDENCE.NONE;
+  if (receipt.status === "failed" &&
+      ["no-effects", "rolled-back"].includes(receipt.failureSafety)) return MP_RECEIPT_EVIDENCE.NONE;
+  if (receipt.status === "completed") return MP_RECEIPT_EVIDENCE.APPLIED;
+  if ((receipt.status === "applied" && receipt.result != null) ||
+      receipt.checkpoints?.["resource-applied"]) return MP_RECEIPT_EVIDENCE.CONFIRMED;
+  return MP_RECEIPT_EVIDENCE.AMBIGUOUS;
+}
+
+// `<transactionId>:mp`, o `<transactionId>:mp:<n>` cuando los intentos previos
+// quedaron sin efecto (fallo seguro) o reembolsados. Un recibo con débito
+// vigente o ambiguo se reutiliza: nunca se genera otro id sobre él.
+function resolveDamageMpTransactionId(pendingAction, actor) {
+  const base = `${getDamageOperationId(pendingAction)}:mp`;
+  for (let attempt = 1; attempt <= MP_ATTEMPT_LIMIT; attempt += 1) {
+    const id = attempt === 1 ? base : `${base}:${attempt}`;
+    const receipt = readDamageApplyReceipt(pendingAction, actor, id);
+    const evidence = classifyMpReceipt(receipt);
+    if (evidence === MP_RECEIPT_EVIDENCE.NONE && receipt) continue;
+    if (evidence === MP_RECEIPT_EVIDENCE.APPLIED &&
+        readDamageApplyReceipt(pendingAction, actor, `${id}:refund`)?.status === "completed") continue;
+    return id;
+  }
+  throw new Error("Se agotaron los intentos de consumo MP de esta resolución de daño.");
+}
+
+async function applyDamageResolutionMp(pendingAction, actor, costReceipt) {
+  try {
+    return await aplicarConsumoMP(actor, costReceipt);
+  } catch (error) {
+    const id = costReceipt.transactionId;
+    let evidence = classifyMpReceipt(readDamageApplyReceipt(pendingAction, actor, id));
+    if (evidence === MP_RECEIPT_EVIDENCE.APPLIED) {
+      // ACK perdido: el débito está confirmado; se reutiliza su resultado.
+      const receipt = readDamageApplyReceipt(pendingAction, actor, id);
+      logger.warn("RESOURCE", "damage MP debit reconciled from completed receipt", {
+        transactionId: id, pendingActionId: pendingAction.id, error: error.message
+      });
+      return { ...(receipt.result ?? {}), transactionId: id, replayed: true };
+    }
+    if (evidence === MP_RECEIPT_EVIDENCE.CONFIRMED) {
+      // Mismo id: el coordinador completa el recibo sin volver a aplicar.
+      try { return await aplicarConsumoMP(actor, costReceipt); } catch (reconcileError) {
+        error = reconcileError;
+        evidence = MP_RECEIPT_EVIDENCE.AMBIGUOUS;
+      }
+    }
+    if (evidence !== MP_RECEIPT_EVIDENCE.NONE) {
+      error.mpDebitAmbiguous = true;
+      error.mpTransactionId = id;
+    }
+    throw error;
+  }
+}
+
 function describeDamageOperation(pendingAction, extra = {}) {
   const damage = pendingAction?.damage ?? {};
   const operationId = getDamageOperationId(pendingAction);
@@ -705,6 +770,13 @@ async function reconcileOrphanedDamageOperation(pendingAction) {
 
   const targetActor = damage.targetActorUuid ? await fromUuid(damage.targetActorUuid) : null;
   const receipt = readDamageApplyReceipt(pendingAction, targetActor, damage.transactionId);
+  // CORE-01 R4: evidencia del débito MP (mismo recibo resource.mp-cost).
+  const costActor = damage.additionalCostTransactionId && damage.sourceActorUuid
+    ? await fromUuid(damage.sourceActorUuid)
+    : null;
+  const mpEvidence = costActor
+    ? classifyMpReceipt(readDamageApplyReceipt(pendingAction, costActor, damage.additionalCostTransactionId))
+    : MP_RECEIPT_EVIDENCE.NONE;
   // Re-leer tras el await: otra consulta pudo reconciliar en paralelo.
   if (damage.status !== "rolling" || ownInFlightDamage(pendingAction.id)) {
     return describeDamageOperation(pendingAction);
@@ -759,7 +831,11 @@ async function reconcileOrphanedDamageOperation(pendingAction) {
 
   damage.status = "recovery-required";
   damage.recoveryReason = !receipt
-    ? "damage-authority-lost-before-damage-receipt"
+    ? mpEvidence === MP_RECEIPT_EVIDENCE.NONE
+      ? "damage-authority-lost-before-damage-receipt"
+      : mpEvidence === MP_RECEIPT_EVIDENCE.AMBIGUOUS
+        ? "damage-authority-lost-mp-debit-ambiguous"
+        : "damage-authority-lost-after-mp-debit"
     : receipt.status === "completed"
       ? "after-damage-effects-unconfirmed"
       : `damage-receipt-${receipt.status}`;
@@ -987,11 +1063,18 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
     damage.operationStartedAt =
       Date.now();
 
+    // CORE-01 R4: intención de débito MP con identidad estable, persistida
+    // antes de escribir para que la consulta/recovery encuentre su recibo.
+    if (additionalCostReceipt.costoTotal > 0) {
+      additionalCostReceipt.transactionId = resolveDamageMpTransactionId(pendingAction, actor);
+      damage.additionalCostTransactionId = additionalCostReceipt.transactionId;
+      damage.additionalCostApplied = false;
+    }
+
     await publishPendingDamageState(pendingAction);
 
     if (additionalCostReceipt.costoTotal > 0) {
-      const appliedCostReceipt = await aplicarConsumoMP(actor, additionalCostReceipt);
-      damage.additionalCostTransactionId = appliedCostReceipt?.transactionId ?? null;
+      await applyDamageResolutionMp(pendingAction, actor, additionalCostReceipt);
       damage.additionalCostApplied = true;
     }
 
@@ -1053,16 +1136,39 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
 
     return result;
   } catch (error) {
-    if (progress.effectsStarted && damage.status === "rolling") {
-      // Fallo entre efectos (cadena emitida, Dharma/Karma o daño en curso):
-      // resultado no reconciliable con garantías ⇒ recovery-required. Sin
-      // reembolso ni reintento automáticos: el GM revisa.
+    if (damage.status === "rolling" && damage.additionalCostApplied === true &&
+        damage.rolled !== true && !progress.effectsStarted) {
+      // Débito confirmado y fallo antes de efectos: reembolso idempotente
+      // (`<mpId>:refund`). Si el reembolso falla, el MP queda ambiguo.
+      try {
+        const costActor = damage.sourceActorUuid
+          ? await fromUuid(damage.sourceActorUuid)
+          : null;
+        const refunded = await reembolsarCostoResolucionMP(costActor, {
+          transactionId: damage.additionalCostTransactionId
+        });
+        if (!refunded) throw new Error("No se pudo reembolsar el MP de la resolución.");
+        damage.additionalCostApplied = false;
+        damage.additionalCostTransactionId = null;
+      } catch (refundError) {
+        error.mpDebitAmbiguous = true;
+        error.mpRefundError = refundError.message;
+      }
+    }
+
+    if ((progress.effectsStarted || error?.mpDebitAmbiguous === true) && damage.status === "rolling") {
+      // Fallo entre efectos (cadena emitida, Dharma/Karma o daño en curso) o
+      // débito MP aplicado/ambiguo sin reconciliar: resultado no reconciliable
+      // con garantías ⇒ recovery-required. Sin reembolso ni reintento
+      // automáticos: el GM revisa.
       damage.status = "recovery-required";
       damage.rolled = false;
       damage.error = error.message;
-      damage.recoveryReason = error?.mtrolEvaluationPartial === true
-        ? "critical-chain-partially-emitted"
-        : "damage-operation-partial-effects";
+      damage.recoveryReason = progress.effectsStarted
+        ? error?.mtrolEvaluationPartial === true
+          ? "critical-chain-partially-emitted"
+          : "damage-operation-partial-effects"
+        : error.mpRefundError ? "mp-refund-failed" : "mp-debit-ambiguous";
       error.damageOperationState = DAMAGE_OPERATION_STATES.UNKNOWN;
       error.recoveryRequired = true;
       logger.error("RECOVERY", "damage operation failed after effects started", {
@@ -1083,18 +1189,6 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
         });
       }
       throw error;
-    }
-
-    if (damage.additionalCostApplied === true && damage.rolled !== true) {
-      const actor = damage.sourceActorUuid
-        ? await fromUuid(damage.sourceActorUuid)
-        : null;
-
-      await reembolsarCostoResolucionMP(actor, {
-        transactionId: damage.additionalCostTransactionId
-      });
-      damage.additionalCostApplied = false;
-      damage.additionalCostTransactionId = null;
     }
 
     if (damage.status === "rolling") {
