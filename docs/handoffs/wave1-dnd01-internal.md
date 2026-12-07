@@ -167,8 +167,7 @@ Baseline runtime: 21 PASS / 1 FAIL (F1) sobre `9f34567`; F2–F4 PASS en Foundry
 ### Archivos
 - `scripts/core/ready.js` (A6). `tests/equipment-recovery-relay-r4.test.mjs` (nuevo, A6/A2). Equipamiento (A2) sin cambios.
 
-### Contratos tocados
-- Disparador de recovery por autoridad: `updateUser{active}` → `userConnected` + `updateUser{active}`. Recovery de arranque sin cambios.
+### Contratos tocados: disparador de recovery por autoridad `updateUser{active}` → `userConnected` + `updateUser{active}`. Recovery de arranque sin cambios.
 
 ### Tests y SHAs
 - RED `19bd68c`: 7 tests, 1 PASS / 6 FAIL (la variante "GM-A vuelve, sin escrituras" pasa por diseño).
