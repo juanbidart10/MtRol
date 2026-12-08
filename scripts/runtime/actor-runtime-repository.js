@@ -69,7 +69,7 @@ export class ActorRuntimeRepository {
     return this.read(actor) ?? defaultRuntime();
   }
 
-  async mutate(actorOrId, mutator) {
+  async mutate(actorOrId, mutator, { writeGuard = null } = {}) {
     const actor = this.resolveActor(actorOrId);
     if (!actor) throw new Error("No existe Actor para persistir receipts MTROL.");
     const key = actor.uuid ?? actor.id;
@@ -80,6 +80,8 @@ export class ActorRuntimeRepository {
       const value = await mutator(draft, { revision: current.revision });
       draft.revision = current.revision + 1;
       draft.receipts = prune(draft.receipts);
+      // R5: validación de autoridad dentro de la cola, antes de persistir.
+      writeGuard?.();
       const isFoundryDocument = actor.documentName === "Actor" ||
         actor.constructor?.metadata?.name === "Actor";
       if (isFoundryDocument && typeof actor.setFlag === "function") {

@@ -1234,7 +1234,10 @@ export class TradeSessionStore {
               this.resolveRealQuantity({ actorUuid, itemUuid: canonicalItemUuid })
           });
         } catch (error) {
+          // R3: el guard de equipamiento del ledger también cuarentena el
+          // import legacy de una reserva sobre un Item equipado.
           if (error?.reasonCode !== "RESERVATION_CAPACITY_CONFLICT" &&
+              error?.reasonCode !== "RESERVATION_ITEM_EQUIPPED" &&
               !/Cantidad no disponible/i.test(error?.message ?? "")) throw error;
           await this.reservationLedger.quarantineResource({
             actorUuid: legacy.actorUuid,

@@ -24,6 +24,9 @@ import {
   isPrimaryActiveGM
 } from "./socket-requests.js";
 
+import { AuthorityBoundaryError, authorityService } from "./authority-service.js";
+import { isAuthorityLoss } from "../runtime/transaction-coordinator.js";
+
 import {
   logger
 } from "../utils/logger.js";
@@ -42,9 +45,44 @@ import {
 import { migrateAwakeningFoundation } from "../migrations/awakening-foundation-migration.js";
 
 let recoveryHooksInstalled = false;
-let authorityRecoveryScheduled = false;
 
-async function recoverActorRuntime() {
+// =========================
+// R5 — CONTRATO DE AUTORIDAD DEL RECOVERY
+// =========================
+// Resolución única: authorityService.resolvePrimaryGM() (GM activo de id menor),
+// la misma que usan socket-requests, TransactionCoordinator y los dominios. No
+// se usa game.users.activeGM (rol y luego id): mezclar ambas podría dar dos
+// Primary distintos con GMs de rol diferente (Assistant GM vs Game Master).
+// Cada pase crea un write context (createWriteContext) y valida con
+// validateWriteContext + identidad local antes de cada paso, operación y
+// escritura efectiva (writeGuard dentro de la cola del repositorio).
+
+let observedPrimaryId = null;
+let authorityEvaluationScheduled = false;
+let authorityRecoveryRunning = null;
+let authorityRecoveryRerun = false;
+let lastPassAborted = false;
+let passAuthority = null; // autoridad del pase en curso (null: sin primacía)
+
+function resolvePrimaryId() {
+  return authorityService.resolvePrimaryGM()?.id ?? null;
+}
+
+function createRecoveryAuthority() {
+  if (!authorityService.isPrimaryGM()) return null;
+  const context = authorityService.createWriteContext();
+  const assertAuthority = () => {
+    if (String(game.user?.id ?? "") !== context.authorityUserId) {
+      throw new AuthorityBoundaryError("Este cliente no es el Primary GM del pase de recovery.", "NOT_PRIMARY_GM");
+    }
+    authorityService.validateWriteContext(context);
+    return true;
+  };
+  const holds = () => { try { return assertAuthority(); } catch { return false; } };
+  return { context, assertAuthority, holds };
+}
+
+function actorRuntimeTargets() {
   // Include loaded synthetic Actors; their receipts belong to the Token Actor,
   // not to the base world Actor. This list is rebuilt, never authoritative RAM.
   const actors = new Map();
@@ -56,27 +94,45 @@ async function recoverActorRuntime() {
       if (token.actor?.uuid) actors.set(token.actor.uuid, token.actor);
     }
   }
-  return recoveryCoordinator.recoverActorTransactions(actors.values(), {
-    isPrimaryGM: isPrimaryActiveGM(), notify: message => ui.notifications?.warn?.(message)
+  return actors.values();
+}
+
+async function recoverActorRuntime(authority = passAuthority) {
+  return recoveryCoordinator.recoverActorTransactions(actorRuntimeTargets(), {
+    isPrimaryGM: Boolean(authority),
+    assertAuthority: authority?.assertAuthority ?? null,
+    notify: message => ui.notifications?.warn?.(message)
   });
 }
 
-async function recoverActiveCombatRuntime() {
+async function recoverActiveCombatRuntime(authority = passAuthority) {
   if (!game.combat) return null;
   recoveryCoordinator.configure({
     hydrateCache: hydratePendingActionsFromRuntime,
     recoverPresentation: recoverPendingActionPresentation
   });
+  // Sin autoridad: ruta de solo lectura (hidrata la caché local del cliente).
   return recoveryCoordinator.recover(game.combat, {
     authorityUserId: game.user?.id ?? null,
-    isPrimaryGM: isPrimaryActiveGM(),
+    isPrimaryGM: Boolean(authority),
+    assertAuthority: authority?.assertAuthority ?? null,
     notify: message => ui.notifications?.warn?.(message)
   });
 }
 
-async function recoverGroundRuntime() {
+async function recoverMovementRuntime(authority = passAuthority) {
+  if (!authority) return null;
+  authority.assertAuthority();
+  return recoverMovementTransactions(game.combat, {
+    authorityContext: authority.context,
+    assertAuthority: authority.assertAuthority
+  });
+}
+
+async function recoverGroundRuntime(authority = passAuthority) {
   return recoveryCoordinator.recoverGroundTransactions(game.scenes, {
-    isPrimaryGM: isPrimaryActiveGM(),
+    isPrimaryGM: Boolean(authority),
+    assertAuthority: authority?.assertAuthority ?? null,
     readRuntime: scene => {
       const scope = createGroundReceiptScope(scene.id);
       return scope.repository.read(scope.target);
@@ -86,28 +142,81 @@ async function recoverGroundRuntime() {
   });
 }
 
+function evaluateAuthorityChange() {
+  // Se evalúa en una tarea diferida: Foundry asigna `user.active` y emite
+  // `userConnected`; el orden entre ambos en el mismo tick no condiciona el
+  // resultado y varios eventos del mismo tick se consolidan en una evaluación.
+  if (authorityEvaluationScheduled) return;
+  authorityEvaluationScheduled = true;
+  queueMicrotask(() => {
+    authorityEvaluationScheduled = false;
+    const previous = observedPrimaryId;
+    const current = resolvePrimaryId();
+    observedPrimaryId = current;
+    const self = game.user?.id ?? null;
+    if (!self || current !== self) return; // este cliente no es Primary
+    if (previous === self && !lastPassAborted) return; // sin relevo efectivo
+    startRecoveryPass("primary-acquired");
+  });
+}
+
 function installRuntimeRecoveryHooks() {
   if (recoveryHooksInstalled) return;
   recoveryHooksInstalled = true;
+  // Foundry v14 entrega conexión/desconexión por el socket `userActivity`
+  // (`user.active` + `userConnected`); `updateUser{active}` queda como vía
+  // redundante. Ninguno dispara recovery salvo adquisición efectiva de primacía.
+  Hooks.on("userConnected", () => evaluateAuthorityChange());
   Hooks.on("updateUser", (_user, changes) => {
-    if (!("active" in (changes ?? {})) || !isPrimaryActiveGM()) return;
-    if (authorityRecoveryScheduled) return;
-    authorityRecoveryScheduled = true;
-    queueMicrotask(async () => {
-      authorityRecoveryScheduled = false;
-      try {
-        await recoverActiveCombatRuntime();
-        await recoverMovementTransactions(game.combat);
-        await recoverActorRuntime();
-        await recoverGroundRuntime();
-      } catch (error) {
-        logger.error("RECOVERY", "authority change recovery failed", {
-          combatId: game.combat?.id ?? null,
-          error: error.message
-        });
-      }
-    });
+    if ("active" in (changes ?? {})) evaluateAuthorityChange();
   });
+}
+
+async function runRecoveryPass(reason) {
+  // Pasos aislados (un fallo de dominio no aborta los siguientes). La pérdida
+  // de autoridad detiene el pase: no hay escrituras nuevas y el Primary
+  // siguiente (o este cliente al recuperar la primacía) reconcilia.
+  const authority = createRecoveryAuthority();
+  passAuthority = authority;
+  lastPassAborted = false;
+  // Línea observable en runtime: un pase por arranque o por adquisición de primacía.
+  logger.info("RECOVERY", "recovery pass started", { reason, primary: Boolean(authority) });
+  const steps = [
+    ["combat", () => recoverActiveCombatRuntime()],
+    ["movement", () => recoverMovementRuntime()],
+    ["actor", () => recoverActorRuntime()],
+    ["ground", () => recoverGroundRuntime()]
+  ];
+  for (const [step, run] of steps) {
+    if (authority && !authority.holds()) { lastPassAborted = true; break; }
+    try {
+      const result = await run();
+      if (result?.authorityLost) { lastPassAborted = true; break; }
+    } catch (error) {
+      if (isAuthorityLoss(error)) { lastPassAborted = true; break; }
+      logger.error("RECOVERY", "authority recovery step failed", {
+        reason, step, combatId: game.combat?.id ?? null, error: error.message
+      });
+    }
+  }
+  passAuthority = null;
+  if (lastPassAborted) {
+    logger.warn("RECOVERY", "recovery pass stopped: authority expired", { reason });
+  }
+}
+
+function startRecoveryPass(reason) {
+  // Serialización: nunca dos pases a la vez; las peticiones durante un pase se
+  // consolidan en una única re-ejecución, solo si este cliente sigue siendo Primary.
+  if (authorityRecoveryRunning) { authorityRecoveryRerun = true; return authorityRecoveryRunning; }
+  authorityRecoveryRunning = runRecoveryPass(reason).finally(() => {
+    authorityRecoveryRunning = null;
+    const rerun = authorityRecoveryRerun || lastPassAborted;
+    authorityRecoveryRerun = false;
+    observedPrimaryId = resolvePrimaryId();
+    if (rerun && authorityService.isPrimaryGM()) startRecoveryPass("authority-rerun");
+  });
+  return authorityRecoveryRunning;
 }
 
 // =========================
@@ -131,9 +240,8 @@ export async function readyMtrol() {
   const tradeAuthority = await initializeTradeAuthority();
   if (tradeAuthority.primary) await recoverTradeTransactionsAuthoritative();
   await reconcileActiveTurn();
+  // Recovery de arranque: mismo pase serializado que el relevo (sin solape).
+  observedPrimaryId = resolvePrimaryId();
   installRuntimeRecoveryHooks();
-  await recoverActiveCombatRuntime();
-  await recoverMovementTransactions(game.combat);
-  await recoverActorRuntime();
-  await recoverGroundRuntime();
+  await startRecoveryPass("startup");
 }

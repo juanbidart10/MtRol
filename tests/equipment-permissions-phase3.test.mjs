@@ -32,6 +32,11 @@ const {
   mtrolPrepararRollData
 } = await import("../scripts/rolls/formula-parser.js");
 
+// DND-01 R2: las mutaciones de equipamiento pasan por el Primary GM.
+const { createEquipmentAuthorityHarness } =
+  await import("./equipment-authority-fixture.mjs");
+const equipmentAuthority = createEquipmentAuthorityHarness();
+
 const USERS = Object.freeze({
   gm: Object.freeze({ id: "gm", isGM: true }),
   owner: Object.freeze({ id: "owner", isGM: false }),
@@ -87,7 +92,7 @@ function createItem(id, {
 function createActor(items = [], equipamiento = {}, ownerIds = ["owner"]) {
   const collection = createCollection(items);
 
-  return {
+  return equipmentAuthority.register({
     id: "permissions",
     uuid: "Actor.permissions",
     name: "Permissions",
@@ -121,7 +126,7 @@ function createActor(items = [], equipamiento = {}, ownerIds = ["owner"]) {
         }
       }
     }
-  };
+  });
 }
 
 function setUser(user) {
