@@ -1,4 +1,5 @@
 import { createReceiptScope } from "../runtime/receipt-store.js";
+import { persistAtBoundary } from "../runtime/persistence-boundary.js";
 
 export const GROUND_RECEIPT_SCHEMA_VERSION = 1;
 export const GROUND_RECEIPT_FLAG = "groundCommandReceipts";
@@ -68,7 +69,7 @@ export class GroundSceneReceiptRepository {
     return normalizeRuntime(stored, sceneId);
   }
 
-  async mutate(target, mutator) {
+  async mutate(target, mutator, { writeGuard = null, authority = null } = {}) {
     if (typeof mutator !== "function") throw new TypeError("La mutación de receipts Ground requiere mutator.");
     const { sceneId, scene } = this.resolve(target);
     const previous = this.queues.get(sceneId) ?? Promise.resolve();
@@ -78,7 +79,9 @@ export class GroundSceneReceiptRepository {
       const value = await mutator(draft, { revision: current.revision });
       const next = normalizeRuntime({ ...draft, revision: current.revision + 1 }, sceneId);
       if (typeof scene.setFlag !== "function") throw new Error("Scene no permite persistir receipts Ground.");
-      await scene.setFlag("mtrol", GROUND_RECEIPT_FLAG, clone(next));
+      // R5/R7: validación de autoridad en la frontera, dentro de la cola.
+      await persistAtBoundary({ writeGuard, authority }, "receipt:scene.setFlag",
+        () => scene.setFlag("mtrol", GROUND_RECEIPT_FLAG, clone(next)));
       return { runtime: clone(next), value };
     });
     this.queues.set(sceneId, operation);

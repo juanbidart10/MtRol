@@ -6,6 +6,7 @@ import {
   validateGroundAuthorityRecord,
   validateGroundPublicProjection
 } from "./ground-schema.js";
+import { persistAtBoundary } from "../runtime/persistence-boundary.js";
 
 export const GROUND_PUBLIC_FLAG = "groundPublicProjections";
 export const GROUND_AUTHORITY_FLAG = "groundAuthorityRecords";
@@ -136,7 +137,9 @@ export class GroundSceneFlagStorage {
     return validateEnvelope(stored, { sceneId, recordKind: this.recordKind });
   }
 
-  async write(sceneId, envelope, { expectedRevision } = {}) {
+  // R8: `writeGuard`/`authority` llegan hasta aquí y se validan dentro de la cola
+  // del repositorio, en la frontera efectiva (sin await entre validar y setFlag).
+  async write(sceneId, envelope, { expectedRevision, writeGuard = null, authority = null } = {}) {
     const scene = this.resolve(sceneId);
     const current = this.read(sceneId);
     if (current.revision !== expectedRevision) {
@@ -157,7 +160,8 @@ export class GroundSceneFlagStorage {
         code: "GROUND_SCENE_NOT_WRITABLE"
       });
     }
-    await scene.setFlag("mtrol", this.flagKey, cloneGroundValue(next));
+    await persistAtBoundary({ writeGuard, authority }, `ground:${this.recordKind}:scene.setFlag`,
+      () => scene.setFlag("mtrol", this.flagKey, cloneGroundValue(next)));
     return validateEnvelope(next, { sceneId, recordKind: this.recordKind });
   }
 }
@@ -204,6 +208,18 @@ function assertPair(publicProjection, authorityRecord) {
  * authorityStorage with a future Level 2 adapter must not change Ground records,
  * public projection, identity, or callers.
  */
+// R8: opciones de frontera para los storages. Sin guard ni scope: contrato
+// ordinario previo (sin validación). Con cualquiera de los dos, la validación
+// corre en `GroundSceneFlagStorage.write`, dentro de la cola, justo antes de
+// `Scene.setFlag`. Ya no se espera el guard antes de escribir: ese await abría
+// una ventana de relevo antes de la escritura (sonda Codex R7).
+function boundaryOptions(assertAuthority, authority) {
+  if (assertAuthority !== null && typeof assertAuthority !== "function") {
+    throw new GroundPersistenceError("assertAuthority inválido.", { code: "GROUND_AUTHORITY_GUARD_INVALID" });
+  }
+  return { writeGuard: assertAuthority, authority };
+}
+
 export class GroundPersistencePrimitive {
   constructor({ publicStorage, authorityStorage } = {}) {
     assertStorage(publicStorage, "public");
@@ -252,7 +268,8 @@ export class GroundPersistencePrimitive {
     return readPublicGroundForScene(this.publicStorage, sceneId);
   }
 
-  async create({ publicProjection, authorityRecord } = {}, { assertAuthority = null } = {}) {
+  async create({ publicProjection, authorityRecord } = {}, { assertAuthority = null, authority = null } = {}) {
+    const guarded = boundaryOptions(assertAuthority, authority);
     const publicValue = validateGroundPublicProjection(publicProjection);
     const authorityValue = validateGroundAuthorityRecord(authorityRecord);
     assertPair(publicValue, authorityValue);
@@ -263,20 +280,19 @@ export class GroundPersistencePrimitive {
         throw new GroundDuplicateError(publicValue.groundId);
       }
       authorityEnvelope.records[authorityValue.groundId] = cloneGroundValue(authorityValue);
-      if (assertAuthority) await assertAuthority();
       await this.authorityStorage.write(publicValue.sceneId, authorityEnvelope, {
-        expectedRevision: authorityEnvelope.revision
+        expectedRevision: authorityEnvelope.revision, ...guarded
       });
       publicEnvelope.records[publicValue.groundId] = cloneGroundValue(publicValue);
-      if (assertAuthority) await assertAuthority();
       await this.publicStorage.write(publicValue.sceneId, publicEnvelope, {
-        expectedRevision: publicEnvelope.revision
+        expectedRevision: publicEnvelope.revision, ...guarded
       });
       return this.read(publicValue.sceneId, publicValue.groundId);
     });
   }
 
-  async updatePublic(sceneId, groundId, patch = {}, { assertAuthority = null } = {}) {
+  async updatePublic(sceneId, groundId, patch = {}, { assertAuthority = null, authority = null } = {}) {
+    const guarded = boundaryOptions(assertAuthority, authority);
     return this.#queue(sceneId, async () => {
       const envelope = readEnvelope(this.publicStorage, sceneId, "public");
       const current = envelope.records[groundId];
@@ -291,13 +307,13 @@ export class GroundPersistencePrimitive {
       }
       const next = validateGroundPublicProjection({ ...cloneGroundValue(current), ...cloneGroundValue(patch) });
       envelope.records[groundId] = next;
-      if (assertAuthority) await assertAuthority();
-      await this.publicStorage.write(sceneId, envelope, { expectedRevision: envelope.revision });
+      await this.publicStorage.write(sceneId, envelope, { expectedRevision: envelope.revision, ...guarded });
       return cloneGroundValue(next);
     });
   }
 
-  async updateAuthority(sceneId, groundId, patch = {}, { assertAuthority = null } = {}) {
+  async updateAuthority(sceneId, groundId, patch = {}, { assertAuthority = null, authority = null } = {}) {
+    const guarded = boundaryOptions(assertAuthority, authority);
     return this.#queue(sceneId, async () => {
       const envelope = readEnvelope(this.authorityStorage, sceneId, "authority");
       const current = envelope.records[groundId];
@@ -313,8 +329,7 @@ export class GroundPersistencePrimitive {
       const next = validateGroundAuthorityRecord({ ...cloneGroundValue(current), ...cloneGroundValue(patch) });
       assertGroundLifecycleTransition(current.lifecycle, next.lifecycle);
       envelope.records[groundId] = next;
-      if (assertAuthority) await assertAuthority();
-      await this.authorityStorage.write(sceneId, envelope, { expectedRevision: envelope.revision });
+      await this.authorityStorage.write(sceneId, envelope, { expectedRevision: envelope.revision, ...guarded });
       return cloneGroundValue(next);
     });
   }
@@ -322,8 +337,10 @@ export class GroundPersistencePrimitive {
   async replacePublicProjection(sceneId, groundId, publicProjection, {
     expectedPublicRevision,
     expectedAuthorityRevision,
-    assertAuthority = null
+    assertAuthority = null,
+    authority = null
   } = {}) {
+    const guarded = boundaryOptions(assertAuthority, authority);
     const replacement = validateGroundPublicProjection(publicProjection);
     if (replacement.groundId !== groundId || replacement.sceneId !== sceneId) {
       throw new GroundPersistenceError("La proyección de recovery no coincide con Ground/Scene.", {
@@ -355,9 +372,8 @@ export class GroundPersistencePrimitive {
       }
       assertPair(replacement, authorityRecord);
       publicEnvelope.records[groundId] = cloneGroundValue(replacement);
-      if (assertAuthority) await assertAuthority();
       await this.publicStorage.write(sceneId, publicEnvelope, {
-        expectedRevision: publicEnvelope.revision
+        expectedRevision: publicEnvelope.revision, ...guarded
       });
       return cloneGroundValue(replacement);
     });
