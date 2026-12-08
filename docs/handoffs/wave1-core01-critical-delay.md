@@ -141,3 +141,26 @@ Agentes: A5 + A6 (delegado) · Base `develop@bebe035` · Rojo `b4a2323` · Códi
 ## QA Codex R5
 Veredicto:
 Hallazgos:
+
+## R6 autoridad (A5 — presentación de pendingActions)
+**Causa (P1-A Codex):** `recoverPendingActionPresentation` sólo dependía del guard de entrada del RecoveryCoordinator; tras `await fromUuid` (y `prepareResolutionChatRolls`, animación DSN, cola del repositorio) escribía sin revalidar ⇒ el GM que perdió el Primary ejecutaba `ChatMessage.create`/`update`/`persistPendingAction`. Además `updateResolutionMessage` tragaba cualquier error y seguía hacia `create`.
+**Corrección:** contexto de autoridad propagado a todas las funciones internas; validación tras cada await y justo antes de cada escritura; `persistPendingAction(pa, { writeGuard })` valida antes de encolar, en el mutator (dentro de la cola) y pasa `{ writeGuard }` a `runtimeRepository.mutate` (con PR #6 el repositorio también lo invoca). `updateResolutionMessage` relanza si la autoridad caducó. In-flight compartido sólo con el mismo `assertAuthority` (un pase caducado no contamina al nuevo Primary). Sin mecanismos nuevos.
+**Contrato:** `recoverPendingActionPresentation(pendingAction, combat?, { assertAuthority }?)` (también `(pendingAction, { assertAuthority })`). `assertAuthority(): true | throws`. Pérdida ⇒ se propaga el error del guard, sin más escrituras (el llamador detiene el pase; no escribe recovery-required ni notifica). Sin opción ⇒ comportamiento previo. Internos: `createPendingActionMessage(pa, { assertAuthority })`, `createResolutionMessage(pa, result, { assertAuthority })`, `updateResolutionMessage(pa, { assertAuthority })`, `mtrolCreateRollMessage(data, { mtrolWriteGuard })` (no se reenvía a Foundry).
+**Archivos:** `scripts/actions/action-engine.js`, `scripts/actions/pending-action-presentation.js`, `scripts/rolls/chat-rolls.js` (sólo guard antes de `ChatMessage.create`; motor de dados intacto), `tests/pending-presentation-authority.test.mjs` (8).
+**RED/GREEN:** rojo `61f2334` sobre `ca45eba`: 6/7 fallan (verde sólo el flujo legítimo). Verde `e92d1a0`: 8/8. `npm test` 1708/1707/0/1 (+8 vs 1700).
+**Inventario de fronteras (PendingAction / ChatMessage desde recovery):**
+| Entrada | Esperas | Escritura efectiva | Autoridad | En cola | Caducada | Test |
+| --- | --- | --- | --- | --- | --- | --- |
+| restore → `applyResolutionMessageUpdate` | `prepareResolutionChatRolls` (render) | `message.update` action-engine.js:2355 | assert entrada + tras await | n/a | lanza; no se traga | #2, #4, #7 |
+| restore → `createPendingActionMessage` | `fromUuid` | `ChatMessage.create` pending-action-presentation.js:20 | assert tras fromUuid | n/a | lanza, sin create | #1 (Codex) |
+| restore → `createResolutionMessage` (existente) | 2×`fromUuid`, render | `existing.update` p-a-p.js:168 | assert antes de update | n/a | lanza | #4 |
+| restore → `createResolutionMessage` (nuevo) | idem + animación DSN | `ChatMessage.create` chat-rolls.js:209 | assert antes y `mtrolWriteGuard` tras animación | n/a | lanza | #6 (cobertura de llamadas) |
+| restore → `persistPendingAction` (relink/recreate) | cola `runtimeRepository.mutate` | `combat.update` vía mutate action-engine.js:156 (llamadas :533, :544) | assert antes de encolar | mutator + `writeGuard` (PR #6) | lanza dentro de la cola, sin escribir | #3 |
+| pases concurrentes (relevo) | operación en vuelo | — | in-flight por contexto | — | nuevo Primary recupera | #8 |
+| flujo legítimo sin contexto | — | igual que antes | ninguna | ninguna | n/a | #5 |
+Escrituras enviadas antes del relevo no se revierten (sin CAS/fencing en Foundry); sólo se impide iniciar nuevas (#3 escritura previa, #4 update enviado).
+**Dependencia PR #6:** `RecoveryCoordinator.recover` hoy llama `this.recoverPresentation?.(pendingAction, combat)`; debe pasar `(pendingAction, combat, { assertAuthority: guard })` y tratar el error con `rethrowIfAuthorityLost`. Hasta entonces la presentación conserva sólo el guard de entrada de PR #6.
+
+## QA Codex R6
+Veredicto:
+Hallazgos:
