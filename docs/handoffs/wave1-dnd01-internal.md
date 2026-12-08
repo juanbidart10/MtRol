@@ -273,3 +273,28 @@ Hallazgos:
 - Guardrails: `tests/authority-boundary-guardrails-movement.test.mjs` (escrituras crudas, repositorio sin writeGuard, scope no propagado; 9 mutaciones detectadas).
 - Fault injection: `tests/authority-fault-injection-movement-r7.test.mjs` R7-M1..M8 con `createAuthorityFaultInjector`: `startedAfterRelay()` vacío en todas las rutas; Primary vigente completa sin duplicados (movementSpent=1, token.update=1, nextTurn=1).
 - Riesgos residuales: sin CAS/fencing servidor; escritura ya enviada no se cancela; si el relevo cae entre `turnState` (consumo agotado) y el avance, el reconcile ve `already-applied` y no re-avanza (preexistente, el GM avanza manualmente); rutas de acción/turno sin authority quedan en contrato legado.
+
+## R8 Ground Authority Boundary (MASTER, Protocol V2)
+```
+TASK: R8 Ground Authority Boundary
+REVISION: R8
+BASE_SHA: 163c9e6
+HEAD_SHA: ver último commit de la rama (reporte MASTER)
+STATUS: AUTHORITY_R8_READY_FOR_QA
+DELTA:
+- scripts/ground/ground-repository.js: GroundSceneFlagStorage.write recibe writeGuard/authority y persiste con persistAtBoundary (validación síncrona inmediatamente antes de Scene.setFlag, dentro de la cola por Scene). Se elimina el `await assertAuthority()` previo en create/updatePublic/updateAuthority/replacePublicProjection (5 sitios). RED f1e3cec → GREEN 4e5599e.
+- tests/authority-fault-injection-ground-r8.test.mjs (7): sonda Codex G1, cola G1b, rutas hermanas G2/G3, Primary vigente + probe G4, sin contexto G5, guardrail anti-`await` del guard G6. Escrituras reales verificadas en el fake Scene (staleWrites), además del probe.
+- tests/authority-boundary-guardrails-dnd.test.mjs: ground-repository.js en MODULES.
+TESTS:
+- Focalizados: ground-*, recovery-authority-*, authority-* R7/R8 → 171/171.
+- Regresión y CI: ver reporte MASTER (SHA exacto).
+CONTRACTS:
+- ADR 0001: ninguna escritura en ruta autoritativa se inicia tras el relevo; validación en la frontera efectiva; sin await entre validar y escribir.
+RISKS:
+- Escritura ya enviada a Foundry antes del relevo no se cancela; sin CAS ni fencing servidor.
+- Guards asincrónicos no soportados por la frontera (todos los actuales son síncronos; G6 impide el patrón await).
+NEXT:
+- QA Codex R8.
+BLOCKERS:
+- NONE
+```
