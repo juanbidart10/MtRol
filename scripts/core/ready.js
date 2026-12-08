@@ -123,7 +123,10 @@ async function recoverActiveCombatRuntime(authority = passAuthority) {
 async function recoverMovementRuntime(authority = passAuthority) {
   if (!authority) return null;
   authority.assertAuthority();
-  return recoverMovementTransactions(game.combat);
+  return recoverMovementTransactions(game.combat, {
+    authorityContext: authority.context,
+    assertAuthority: authority.assertAuthority
+  });
 }
 
 async function recoverGroundRuntime(authority = passAuthority) {

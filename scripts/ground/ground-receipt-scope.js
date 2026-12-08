@@ -68,7 +68,7 @@ export class GroundSceneReceiptRepository {
     return normalizeRuntime(stored, sceneId);
   }
 
-  async mutate(target, mutator) {
+  async mutate(target, mutator, { writeGuard = null } = {}) {
     if (typeof mutator !== "function") throw new TypeError("La mutación de receipts Ground requiere mutator.");
     const { sceneId, scene } = this.resolve(target);
     const previous = this.queues.get(sceneId) ?? Promise.resolve();
@@ -78,6 +78,8 @@ export class GroundSceneReceiptRepository {
       const value = await mutator(draft, { revision: current.revision });
       const next = normalizeRuntime({ ...draft, revision: current.revision + 1 }, sceneId);
       if (typeof scene.setFlag !== "function") throw new Error("Scene no permite persistir receipts Ground.");
+      // R5: validación de autoridad dentro de la cola, antes de persistir.
+      writeGuard?.();
       await scene.setFlag("mtrol", GROUND_RECEIPT_FLAG, clone(next));
       return { runtime: clone(next), value };
     });

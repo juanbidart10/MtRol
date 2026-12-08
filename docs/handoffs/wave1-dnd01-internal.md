@@ -215,6 +215,13 @@ Hallazgos:
 - Fuera de ownership A6 (pedidos, no commit): A3 `GroundSceneReceiptRepository.mutate(target, mutator, { writeGuard })` antes de `setFlag` (2 líneas; ReceiptStore ya lo envía). A5 `recoverMovementTransactions(combat, { authorityContext })` → `executeMovementTransaction`/TC con contexto y `writeGuard` en el mutate de notificados; escrituras internas de `recoverPendingActionPresentation` sin validación por escritura.
 - `validateWriteContext` es por firma (A→B→A en el mismo tick sin validación intermedia no cambia la generación): la escritura ocurre con este cliente efectivamente Primary.
 - Ningún archivo de PR #5 modificado. Sin Foundry real en R5: repetir §R5 de la certificación.
+### R5 cierre Ground/movimiento (A3 + A5, delegado por MASTER)
+- `scripts/ground/ground-receipt-scope.js`: `GroundSceneReceiptRepository.mutate(target, mutator, { writeGuard })` invoca `writeGuard?.()` dentro de la cola, justo antes de `setFlag`.
+- `scripts/combat/movement-service.js`: `recoverMovementTransactions(combat, { authorityContext, assertAuthority })` revalida antes de cada receipt, propaga `authorityContext` a `executeMovementTransaction`/`executeMovementRenounceTransaction` → TC, y pasa `writeGuard` al `mutate` de notificados; pérdida ⇒ `{ authorityLost: true }` sin recovery-required ni aviso. Sin opciones: contrato previo.
+- `scripts/core/ready.js`: `recoverMovementRuntime` pasa `authority.context` + `authority.assertAuthority`.
+- Tests `tests/recovery-authority-ground-movement-r5.test.mjs`: RED `fd733cd` 6 tests, 1 pass / 5 fail; GREEN 6/6. `npm test`: 1708 / 1707 / 0 / 1.
+- Residual: `recoverPendingActionPresentation` (action-engine.js → ChatMessage create/update en `pending-action-presentation.js`, PR #5, y `persistPendingAction`) sin `writeGuard` por escritura; sólo guard previo por pendingAction (recovery-coordinator). Requiere coordinar con PR #5.
+- Residual: TC conserva sin guard la transición `recovery-required` de la rama de receipt existente (decisión G0 de A6); el pase de movimiento la evita revalidando antes de cada receipt, pero una pérdida durante `reconcile` aún puede escribirla.
 ### QA Codex R5
 Veredicto:
 Hallazgos:
