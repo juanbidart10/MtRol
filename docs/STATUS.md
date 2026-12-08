@@ -39,6 +39,12 @@ Handoffs: `docs/handoffs/wave1-core01-critical-delay.md`, `docs/handoffs/wave1-d
 - **Concurrencia de movimiento** (`phase6-profiling-stress.test.mjs:271`): MASTER observó el fallo de forma reproducible en su entorno (3/3 corridas, también en 7aab12b y 73c1962) y en el primer CI de GitHub sobre la base (run 47674993187). Codex no lo reprodujo en su entorno. Causa observada por MASTER: con apply asimétrico (1 ms vs 3 ms), el total queda dominado por la contabilidad de recibos de un mismo Combat en el repositorio simulado del test, que crece superlinealmente (N=50: 138 ms, 100: 341 ms, 200: 880 ms); `distinct < same` depende de la CPU. Corregido en PR #1 con apply simétrico de 10 ms, assertions intactas. `transaction-coordinator.js` sin cambios. Seguimiento: PERF-01.
 - **Falsos fallos de tests UI por CRLF**: en checkouts con finales de línea CRLF (Windows con `core.autocrlf=true`), tests que comparan contenido de plantillas/CSS por texto pueden fallar sin defecto real. No ocurre con LF (Linux/CI). Seguimiento: EOL-01.
 
+## Hallazgos P2 abiertos (QA R7)
+| ID | Hallazgo | Recuperación manual segura (verificada en código) | Integridad / bloqueo |
+| --- | --- | --- | --- |
+| TURN-P2-01 | Relevo de Primary entre el consumo que agota el movimiento y el avance automático de turno: el reconcile ve "already-applied" y no avanza | El GM avanza con "Siguiente turno" del Combat Tracker o "Terminar turno" de MtRol (`endTurnAuthoritative`); `startCombatantTurnAuthoritative` reinicia el estado del siguiente turno | Sin pérdida ni duplicación de datos; no bloquea la partida |
+| PRES-P2-01 | Relevo tras persistir `cancelled` del cierre MP y antes de completar el turno y republicar la card: el Primary nuevo retorna idempotente | El estado durable es correcto (`cancelled`, MP sin doble débito). Si quedó `turnResolution.pending`, "Terminar turno" de MtRol lo rechaza; el GM usa "Siguiente turno" del Combat Tracker (no está bloqueado por MtRol) y el turno nuevo limpia la resolución. La card puede mostrar el estado anterior | Sin pérdida de integridad; requiere un paso manual del GM. Candidato a cierre en Ola 4 (reconciliador de turno) |
+
 ## Deuda técnica registrada
 | ID | Descripción | Ola / estrategia |
 | --- | --- | --- |
