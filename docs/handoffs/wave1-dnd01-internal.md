@@ -258,3 +258,18 @@ Hallazgos:
 - Riesgos residuales: sin CAS/fencing servidor; una escritura ya enviada no se cancela; `validateWriteContext` por firma; lifecycle/repair/ledger Ground (A3) validan con `assertAuthority` pero no emiten probe; `amendCompletedResult` desde daño/consumibles sigue sin contexto (OL) hasta que sus llamadores pasen `options`; guardrail léxico (no sigue llamadas entre módulos: lo cubren los tests dinámicos).
 - Pedidos A5: consumir `{ authority }` en `recoverMovementTransactions`/reconcile de movimiento y en `recoverPendingActionPresentation`; envolver `token.update`, persistencia de turnState, publicaciones del cierre MP y `ChatMessage.create/update` con `authoritativeWrite`; extender la tabla `MODULES` del guardrail con turn-system/movement-service y PR #5.
 - Pedido MASTER: ninguno al helper compartido. Reconciliar filas A5 del inventario en la composición.
+
+### R7 movimiento (A5)
+- Contrato: el scope (`AuthorityScope`) se fija en la entrada (`{ authority }` heredado, `authorityContext`/`assertAuthority` R5/R6, o `liveAuthorityScope()` en la entrada viva sin contexto) y viaja como `{ authority }` hasta cada escritura efectiva (`authoritativeWrite`). Sin scope y sin ser Primary: `NOT_PRIMARY_GM`, nunca escritura silenciosa. Reconcile: `authority ?? scope de la transacción` + `assertAuthority` R6 conservado. TC recibe `authorityContext: scope.context` también en la operación viva.
+- Inventario transitivo (entrada → awaits → escritura efectiva → frontera → clasificación → test):
+  - execute/recover → TC.apply/reconcile → fromUuid(token) en commitTurn → `writeTurnState` setFlag → `turnState:setFlag` → Autoritativa protegida → R7-M1/M2/M3/M7.
+  - reconcile (position/both) → `token.update` → `token:update` → protegida → R6-M2/M3, R7-M1. Rollback de fallo → `token:update:rollback` (con autoridad caducada no revierte; queda para el Primary) → protegida → R7-M3.
+  - commitGranted/completeGranted → fromUuid(actor) → `writeMovementGrantLedger` setFlag → `grantedMovement:setFlag` → protegida → R7-M4.
+  - advanceCurrentTurnOnce → advanceTurnOnce: marca `turnAdvance:setFlag` → `combat:nextTurn` → `turnAdvance:setFlag` → protegida → R7-M5. Liberación de la marca propia no enviada → `turnAdvance:release-own-mark` → Excepción documentada (G0, compara signature+requestedAt).
+  - commitReaction → fromUuid(token) → delegación `pendingAction:reaction-movement` + `{ authority }` (3.er arg) a action-engine (PR #5, validado en la cola de `persistPendingAction`) → protegida → R7-M6.
+  - recoverMovementTransactions → `repository.mutate(…, scope.guarded)` (recovery.requiredTransactionIds) → protegida (writeGuard en cola) → R5/R6.
+  - Sin authority: `advanceTurnOnce` legado (finalizeTurnUse, completeResolvedTurnAction) → Operación ordinaria legítima (fuera de alcance R7, allowlist). Caches locales (`*Locks`/`*Reservations`.delete) → ordinaria (memoria).
+  - Fallo de la operación viva tras relevo: TC persiste su propio `recovery-required` → Excepción G0 (sin cambios) → R7-M3 (el Primary vigente completa).
+- Guardrails: `tests/authority-boundary-guardrails-movement.test.mjs` (escrituras crudas, repositorio sin writeGuard, scope no propagado; 9 mutaciones detectadas).
+- Fault injection: `tests/authority-fault-injection-movement-r7.test.mjs` R7-M1..M8 con `createAuthorityFaultInjector`: `startedAfterRelay()` vacío en todas las rutas; Primary vigente completa sin duplicados (movementSpent=1, token.update=1, nextTurn=1).
+- Riesgos residuales: sin CAS/fencing servidor; escritura ya enviada no se cancela; si el relevo cae entre `turnState` (consumo agotado) y el avance, el reconcile ve `already-applied` y no re-avanza (preexistente, el GM avanza manualmente); rutas de acción/turno sin authority quedan en contrato legado.
