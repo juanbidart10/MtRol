@@ -176,6 +176,8 @@ async function runRecoveryPass(reason) {
   const authority = createRecoveryAuthority();
   passAuthority = authority;
   lastPassAborted = false;
+  // Línea observable en runtime: un pase por arranque o por adquisición de primacía.
+  logger.info("RECOVERY", "recovery pass started", { reason, primary: Boolean(authority) });
   const steps = [
     ["combat", () => recoverActiveCombatRuntime()],
     ["movement", () => recoverMovementRuntime()],

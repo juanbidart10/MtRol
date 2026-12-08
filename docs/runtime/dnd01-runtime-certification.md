@@ -123,3 +123,12 @@ Solo tras autorización de nueva versión de prueba. Baseline: los 21 PASS de `9
 4. F1 exacto: GM-A Primary, GM-B conectado; instalar en GM-A el mismo hook `updateActor` que navega fuera; P1 equipa Escudo; verificar estado parcial (manoIzq persistido, `equipado=false`, receipt `applying`); GM-A se desconecta. Sin ningún otro drop ni recarga, en ≤ 5 s en GM-B: manoIzq = Escudo, `equipado=true`, receipt `completed` (`result.recovered=true`), sin warnings de recovery.
 5. Smoke: F2 (reinicio de GM), F3 (F5 de GM-B ×2 sin escrituras nuevas), F4 (sin GM, rechazo limpio).
 6. Evidencia: SHA, capturas de flags/receipt antes y después, consola de GM-B (sin `authority change recovery failed`).
+
+## Repetición incremental R5
+Solo tras autorización. Mismo entorno y pasos 1–3 de R4 con `<SHA_R5>` (`git diff --stat <SHA_R4> <SHA_R5> -- . ':!docs' ':!tests'`: `scripts/core/ready.js` y `scripts/runtime/{recovery-coordinator,transaction-coordinator,receipt-store,runtime-repository,actor-runtime-repository}.js`).
+1. En GM-A y GM-B: `game.mtrol.debug.setLevel("info")` (línea observable `RECOVERY | recovery pass started`).
+2. F1–F4 como en R4 (F1: exactamente una línea `recovery pass started {reason: "primary-acquired"}` en GM-B).
+3. GM-A Primary: P1 se desconecta y reconecta → ninguna línea `recovery pass started` en GM-A ni GM-B.
+4. GM-B Primary (GM-A fuera): conectar un GM secundario (id mayor que GM-B) → ninguna línea en GM-B.
+5. Relevo GM-A ↔ GM-B: desconectar GM-A → una línea en GM-B; reconectar GM-A → una línea en GM-A (arranque) y ninguna en GM-B.
+6. Evidencia: SHA, consola de ambos GMs, receipts antes/después.

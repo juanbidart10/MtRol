@@ -183,3 +183,38 @@ Baseline runtime: 21 PASS / 1 FAIL (F1) sobre `9f34567`; F2–F4 PASS en Foundry
 ### QA Codex R4
 Veredicto:
 Hallazgos:
+
+## R5 (QA R4 CHANGES_REQUIRED → P1-A autoridad caducada, P1-B relevo efectivo) — A6
+### Causa raíz
+- P1-A: `RecoveryCoordinator` recibía `isPrimaryGM` como booleano fijado al inicio del pase; los receipts genéricos (`store.complete/transition`), ensure/mutate de combate, notificados y presentación no revalidaban. GM-B seguía escribiendo (`resource.mp-cost`) tras perder la primacía. Las colas de repositorio validaban (si acaso) antes de encolar, no antes de persistir.
+- P1-B: `scheduleAuthorityRecovery` corría ante cualquier `userConnected` si el cliente era Primary en ese momento; no comparaba autoridad anterior/vigente. El arranque no estaba serializado con el relevo (solape posible).
+### Contrato de autoridad resultante
+- Resolutor autoritativo: `authorityService.resolvePrimaryGM()` (GM activo de id menor), el mismo de sockets, TransactionCoordinator y dominios. `game.users.activeGM` (rol, luego id) NO se usa: mezclar ambos podría elegir dos Primary con GMs de rol distinto. Sin cambio global (no se demostró necesidad).
+- `ready.js`: cada pase (arranque o relevo) crea `createWriteContext()` solo si este cliente es Primary; `assertAuthority` = identidad local == `context.authorityUserId` + `validateWriteContext(context)`. Se valida antes de cada paso, de cada receipt/reconciliador/escena/presentación y, vía `writeGuard`, dentro de la cola del repositorio justo antes de `setFlag/update`.
+- Pérdida de autoridad ⇒ el pase se detiene (`authorityLost`), sin `recovery-required` ni notificados nuevos; al recuperar la primacía (o en el Primary siguiente) se re-ejecuta. Un pase abortado con primacía intacta (p. ej. cambio de generación por GM secundario) se re-ejecuta una vez con contexto nuevo.
+- Relevo: `userConnected`/`updateUser{active}` → evaluación diferida (microtask) de Primary anterior vs vigente; recovery solo si este cliente ADQUIERE la primacía. Arranque y relevo comparten `startRecoveryPass` (un pase a la vez; peticiones durante un pase ⇒ una re-ejecución).
+- Invocación directa con `isPrimaryGM` booleano conserva el contrato previo (R3).
+### Inventario de rutas de escritura alcanzadas por el recovery
+| Ruta | file:line | Validación | Ante pérdida |
+| --- | --- | --- | --- |
+| Receipts genéricos Actor/combate (complete/transition) | recovery-coordinator.js:122-129 | guard + writeGuard (actor-runtime-repository.js:84, runtime-repository.js:172) | se detiene; receipt intacto |
+| Reconciliadores registrados (equipment.transition) | recovery-coordinator.js:93 → equipment-engine.js:568/579 | guard antes de invocar; TC con contexto propio + writeGuard (transaction-coordinator.js:136-196) | se detiene; no cuenta como required |
+| repository.ensure (combate) | recovery-coordinator.js:265-266, runtime-repository.js:117 | guard + writeGuard | sin `combat.update` |
+| repository.mutate pendingActions/estado recovery | recovery-coordinator.js:362 | writeGuard en cola | sin escritura |
+| Notificados persistentes | recovery-coordinator.js:392-400 | guard + writeGuard | sin escritura ni aviso |
+| Presentación (ChatMessages) | recovery-coordinator.js:376 | guard antes de cada pendingAction | se detiene |
+| Movimiento | ready.js:125 | guard antes del paso; por receipt `isPrimaryActiveGM()` vivo (movement-service.js:257/568) | paso omitido |
+| Ground | recovery-coordinator.js:199 → ground-commands.js:903 | guard por receipt; TC con contexto propio | se detiene |
+### Tests (RED/GREEN)
+- RED `bb876e1` (contra ff910cb): `tests/recovery-authority-r5.test.mjs` 11 tests, 2 pass / 9 fail. Sonda 1 (R5-1 pérdida entre Actors): el 2.º Actor pasaba a `recovery-required`. Sonda 2 (R5-5/R5-6 Owner/GM secundario): pasada de recovery ejecutada. R5-10: concurrencia 2 (arranque ‖ relevo).
+- GREEN `25057ff`: 11/11; R3 9/9; R4 7/7; G0 4/4. Ajustes de tests previos (sin debilitar): R4 `beforeEach` emite `userConnected` al reconectar GM-A (antes cambiaba `active` en silencio); R3 cableado verifica `startRecoveryPass("startup")` (el pase ejecuta `recoverActorRuntime()`).
+- `npm test`: 1702 / 1701 / 0 / 1 (R4: 1691/1690/0/1, +11).
+### Riesgos residuales
+- Sin CAS ni fencing servidor: fencing local + recovery durable. Una escritura ya enviada a Foundry antes de perder la autoridad no se cancela (se documenta, R5-3/R5-11).
+- Contrato G0 certificado sin cambios: una operación viva (no recovery) que pierde autoridad a mitad de `apply` marca su propio receipt `recovery-required` (authority-handoff-g0).
+- Fuera de ownership A6 (pedidos, no commit): A3 `GroundSceneReceiptRepository.mutate(target, mutator, { writeGuard })` antes de `setFlag` (2 líneas; ReceiptStore ya lo envía). A5 `recoverMovementTransactions(combat, { authorityContext })` → `executeMovementTransaction`/TC con contexto y `writeGuard` en el mutate de notificados; escrituras internas de `recoverPendingActionPresentation` sin validación por escritura.
+- `validateWriteContext` es por firma (A→B→A en el mismo tick sin validación intermedia no cambia la generación): la escritura ocurre con este cliente efectivamente Primary.
+- Ningún archivo de PR #5 modificado. Sin Foundry real en R5: repetir §R5 de la certificación.
+### QA Codex R5
+Veredicto:
+Hallazgos:
