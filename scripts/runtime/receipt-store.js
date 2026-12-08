@@ -239,6 +239,13 @@ export class ReceiptIdentityConflictError extends Error {
   }
 }
 
+// R5: opciones de escritura hacia el repositorio. `writeGuard` (validación de
+// autoridad) se ejecuta dentro de la cola del repositorio, justo antes de la
+// escritura efectiva. Sin guard, la llamada es idéntica a la previa.
+function writeOptions({ writeGuard = null } = {}) {
+  return typeof writeGuard === "function" ? { writeGuard } : undefined;
+}
+
 export class ReceiptStore {
   constructor({ repository, logger = null, compactCompletedReceipts = false } = {}) {
     if (!repository) throw new Error("ReceiptStore requiere RuntimeRepository.");
@@ -363,7 +370,7 @@ export class ReceiptStore {
     }
   }
 
-  async begin(combatOrId, transactionId, metadata = {}) {
+  async begin(combatOrId, transactionId, metadata = {}, options = {}) {
     if (!transactionId) throw new Error("transactionId es obligatorio.");
     const existing = this.get(combatOrId, transactionId);
     if (existing) return { created: false, receipt: existing };
@@ -389,11 +396,11 @@ export class ReceiptStore {
       };
       draft.receipts[persistentKey] = receipt;
       return { created: true, receipt: clone(receipt) };
-    });
+    }, writeOptions(options));
     return mutation.value;
   }
 
-  async complete(combatOrId, transactionId, result) {
+  async complete(combatOrId, transactionId, result, options = {}) {
     const completedAt = Date.now();
     const persistentKey = encodeReceiptKey(transactionId);
     const { repository, target } = this.resolve(combatOrId);
@@ -407,11 +414,11 @@ export class ReceiptStore {
       receipt.result = clone(result ?? null);
       receipt.error = null;
       return clone(receipt);
-    });
+    }, writeOptions(options));
     return mutation.value;
   }
 
-  async update(target, transactionId, mutator) {
+  async update(target, transactionId, mutator, options = {}) {
     if (!transactionId) throw new Error("transactionId es obligatorio.");
     if (typeof mutator !== "function") throw new TypeError("ReceiptStore.update requiere mutator.");
     const resolved = this.resolve(target);
@@ -422,19 +429,19 @@ export class ReceiptStore {
       const value = mutator(receipt, draft);
       receipt.updatedAt = Date.now();
       return clone(value ?? receipt);
-    });
+    }, writeOptions(options));
     return mutation.value;
   }
 
-  async transition(target, transactionId, status, patch = {}) {
+  async transition(target, transactionId, status, patch = {}, options = {}) {
     return this.update(target, transactionId, receipt => {
       if (receipt.status === "completed") return receipt;
       Object.assign(receipt, clone(patch), { status });
       return receipt;
-    });
+    }, options);
   }
 
-  async fail(combatOrId, transactionId, error) {
+  async fail(combatOrId, transactionId, error, options = {}) {
     const failedAt = Date.now();
     const persistentKey = encodeReceiptKey(transactionId);
     const { repository, target } = this.resolve(combatOrId);
@@ -446,7 +453,7 @@ export class ReceiptStore {
       receipt.failedAt = failedAt;
       receipt.error = error?.message ?? String(error ?? "Error desconocido");
       return clone(receipt);
-    });
+    }, writeOptions(options));
     return mutation.value;
   }
 

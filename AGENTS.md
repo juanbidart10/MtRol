@@ -24,11 +24,18 @@ Regla general: cada archivo tiene un único dueño. Un archivo o test que no fig
 | --- | --- | --- |
 | MASTER | `docs/`, `CLAUDE.md`, `AGENTS.md`, `.github/`, `package.json`, `system.json`, `lang/`, todo lo no asignado | los no asignados |
 | A1 | `scripts/rolls/`, `scripts/ui/chat-roll-card-renderer.js`, `scripts/ui/chat-card-assets.js` | `chat-roll-breakdown`, `dice-engine-characterization`, `roll-visualization-single-source`, `dharma-roll-integration`, `dharma-spend`, `dharma-consumption`, `dharma-selector`, `destiny-chat-cards`, `premium-chat-cards`, `chat-card-scale-and-transitions`, nuevos `critical-chain-*` |
-| A2 | `scripts/items/` **excepto** `item-transfer-data.js`; `scripts/sheets/`; `templates/actors/`; `templates/items/`; `styles/sheets/` | `equipment-*`, `inventory-*`, `personaje-*`, `item-invariants`, `item-data-repair`, `dharma-sheet-sections`, `phase5-personaje-controllers` |
+| A2 | `scripts/items/` **excepto** `item-transfer-data.js`; `scripts/runtime/equipment-commands.js`; `scripts/sheets/`; `templates/actors/`; `templates/items/`; `styles/sheets/` | `equipment-*`, `inventory-*`, `personaje-*`, `item-invariants`, `item-data-repair`, `dharma-sheet-sections`, `phase5-personaje-controllers` |
 | A3 | `scripts/ground/`, `scripts/runtime/ground-commands.js` | `ground-*` |
 | A4 | `scripts/trade/`, `scripts/runtime/trade-commands.js`, `scripts/items/item-transfer-data.js` | `trade-*`, `item-transfer-data-g0` |
 | A5 | `scripts/combat/`, `scripts/actions/`, `scripts/effects/`, `scripts/states/`, `scripts/competencies/`, `scripts/progression/` | `combat-*`, `turn-*`, `opposed-*`, `shield-*`, `competenc*`, `competency-*`, `orb-*`, `progression-*`, `special-ability-*` |
-| A6 | `scripts/runtime/` **excepto** `ground-commands.js` y `trade-commands.js`; `scripts/core/`; `scripts/utils/` | `tests/helpers/`, `phase6-*`, `runtime-*`, `shared-*` |
+| A6 | `scripts/runtime/` **excepto** `ground-commands.js`, `trade-commands.js` y `equipment-commands.js`; `scripts/core/`; `scripts/utils/` | `tests/helpers/`, `phase6-*`, `runtime-*`, `shared-*` |
+
+Delegaciones autorizadas por MASTER (registro): Ola 1 R2, A2 tocó `scripts/core/init.js` (+2, registro del comando) y `scripts/core/sockets.js` (+6, ruta `mtrolEquipmentTransition`) con alcance A6 delegado, y la clasificación `equipmentTransitionsInFlight` como `cache` en `tests/phase6-architecture-guardrails.test.mjs` (autorizada por Dirección, D01). `equipment-commands.js` pasa a A2.
+
+Delegaciones Ola 1 R3 (registradas por MASTER, resolución R3 de Dirección):
+- Frente 1 (PR #5, A5 lidera + A1 + A6 limitado): `scripts/actions/action-damage-engine.js`, `scripts/actions/pending-action-presentation.js`, `scripts/runtime/action-commands.js`, `scripts/rolls/dice-engine.js`; fuera de ownership: entradas de clasificación en `tests/phase6-architecture-guardrails.test.mjs` y `tests/phase6-socket-command-adoption.test.mjs` (nuevo comando `action.resolved-damage-query`).
+- Frente 2 (PR #6, A4 lidera + A2 + A6): `scripts/items/equipment-engine.js`, `scripts/runtime/equipment-commands.js`, `scripts/runtime/shared-reservation-ledger.js` (aditivo: `registerReservationGuard`), `scripts/runtime/recovery-coordinator.js` (aditivo: `registerActorReconciler`), `scripts/trade/trade-session-service.js` (+3 líneas).
+- Archivo compartido por ambos PR: `tests/phase6-architecture-guardrails.test.mjs` (entradas distintas; composición verificada sin conflictos).
 
 Si un patrón de tests de un agente coincide con un archivo listado para otro, gana la lista explícita. Un test que ejercita módulos de dos agentes lo edita solo su dueño de la tabla; el otro pide el cambio por handoff.
 

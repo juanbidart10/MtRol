@@ -252,7 +252,8 @@ async function rollbackToken(token, from, transactionId) {
 
 export async function executeMovementTransaction(payload = {}, {
   requestingUserId = game.user?.id,
-  positionSyncTimeoutMs = POSITION_SYNC_TIMEOUT_MS
+  positionSyncTimeoutMs = POSITION_SYNC_TIMEOUT_MS,
+  authorityContext = null
 } = {}) {
   if (!isPrimaryActiveGM()) throw new Error("Sólo el Primary GM puede confirmar movimiento.");
   const transactionId = String(payload.transactionId ?? payload.movement?.transactionId ?? "").trim();
@@ -302,6 +303,7 @@ export async function executeMovementTransaction(payload = {}, {
     return await transactionCoordinator.execute(scope, {
       transactionId,
       command: "movement.commit",
+      authorityContext,
       serializationKey: movementSerializationKey(source, payload, context, token),
       metadata: {
         combatId: context.combatId,
@@ -563,7 +565,8 @@ export async function executeMovementTransaction(payload = {}, {
 }
 
 export async function executeMovementRenounceTransaction(payload = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  authorityContext = null
 } = {}) {
   if (!isPrimaryActiveGM()) throw new Error("Sólo el Primary GM puede cerrar movimiento concedido.");
   const transactionId = String(payload.transactionId ?? "").trim();
@@ -577,6 +580,7 @@ export async function executeMovementRenounceTransaction(payload = {}, {
   return transactionCoordinator.execute(scope, {
     transactionId,
     command: "movement.renounce",
+    authorityContext,
     metadata: {
       combatId: context.combatId,
       combatantId: context.combatant?.id ?? null,
@@ -641,8 +645,26 @@ export async function executeMovementRenounceTransaction(payload = {}, {
   });
 }
 
-export async function recoverMovementTransactions(combat = game.combat) {
+function isMovementAuthorityLoss(error) {
+  return error?.name === "AuthorityBoundaryError" &&
+    ["AUTHORITY_CONTEXT_STALE", "NOT_PRIMARY_GM", "WRITE_CONTEXT_MISSING"].includes(error?.reasonCode);
+}
+
+// R5: `authorityContext` (createWriteContext del pase) o `assertAuthority` del
+// orquestador. Con autoridad del pase, cada receipt y cada escritura se revalidan;
+// la pérdida detiene el pase sin recovery-required ni notificados nuevos.
+export async function recoverMovementTransactions(combat = game.combat, {
+  authorityContext = null,
+  assertAuthority = null
+} = {}) {
   if (!isPrimaryActiveGM() || !combat) return { recoveredIds: [], requiredIds: [] };
+  const guard = typeof assertAuthority === "function"
+    ? () => { assertAuthority(); return true; }
+    : authorityContext
+      ? () => { transactionCoordinator.authority?.validateWriteContext(authorityContext); return true; }
+      : null;
+  const holds = () => { try { return guard ? guard() === true : true; } catch { return false; } };
+  const guarded = guard ? { writeGuard: guard } : {};
   const repository = transactionCoordinator.combatReceiptStore?.repository;
   const runtime = repository?.read?.(combat);
   const recoveredIds = [];
@@ -651,6 +673,7 @@ export async function recoverMovementTransactions(combat = game.combat) {
     if (!["movement.commit", "movement.renounce"].includes(receipt?.command) ||
         !["processing", "prepared", "applying", "applied", "recovery-required"].includes(receipt.status)) continue;
     const prepared = receipt.prepared ?? {};
+    if (!holds()) return { recoveredIds, requiredIds, authorityLost: true };
     try {
       if (receipt.command === "movement.renounce") {
         await executeMovementRenounceTransaction({
@@ -658,7 +681,7 @@ export async function recoverMovementTransactions(combat = game.combat) {
           combatId: receipt.combatId ?? combat.id,
           movementId: receipt.movementId ?? prepared.movementId,
           reason: receipt.reason ?? prepared.reason
-        }, { requestingUserId: receipt.requestingUserId ?? game.user.id });
+        }, { requestingUserId: receipt.requestingUserId ?? game.user.id, authorityContext });
       } else await executeMovementTransaction({
         transactionId: receipt.transactionId,
         combatId: receipt.combatId ?? combat.id,
@@ -677,9 +700,16 @@ export async function recoverMovementTransactions(combat = game.combat) {
           to: receipt.to ?? prepared.to,
           source: receipt.source ?? prepared.source
         }
-      }, { requestingUserId: receipt.requestingUserId ?? game.user.id });
+      }, { requestingUserId: receipt.requestingUserId ?? game.user.id, authorityContext });
       recoveredIds.push(receipt.transactionId);
     } catch (error) {
+      // R5: un fallo con la autoridad ya caducada es pérdida de autoridad, no dominio.
+      if (guard && (isMovementAuthorityLoss(error) || !holds())) {
+        logger.warn("RECOVERY", "movement recovery stopped: authority expired", {
+          transactionId: receipt.transactionId, reasonCode: error?.reasonCode ?? null
+        });
+        return { recoveredIds, requiredIds, authorityLost: true };
+      }
       logger.warnOnce("RECOVERY", "movement recovery failed", {
         transactionId: receipt.transactionId,
         command: receipt.command,
@@ -694,16 +724,24 @@ export async function recoverMovementTransactions(combat = game.combat) {
   clearLocalMovementReservations();
   if (requiredIds.length > 0 || (runtime?.recovery?.requiredTransactionIds?.length ?? 0) > 0) {
     const newlyRequired = [];
-    await repository.mutate(combat, draft => {
-      const notified = new Set(draft.recovery.notifiedTransactionIds ?? []);
-      for (const transactionId of requiredIds) {
-        if (!notified.has(transactionId)) newlyRequired.push(transactionId);
-        notified.add(transactionId);
+    if (!holds()) return { recoveredIds, requiredIds, authorityLost: true };
+    try {
+      await repository.mutate(combat, draft => {
+        const notified = new Set(draft.recovery.notifiedTransactionIds ?? []);
+        for (const transactionId of requiredIds) {
+          if (!notified.has(transactionId)) newlyRequired.push(transactionId);
+          notified.add(transactionId);
+        }
+        draft.recovery.requiredTransactionIds = [...new Set(requiredIds)];
+        draft.recovery.notifiedTransactionIds = [...notified];
+        draft.recovery.lastMovementRunAt = Date.now();
+      }, guarded);
+    } catch (error) {
+      if (guard && (isMovementAuthorityLoss(error) || !holds())) {
+        return { recoveredIds, requiredIds, authorityLost: true };
       }
-      draft.recovery.requiredTransactionIds = [...new Set(requiredIds)];
-      draft.recovery.notifiedTransactionIds = [...notified];
-      draft.recovery.lastMovementRunAt = Date.now();
-    });
+      throw error;
+    }
     if (newlyRequired.length > 0) {
       ui.notifications.warn(
         `${newlyRequired.length} movimiento(s) requieren revisión manual del GM. ` +

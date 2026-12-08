@@ -15,6 +15,12 @@ export class TransactionRecoveryRequiredError extends Error {
   }
 }
 
+/** R5: pérdida de autoridad del contrato createWriteContext/validateWriteContext. */
+export function isAuthorityLoss(error) {
+  return error?.name === "AuthorityBoundaryError" &&
+    ["AUTHORITY_CONTEXT_STALE", "NOT_PRIMARY_GM", "WRITE_CONTEXT_MISSING"].includes(error?.reasonCode);
+}
+
 export class TransactionCoordinator {
   constructor({ combatReceiptStore, actorReceiptStore, logger = null, relatedScopes = () => [], notify = null, authority = null } = {}) {
     this.combatReceiptStore = combatReceiptStore;
@@ -118,13 +124,16 @@ export class TransactionCoordinator {
       const assertAuthority = () => authorityContext
         ? this.authority?.validateWriteContext(authorityContext)
         : true;
+      // R5: con contexto autoritativo, cada escritura del receipt se re-valida
+      // dentro de la cola del repositorio (justo antes de persistir).
+      const guarded = authorityContext ? { writeGuard: assertAuthority } : {};
       const checkpoint = async (name, data = {}) => {
         assertAuthority();
         return store.update(target, transactionId, receipt => {
           receipt.checkpoints ??= {};
           receipt.checkpoints[name] = { at: Date.now(), ...clone(data) };
           return receipt;
-        });
+        }, guarded);
       };
       const compactReplay = replayCompactReceipt(existing);
       if (compactReplay.handled) return clone(compactReplay.result);
@@ -133,7 +142,7 @@ export class TransactionCoordinator {
           ["no-effects", "rolled-back"].includes(existing.failureSafety))) {
         if (existing.status === "applied" && existing.result != null) {
           assertAuthority();
-          await store.complete(target, transactionId, existing.result);
+          await store.complete(target, transactionId, existing.result, guarded);
           return clone(existing.result);
         }
         if (typeof reconcile === "function") {
@@ -150,10 +159,11 @@ export class TransactionCoordinator {
           });
           if (recovered?.resolved) {
             assertAuthority();
-            await store.complete(target, transactionId, recovered.result);
+            await store.complete(target, transactionId, recovered.result, guarded);
             return clone(recovered.result);
           }
         }
+        // Contrato G0 certificado: se conserva sin guard (ver handoff R5).
         await store.transition(target, transactionId, "recovery-required", {
           recoveryReason: existing.recoveryReason ?? "interrupted-or-ambiguous"
         });
@@ -167,9 +177,9 @@ export class TransactionCoordinator {
         command,
         fingerprint,
         authorityContext: clone(authorityContext)
-      });
+      }, guarded);
       assertAuthority();
-      await store.transition(target, transactionId, "prepared", clone(metadata));
+      await store.transition(target, transactionId, "prepared", clone(metadata), guarded);
       let applyEntered = false;
       try {
         const prepared = prepare ? await prepare() : null;
@@ -177,13 +187,13 @@ export class TransactionCoordinator {
         await store.transition(target, transactionId, "applying", {
           prepared: clone(prepared),
           checkpoints: {}
-        });
+        }, guarded);
         applyEntered = true;
         const result = await apply({ prepared, checkpoint, transactionId, assertAuthority });
         assertAuthority();
-        await store.transition(target, transactionId, "applied", { result: clone(result) });
+        await store.transition(target, transactionId, "applied", { result: clone(result) }, guarded);
         assertAuthority();
-        await store.complete(target, transactionId, result);
+        await store.complete(target, transactionId, result, guarded);
         return clone(result);
       } catch (error) {
         if (store.get(target, transactionId)?.status === "completed") {
