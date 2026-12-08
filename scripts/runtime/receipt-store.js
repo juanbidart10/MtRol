@@ -242,8 +242,10 @@ export class ReceiptIdentityConflictError extends Error {
 // R5: opciones de escritura hacia el repositorio. `writeGuard` (validación de
 // autoridad) se ejecuta dentro de la cola del repositorio, justo antes de la
 // escritura efectiva. Sin guard, la llamada es idéntica a la previa.
-function writeOptions({ writeGuard = null } = {}) {
-  return typeof writeGuard === "function" ? { writeGuard } : undefined;
+// R7: `authority` (AuthorityScope) viaja junto al guard hasta la frontera.
+function writeOptions({ writeGuard = null, authority = null } = {}) {
+  if (typeof writeGuard !== "function" && !authority) return undefined;
+  return { ...(typeof writeGuard === "function" ? { writeGuard } : {}), ...(authority ? { authority } : {}) };
 }
 
 export class ReceiptStore {
@@ -308,7 +310,7 @@ export class ReceiptStore {
     return clone(getReceiptFromRuntime(runtime, transactionId));
   }
 
-  async compactEligible(combatOrId, { isTransactionInFlight = () => false } = {}) {
+  async compactEligible(combatOrId, { isTransactionInFlight = () => false, writeGuard = null, authority = null } = {}) {
     if (!this.compactCompletedReceipts) {
       return { changed: false, full: 0, compact: 0, beforeBytes: 0, afterBytes: 0 };
     }
@@ -352,7 +354,7 @@ export class ReceiptStore {
         beforeBytes,
         afterBytes: estimateJsonBytes(draft.receipts)
       };
-    });
+    }, writeOptions({ writeGuard, authority }));
     return mutation.value;
   }
 

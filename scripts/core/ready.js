@@ -26,6 +26,7 @@ import {
 
 import { AuthorityBoundaryError, authorityService } from "./authority-service.js";
 import { isAuthorityLoss } from "../runtime/transaction-coordinator.js";
+import { createAuthorityScope } from "../runtime/authority-boundary.js";
 
 import {
   logger
@@ -68,18 +69,21 @@ function resolvePrimaryId() {
   return authorityService.resolvePrimaryGM()?.id ?? null;
 }
 
+// R7: un AuthorityScope por pase. Valida identidad local + validateWriteContext
+// y viaja como `{ authority }` a cada paso hasta la frontera efectiva.
 function createRecoveryAuthority() {
   if (!authorityService.isPrimaryGM()) return null;
   const context = authorityService.createWriteContext();
-  const assertAuthority = () => {
-    if (String(game.user?.id ?? "") !== context.authorityUserId) {
-      throw new AuthorityBoundaryError("Este cliente no es el Primary GM del pase de recovery.", "NOT_PRIMARY_GM");
+  const service = {
+    validateWriteContext(candidate) {
+      if (String(game.user?.id ?? "") !== candidate.authorityUserId) {
+        throw new AuthorityBoundaryError("Este cliente no es el Primary GM del pase de recovery.", "NOT_PRIMARY_GM");
+      }
+      return authorityService.validateWriteContext(candidate);
     }
-    authorityService.validateWriteContext(context);
-    return true;
   };
-  const holds = () => { try { return assertAuthority(); } catch { return false; } };
-  return { context, assertAuthority, holds };
+  const scope = createAuthorityScope(context, { service, origin: "recovery" });
+  return { context, scope, assertAuthority: scope.assert, holds: () => scope.holds() };
 }
 
 function actorRuntimeTargets() {
@@ -101,6 +105,7 @@ async function recoverActorRuntime(authority = passAuthority) {
   return recoveryCoordinator.recoverActorTransactions(actorRuntimeTargets(), {
     isPrimaryGM: Boolean(authority),
     assertAuthority: authority?.assertAuthority ?? null,
+    authority: authority?.scope ?? null,
     notify: message => ui.notifications?.warn?.(message)
   });
 }
@@ -116,6 +121,7 @@ async function recoverActiveCombatRuntime(authority = passAuthority) {
     authorityUserId: game.user?.id ?? null,
     isPrimaryGM: Boolean(authority),
     assertAuthority: authority?.assertAuthority ?? null,
+    authority: authority?.scope ?? null,
     notify: message => ui.notifications?.warn?.(message)
   });
 }
@@ -123,7 +129,9 @@ async function recoverActiveCombatRuntime(authority = passAuthority) {
 async function recoverMovementRuntime(authority = passAuthority) {
   if (!authority) return null;
   authority.assertAuthority();
+  // R7: `authority` (scope) + formas R6 para compatibilidad antes/después de A5.
   return recoverMovementTransactions(game.combat, {
+    authority: authority.scope,
     authorityContext: authority.context,
     assertAuthority: authority.assertAuthority
   });
@@ -133,11 +141,13 @@ async function recoverGroundRuntime(authority = passAuthority) {
   return recoveryCoordinator.recoverGroundTransactions(game.scenes, {
     isPrimaryGM: Boolean(authority),
     assertAuthority: authority?.assertAuthority ?? null,
+    authority: authority?.scope ?? null,
     readRuntime: scene => {
       const scope = createGroundReceiptScope(scene.id);
       return scope.repository.read(scope.target);
     },
-    recoverTransaction: (sceneId, transactionId) => recoverGroundDropTransaction(sceneId, transactionId),
+    recoverTransaction: (sceneId, transactionId, options = {}) =>
+      recoverGroundDropTransaction(sceneId, transactionId, {}, { authority: options.authority ?? null }),
     notify: message => ui.notifications?.warn?.(message)
   });
 }

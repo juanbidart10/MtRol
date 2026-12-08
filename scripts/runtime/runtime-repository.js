@@ -1,3 +1,5 @@
+import { persistAtBoundary } from "./persistence-boundary.js";
+
 export const MTROL_RUNTIME_SCHEMA_VERSION = 1;
 export const MTROL_RUNTIME_FLAG_PATH = "flags.mtrol.runtime";
 
@@ -107,19 +109,19 @@ export class RuntimeRepository {
     return stored ? normalizeRuntime(stored) : null;
   }
 
-  async ensure(combatOrId = null, { writeGuard = null } = {}) {
+  async ensure(combatOrId = null, { writeGuard = null, authority = null } = {}) {
     const combat = this.resolveCombat(combatOrId);
     if (!combat) return null;
     const existing = this.read(combat);
     if (existing) return existing;
     const runtime = createDefaultRuntime();
-    // R5: la autoridad se valida justo antes de la escritura efectiva.
-    writeGuard?.();
-    await combat.update({ [MTROL_RUNTIME_FLAG_PATH]: runtime });
+    // R5/R7: la autoridad se valida en la frontera, justo antes de escribir.
+    await persistAtBoundary({ writeGuard, authority }, "runtime:combat.update",
+      () => combat.update({ [MTROL_RUNTIME_FLAG_PATH]: runtime }));
     return normalizeRuntime(getRuntimeFromCombat(combat) ?? runtime);
   }
 
-  async write(combatOrId, nextRuntime, { expectedRevision } = {}) {
+  async write(combatOrId, nextRuntime, { expectedRevision, writeGuard = null, authority = null } = {}) {
     const combat = this.resolveCombat(combatOrId);
     if (!combat) throw new Error("No existe un Combat para persistir runtime MTROL.");
     const current = this.read(combat) ?? createDefaultRuntime();
@@ -134,7 +136,9 @@ export class RuntimeRepository {
 
     const next = normalizeRuntime(nextRuntime);
     next.revision = current.revision + 1;
-    await combat.update({ [MTROL_RUNTIME_FLAG_PATH]: next });
+    // R7: frontera efectiva (dentro de la cola cuando se llama desde mutate).
+    await persistAtBoundary({ writeGuard, authority }, "runtime:combat.update",
+      () => combat.update({ [MTROL_RUNTIME_FLAG_PATH]: next }));
     return normalizeRuntime(getRuntimeFromCombat(combat) ?? next);
   }
 
@@ -157,22 +161,24 @@ export class RuntimeRepository {
     }
   }
 
-  async mutateWithRetry(combat, mutator, { maxRetries = this.maxRetries, writeGuard = null } = {}) {
+  async mutateWithRetry(combat, mutator, { maxRetries = this.maxRetries, writeGuard = null, authority = null } = {}) {
 
     let lastConflict = null;
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-      const current = await this.ensure(combat, { writeGuard });
+      const current = await this.ensure(combat, { writeGuard, authority });
       const draft = deepClone(current);
       const value = await mutator(draft, {
         revision: current.revision,
         attempt
       });
-      // R5: dentro de la cola, inmediatamente antes de escribir. Una operación
-      // encolada con autoridad caducada no persiste (fencing local).
-      writeGuard?.();
+      // R5/R7: dentro de la cola, inmediatamente antes de escribir (write →
+      // persistAtBoundary). Una operación encolada con autoridad caducada no
+      // persiste (fencing local).
       try {
         const runtime = await this.write(combat, draft, {
-          expectedRevision: current.revision
+          expectedRevision: current.revision,
+          writeGuard,
+          authority
         });
         return { runtime, value, attempts: attempt + 1 };
       } catch (error) {

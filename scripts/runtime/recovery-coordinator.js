@@ -2,6 +2,7 @@ import { hasConsolidatedOpposition } from "../actions/action-lifecycle-evidence.
 import { getReceiptFromRuntime } from "./receipt-store.js";
 import { AuthorityBoundaryError } from "../core/authority-service.js";
 import { isAuthorityLoss } from "./transaction-coordinator.js";
+import { AuthorityScope, resolveAuthorityScope } from "./authority-boundary.js";
 
 /**
  * R5 — contrato de autoridad del recovery. `assertAuthority` (dinámico) lanza
@@ -12,14 +13,29 @@ import { isAuthorityLoss } from "./transaction-coordinator.js";
  */
 const GUARD = Symbol("mtrol.recoveryAuthorityGuard");
 
-function authorityGuard({ isPrimaryGM = false, assertAuthority = null } = {}) {
+// R7: el pase de recovery crea UN AuthorityScope (`{ authority }`) y lo
+// propaga a cada paso; `guard.scope` es ese scope (o uno derivado del guard en
+// las formas R5/R6) y viaja hasta la frontera efectiva de cada escritura.
+function authorityGuard({ isPrimaryGM = false, assertAuthority = null, authority = null } = {}) {
   if (assertAuthority?.[GUARD]) return assertAuthority; // guard ya construido
-  const guard = buildAuthorityGuard({ isPrimaryGM, assertAuthority });
+  const guard = buildAuthorityGuard({ isPrimaryGM, assertAuthority, authority });
   guard[GUARD] = true;
+  // El modo booleano (`isPrimaryGM`, invocaciones directas R3) no fabrica un
+  // scope: los dominios conservan su propio contexto de escritura.
+  guard.scope = authority instanceof AuthorityScope
+    ? authority
+    : guard.dynamic ? resolveAuthorityScope({ assertAuthority: guard }) : null;
   return guard;
 }
 
-function buildAuthorityGuard({ isPrimaryGM, assertAuthority }) {
+// Opciones de escritura (cola del repositorio) y de propagación a dominios.
+const guardedWrites = guard => ({ writeGuard: guard, ...(guard.scope ? { authority: guard.scope } : {}) });
+const propagated = guard => ({ assertAuthority: guard, ...(guard.scope ? { authority: guard.scope } : {}) });
+
+function buildAuthorityGuard({ isPrimaryGM, assertAuthority, authority }) {
+  if (authority instanceof AuthorityScope) {
+    return Object.assign(() => { authority.assert(); return true; }, { dynamic: true });
+  }
   if (typeof assertAuthority === "function") {
     return Object.assign(() => { assertAuthority(); return true; }, { dynamic: true });
   }
@@ -76,8 +92,8 @@ export class RecoveryCoordinator {
     return this.actorReconcilers.has(String(command ?? ""));
   }
 
-  async recoverRegisteredActorReceipts(actor, { assertAuthority = null, isPrimaryGM = true } = {}) {
-    const guard = authorityGuard({ assertAuthority, isPrimaryGM });
+  async recoverRegisteredActorReceipts(actor, { assertAuthority = null, isPrimaryGM = true, authority = null } = {}) {
+    const guard = authorityGuard({ assertAuthority, isPrimaryGM, authority });
     // Discovery de receipts no terminales con reconciliador registrado. El
     // dominio valida autoridad antes de cada escritura y respeta lo terminal;
     // aquí solo se descubren y se reportan. Nunca se re-aplica un efecto.
@@ -92,7 +108,7 @@ export class RecoveryCoordinator {
           ["no-effects", "rolled-back"].includes(receipt.failureSafety))) continue;
       guard(); // R5: no se inicia otra reconciliación sin autoridad vigente.
       try {
-        const result = await reconcile(actor, receipt.transactionId, { assertAuthority: guard });
+        const result = await reconcile(actor, receipt.transactionId, propagated(guard));
         (result?.deferred ? deferredIds : completedIds).push(receipt.transactionId);
       } catch (error) {
         rethrowIfAuthorityLost(error, guard);
@@ -109,9 +125,9 @@ export class RecoveryCoordinator {
     return { completedIds, requiredIds, deferredIds };
   }
 
-  async recoverTransactionReceipts(target, store, { assertAuthority = null, isPrimaryGM = true } = {}) {
-    const guard = authorityGuard({ assertAuthority, isPrimaryGM });
-    const guarded = { writeGuard: guard };
+  async recoverTransactionReceipts(target, store, { assertAuthority = null, isPrimaryGM = true, authority = null } = {}) {
+    const guard = authorityGuard({ assertAuthority, isPrimaryGM, authority });
+    const guarded = guardedWrites(guard);
     const runtime = store.repository.read(target);
     if (!runtime) return { completedIds: [], requiredIds: [] };
     const completedIds = [];
@@ -139,15 +155,15 @@ export class RecoveryCoordinator {
     return { completedIds, requiredIds };
   }
 
-  async recoverActorTransactions(actors = [], { isPrimaryGM = false, assertAuthority = null, notify = null } = {}) {
-    const guard = authorityGuard({ isPrimaryGM, assertAuthority });
+  async recoverActorTransactions(actors = [], { isPrimaryGM = false, assertAuthority = null, authority = null, notify = null } = {}) {
+    const guard = authorityGuard({ isPrimaryGM, assertAuthority, authority });
     if (!this.actorReceiptStore || !authorityHolds(guard)) {
       return { recovered: false, completedIds: [], requiredIds: [] };
     }
     const completedIds = [];
     const requiredIds = [];
     const deferredIds = [];
-    const options = { assertAuthority: guard };
+    const options = propagated(guard);
     for (const actor of Array.from(actors?.values?.() ?? actors ?? [])) {
       let recovered;
       let domain;
@@ -177,11 +193,12 @@ export class RecoveryCoordinator {
   async recoverGroundTransactions(scenes = [], {
     isPrimaryGM = false,
     assertAuthority = null,
+    authority = null,
     readRuntime,
     recoverTransaction,
     notify = null
   } = {}) {
-    const guard = authorityGuard({ isPrimaryGM, assertAuthority });
+    const guard = authorityGuard({ isPrimaryGM, assertAuthority, authority });
     if (!authorityHolds(guard)) return { recovered: false, completedIds: [], requiredIds: [] };
     if (typeof readRuntime !== "function" || typeof recoverTransaction !== "function") {
       throw new TypeError("Ground recovery requiere lectura de Scene y reconciliador transaccional.");
@@ -197,7 +214,8 @@ export class RecoveryCoordinator {
         }
         try {
           guard(); // R5: autoridad vigente antes de cada reconciliación Ground.
-          await recoverTransaction(scene.id, receipt.transactionId);
+          // R7: el scope del pase llega hasta la frontera de cada escritura Ground.
+          await recoverTransaction(scene.id, receipt.transactionId, propagated(guard));
           completedIds.push(receipt.transactionId);
         } catch (error) {
           if (guard.dynamic && (isAuthorityLoss(error) || !authorityHolds(guard))) {
@@ -232,11 +250,12 @@ export class RecoveryCoordinator {
     authorityUserId = null,
     isPrimaryGM = false,
     assertAuthority = null,
+    authority = null,
     notify = null
   } = {}) {
     const combat = this.repository.resolveCombat(combatOrId);
     if (!combat) return { recovered: false, reason: "no-combat", runtime: null };
-    const guard = authorityGuard({ isPrimaryGM, assertAuthority });
+    const guard = authorityGuard({ isPrimaryGM, assertAuthority, authority });
 
     if (!authorityHolds(guard)) {
       const runtime = this.repository.read(combat);
@@ -248,7 +267,9 @@ export class RecoveryCoordinator {
     }
 
     try {
-      return await this.recoverAuthoritative(combat, { authorityUserId, guard, notify });
+      return await this.recoverAuthoritative(combat, {
+        authorityUserId: authorityUserId ?? guard.scope?.context?.authorityUserId ?? null, guard, notify
+      });
     } catch (error) {
       if (!isAuthorityLoss(error)) throw error;
       // R5: sin escrituras nuevas tras caducar la autoridad (ni recovery-required
@@ -261,11 +282,11 @@ export class RecoveryCoordinator {
   }
 
   async recoverAuthoritative(combat, { authorityUserId, guard, notify }) {
-    const guarded = { writeGuard: guard };
+    const guarded = guardedWrites(guard);
     guard();
     let runtime = await this.repository.ensure(combat, guarded);
 
-    const transactionRecovery = await this.recoverTransactionReceipts(combat, this.receiptStore, { assertAuthority: guard });
+    const transactionRecovery = await this.recoverTransactionReceipts(combat, this.receiptStore, propagated(guard));
     if (transactionRecovery.requiredIds.length) notify?.(
       `MTROL | ${transactionRecovery.requiredIds.length} transacción(es) de combate requieren revisión del GM.`
     );
@@ -377,7 +398,8 @@ export class RecoveryCoordinator {
       try {
         // R6 (contrato cruzado con PR #5): la presentación revalida con la
         // autoridad del pase antes de cada escritura interna.
-        await this.recoverPresentation?.(pendingAction, combat, { assertAuthority: guard });
+        // R7: además `{ authority }` (AuthorityScope del pase) para la frontera.
+        await this.recoverPresentation?.(pendingAction, combat, propagated(guard));
       } catch (error) {
         rethrowIfAuthorityLost(error, guard);
         this.logger?.warn?.("RECOVERY", "presentation recovery failed", {

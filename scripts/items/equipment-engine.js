@@ -16,6 +16,7 @@ import { logger } from "../utils/logger.js";
 import { getTradeReservedQuantity } from "../trade/trade-reservation-boundary.js";
 import { sharedReservationLedger } from "../trade/trade-runtime-repository.js";
 import { authorityService } from "../core/authority-service.js";
+import { AuthorityScope, authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
 import {
   MTROL_GM_REQUIRED_MESSAGE,
   SOCKET_TIMEOUT_REASON_CODE,
@@ -68,8 +69,13 @@ function buildFlagUpdates(actor, equipmentState) {
     .filter(entry => entry.original !== entry.desired);
 }
 
-async function updateItemFlags(actor, entries, valueSelector) {
+// R7: escritura efectiva de flags de Items embebidos; siempre cruza la frontera.
+async function updateItemFlags(actor, entries, valueSelector, scope, label = "equipment:item-flags") {
   if (!entries.length) return;
+  await authoritativeWrite(scope, label, () => writeItemFlags(actor, entries, valueSelector));
+}
+
+async function writeItemFlags(actor, entries, valueSelector) {
 
   const updates = entries.map(entry => ({
     _id: entry.item.id,
@@ -224,8 +230,11 @@ async function applyEquipmentTransition(
   actor,
   slotOverrides,
   operation,
-  { assertAuthority = () => true } = {}
+  { assertAuthority = null, authority = null } = {}
 ) {
+  // R7: frontera efectiva. Sin scope ni guard no hay escritura silenciosa:
+  // authoritativeWrite(null, …) lanza WRITE_CONTEXT_MISSING.
+  const scope = authority instanceof AuthorityScope ? authority : resolveAuthorityScope({ assertAuthority });
   const nextState = getEquipmentState(actor, { slotOverrides });
   const actorChanges = {};
   const actorRollback = {};
@@ -244,15 +253,14 @@ async function applyEquipmentTransition(
 
   try {
     if (Object.keys(actorChanges).length) {
-      assertAuthority();
-      await actor.update(actorChanges, { render: false });
+      await authoritativeWrite(scope, "equipment:actor-slots", () => actor.update(actorChanges, { render: false }));
       actorWasUpdated = true;
     }
 
     if (flagUpdates.length) {
-      assertAuthority();
+      scope?.assert();
       flagsAttempted = true;
-      await updateItemFlags(actor, flagUpdates, entry => entry.desired);
+      await updateItemFlags(actor, flagUpdates, entry => entry.desired, scope);
     }
     return { ok: true, changed };
   } catch (error) {
@@ -280,7 +288,7 @@ async function applyEquipmentTransition(
 
     if (flagsAttempted) {
       try {
-        await updateItemFlags(actor, flagUpdates, entry => entry.original);
+        await updateItemFlags(actor, flagUpdates, entry => entry.original, scope, "equipment:item-flags-rollback");
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError);
       }
@@ -288,7 +296,7 @@ async function applyEquipmentTransition(
 
     if (actorWasUpdated && Object.keys(actorRollback).length) {
       try {
-        await actor.update(actorRollback, { render: false });
+        await authoritativeWrite(scope, "equipment:actor-slots-rollback", () => actor.update(actorRollback, { render: false }));
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError);
       }
@@ -386,12 +394,12 @@ function touchedItemIds(actor, slotOverrides, itemId) {
   return [...ids];
 }
 
-async function compensateEquipment(actor, priorSlots, label, assertAuthority) {
-  const transition = await applyEquipmentTransition(actor, priorSlots, `revertir ${label}`, { assertAuthority });
+async function compensateEquipment(actor, priorSlots, label, assertAuthority, authority = null) {
+  const transition = await applyEquipmentTransition(actor, priorSlots, `revertir ${label}`, { assertAuthority, authority });
   return transition.ok;
 }
 
-async function applyEquipmentOperation(actor, request, { checkpoint, assertAuthority }) {
+async function applyEquipmentOperation(actor, request, { checkpoint, assertAuthority, authority = null }) {
   const deps = equipmentAuthority;
   const item = getDocumentById(actor.items, request.itemId);
   const label = `${request.operation === "equip" ? "equipar" : "desequipar"} ${item?.name ?? "el objeto"}`;
@@ -424,7 +432,7 @@ async function applyEquipmentOperation(actor, request, { checkpoint, assertAutho
     priorSlots
   });
 
-  const transition = await applyEquipmentTransition(actor, slotOverrides, label, { assertAuthority });
+  const transition = await applyEquipmentTransition(actor, slotOverrides, label, { assertAuthority, authority });
   if (!transition.ok) throw transitionFailure(transition);
 
   // Verificación posterior: un hook (p. ej. reserva Trade en preUpdateItem)
@@ -438,7 +446,7 @@ async function applyEquipmentOperation(actor, request, { checkpoint, assertAutho
   }
 
   if (inconsistent.length || reservedAfter) {
-    const reverted = await compensateEquipment(actor, priorSlots, label, assertAuthority);
+    const reverted = await compensateEquipment(actor, priorSlots, label, assertAuthority, authority);
     const stillInconsistent = inconsistentItems(actor, verifyIds);
     logger.warn("EQUIPMENT", "equipment transition compensated", {
       actorUuid: actor.uuid,
@@ -474,7 +482,7 @@ async function applyEquipmentOperation(actor, request, { checkpoint, assertAutho
   };
 }
 
-async function reconcileEquipmentReceipt(actor, receipt, { assertAuthority }) {
+async function reconcileEquipmentReceipt(actor, receipt, { assertAuthority, authority = null }) {
   // Conservador: slots = fuente canónica; flags se derivan. Nunca re-equipa.
   // Si el Item de la operación quedó referenciado pero reservado, se libera.
   // R3: con autoridad caducada se propaga el error sin escribir (ni siquiera
@@ -485,7 +493,7 @@ async function reconcileEquipmentReceipt(actor, receipt, { assertAuthority }) {
   const itemId = receipt?.itemId ?? receipt?.prepared?.itemId ?? receipt?.checkpoints?.["equipment-planned"]?.itemId ?? null;
   const item = itemId ? getDocumentById(actor.items, itemId) : null;
   const overrides = item && isItemReserved(actor, item) ? buildUnequipOverrides(actor, item) : {};
-  const transition = await applyEquipmentTransition(actor, overrides, "reconciliar equipamiento", { assertAuthority });
+  const transition = await applyEquipmentTransition(actor, overrides, "reconciliar equipamiento", { assertAuthority, authority });
   if (!transition.ok) {
     if (isAuthorityError(transition.error)) throw transition.error;
     return { resolved: false };
@@ -512,18 +520,19 @@ function isUnresolvedEquipmentReceipt(receipt) {
   return !(receipt.status === "failed" && ["no-effects", "rolled-back"].includes(receipt.failureSafety));
 }
 
-function equipmentExecuteOptions(actor, { transactionId, fingerprint, authorityContext, token, metadata, apply }) {
+function equipmentExecuteOptions(actor, { transactionId, fingerprint, authorityContext, authority = null, token, metadata, apply }) {
   return {
     transactionId,
     command: EQUIPMENT_COMMAND,
     fingerprint,
     authorityContext,
+    ...(authority ? { authority } : {}),
     serializationKey: EQUIPMENT_SERIALIZATION_KEY,
     metadata,
     apply,
-    reconcile: (receipt, { assertAuthority }) =>
+    reconcile: (receipt, { assertAuthority, authority: scope = null }) =>
       withEquipmentExclusion(actor.uuid, token, () =>
-        reconcileEquipmentReceipt(actor, receipt, { assertAuthority }))
+        reconcileEquipmentReceipt(actor, receipt, { assertAuthority, authority: scope }))
   };
 }
 
@@ -559,8 +568,12 @@ async function recoverInterruptedEquipmentTransitions(actor, { authorityContext,
  * autoridad antes de cada escritura (TransactionCoordinator + reconcile) y es
  * idempotente: un receipt completado no vuelve a escribirse.
  */
-export async function recoverEquipmentTransaction(actor, transactionId) {
+export async function recoverEquipmentTransaction(actor, transactionId, { authority = null } = {}) {
   const deps = equipmentAuthority;
+  // R7: con el scope del pase, se valida antes de leer/escribir y viaja hasta
+  // las fronteras internas (TC → reconcile → applyEquipmentTransition).
+  const scope = authority instanceof AuthorityScope ? authority : null;
+  scope?.assert();
   const id = String(transactionId ?? "").trim();
   if (!canonicalActorUuid(actor) || !id) {
     throw equipmentError(EQUIPMENT_REASON.PAYLOAD_INVALID, "Recovery de equipamiento invalido.", { noEffects: true });
@@ -576,13 +589,14 @@ export async function recoverEquipmentTransaction(actor, transactionId) {
   if (!isUnresolvedEquipmentReceipt(receipt)) {
     return { ...(receipt.result ?? {}), transactionId: id, recovered: false, terminal: true };
   }
-  const authorityContext = deps.authority.createWriteContext();
+  const authorityContext = scope?.context ?? deps.authority.createWriteContext();
   try {
     // Si la transición sigue viva en este GM, execute devuelve esa operación.
     return await coordinator.execute({ actor }, equipmentExecuteOptions(actor, {
       transactionId: id,
       fingerprint: receipt.fingerprint ?? null,
       authorityContext,
+      authority: scope,
       token: `equipment-recovery:${id}`,
       metadata: { actorUuid: actor.uuid, itemId: receipt.itemId ?? null, operation: receipt.operation ?? null },
       apply: async () => {
@@ -691,9 +705,9 @@ export async function executeEquipmentTransitionAuthoritative(payload = {}, cont
     authorityContext,
     token,
     metadata: { actorUuid: request.actorUuid, itemId: request.itemId, operation: request.operation },
-    apply: ({ checkpoint, assertAuthority }) =>
+    apply: ({ checkpoint, assertAuthority, authority }) =>
       withEquipmentExclusion(actor.uuid, token, () =>
-        applyEquipmentOperation(actor, request, { checkpoint, assertAuthority }))
+        applyEquipmentOperation(actor, request, { checkpoint, assertAuthority, authority }))
   }));
 }
 

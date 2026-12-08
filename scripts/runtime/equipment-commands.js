@@ -26,7 +26,8 @@ export function registerEquipmentCommands() {
   // Primary) y guard del ledger compartido (frontera de adquisición).
   if (!recoveryCoordinator.hasActorReconciler(EQUIPMENT_COMMAND)) {
     recoveryCoordinator.registerActorReconciler(EQUIPMENT_COMMAND,
-      (actor, transactionId) => recoverEquipmentTransaction(actor, transactionId));
+      // R7: el scope del pase (`{ authority }`) llega hasta la frontera efectiva.
+      (actor, transactionId, options = {}) => recoverEquipmentTransaction(actor, transactionId, options));
   }
   registerEquipmentReservationGuard();
   return commandRegistry;
