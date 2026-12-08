@@ -33,8 +33,8 @@ globalThis.game = {
   mtrol: { actions: {
     getPendingOppositionForActor: () => null,
     getReactionMovementForActor: () => null,
-    async completeReactionMovementAuthoritative(pendingActionId, payload) {
-      reactionCalls.push({ pendingActionId, payload });
+    async completeReactionMovementAuthoritative(pendingActionId, payload, options = {}) {
+      reactionCalls.push({ pendingActionId, payload, options });
       return { pendingActionId, cost: payload.cost };
     }
   } }
@@ -254,7 +254,7 @@ test("R7-M6: movimiento reactivo; el scope viaja a completeReactionMovementAutho
     tokenUuid: fx.token.uuid, source: "REACTION", movement: { pendingActionId: "reaction:r7", cost: 1 }
   }, { requestingUserId: "owner" });
   assert.equal(reactionCalls.length, 1);
-  assert.ok(reactionCalls[0].payload.authority instanceof AuthorityScope, "el scope autoritativo llega al motor de acciones");
+  assert.ok(reactionCalls[0].options.authority instanceof AuthorityScope, "el scope autoritativo llega al motor de acciones");
   reactionCalls = [];
   const authority = new AuthorityScope(authorityService.createWriteContext());
   relayOnNextTokenFromUuid(fx);
