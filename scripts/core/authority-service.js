@@ -20,6 +20,7 @@ export class AuthorityService {
     this.getCurrentUser = getCurrentUser;
     this._authorityGeneration = 0;
     this._authoritySignature = null;
+    this._authorityObserved = false;
   }
 
   resolveUser(userId) {
@@ -27,10 +28,35 @@ export class AuthorityService {
     return users?.get?.(userId) ?? values(users).find(user => user.id === userId) ?? null;
   }
 
-  resolvePrimaryGM() {
-    return values(this.getUsers())
+  // R9: observación centralizada y monotónica. Una época (`authorityEpoch`)
+  // avanza en cada transición observada del Primary (incluido "sin GM"), y
+  // nunca retrocede: un relevo A→B→A deja los contextos emitidos en A antes del
+  // relevo inválidos para siempre, sin que nadie cree o valide nada durante B.
+  // Sólo la identidad del Primary cuenta: GMs secundarios o jugadores que
+  // entran o salen (presencia ordinaria) no abren una época nueva.
+  observeAuthority() {
+    const primary = values(this.getUsers())
       .filter(user => user?.isGM === true && user?.active === true)
       .sort((a, b) => String(a.id).localeCompare(String(b.id)))[0] ?? null;
+    const primaryId = primary ? String(primary.id) : null;
+    if (!this._authorityObserved || primaryId !== this._authoritySignature) {
+      this._authorityObserved = true;
+      this._authoritySignature = primaryId;
+      this._authorityGeneration += 1;
+    }
+    return {
+      primary,
+      epoch: this._authorityGeneration,
+      generation: primaryId ? `${this._authorityGeneration}:${primaryId}` : null
+    };
+  }
+
+  get authorityEpoch() {
+    return this.observeAuthority().epoch;
+  }
+
+  resolvePrimaryGM() {
+    return this.observeAuthority().primary;
   }
 
   isPrimaryGM(userId = this.getCurrentUser()?.id) {
@@ -38,13 +64,11 @@ export class AuthorityService {
   }
 
   createWriteContext() {
-    const primary = this.resolvePrimaryGM();
+    const { primary, generation } = this.observeAuthority();
     if (!primary) throw new AuthorityBoundaryError("No existe Primary GM activo.", "NOT_PRIMARY_GM");
-    const signature = `${primary.id}:${values(this.getUsers()).filter(user => user?.isGM === true && user?.active === true).map(user => user.id).sort().join(",")}`;
-    if (signature !== this._authoritySignature) { this._authoritySignature = signature; this._authorityGeneration += 1; }
     return Object.freeze({
       authorityUserId: String(primary.id),
-      generation: `${this._authorityGeneration}:${signature}`,
+      generation,
       issuedAt: Date.now()
     });
   }
@@ -53,12 +77,7 @@ export class AuthorityService {
     if (!context?.authorityUserId || !context?.generation) {
       throw new AuthorityBoundaryError("Falta contexto de escritura autoritativo.", "WRITE_CONTEXT_MISSING");
     }
-    const primary = this.resolvePrimaryGM();
-    const activeGMs = values(this.getUsers()).filter(user => user?.isGM === true && user?.active === true)
-      .map(user => user.id).sort().join(",");
-    const signature = primary ? `${primary.id}:${activeGMs}` : null;
-    if (signature !== this._authoritySignature) { this._authoritySignature = signature; this._authorityGeneration += 1; }
-    const generation = signature ? `${this._authorityGeneration}:${signature}` : null;
+    const { primary, generation } = this.observeAuthority();
     if (!primary || String(primary.id) !== String(context.authorityUserId) || generation !== context.generation) {
       throw new AuthorityBoundaryError("La autoridad cambió; se bloquean nuevos efectos.", "AUTHORITY_CONTEXT_STALE");
     }
