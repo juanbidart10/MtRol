@@ -337,5 +337,6 @@ test("R3 cableado: equipment.transition queda registrado en RecoveryCoordinator 
   const ready = readFileSync(new URL("../scripts/core/ready.js", import.meta.url), "utf8");
   const hook = ready.slice(ready.indexOf("Hooks.on(\"updateUser\""), ready.indexOf("export async function readyMtrol"));
   assert.match(hook, /recoverActorRuntime\(\)/);
-  assert.match(ready.slice(ready.indexOf("export async function readyMtrol")), /recoverActorRuntime\(\)/);
+  // R5: el arranque usa el mismo pase serializado (startRecoveryPass) que ejecuta recoverActorRuntime().
+  assert.match(ready.slice(ready.indexOf("export async function readyMtrol")), /startRecoveryPass\("startup"\)/);
 });

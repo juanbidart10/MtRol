@@ -107,12 +107,14 @@ export class RuntimeRepository {
     return stored ? normalizeRuntime(stored) : null;
   }
 
-  async ensure(combatOrId = null) {
+  async ensure(combatOrId = null, { writeGuard = null } = {}) {
     const combat = this.resolveCombat(combatOrId);
     if (!combat) return null;
     const existing = this.read(combat);
     if (existing) return existing;
     const runtime = createDefaultRuntime();
+    // R5: la autoridad se valida justo antes de la escritura efectiva.
+    writeGuard?.();
     await combat.update({ [MTROL_RUNTIME_FLAG_PATH]: runtime });
     return normalizeRuntime(getRuntimeFromCombat(combat) ?? runtime);
   }
@@ -155,16 +157,19 @@ export class RuntimeRepository {
     }
   }
 
-  async mutateWithRetry(combat, mutator, { maxRetries = this.maxRetries } = {}) {
+  async mutateWithRetry(combat, mutator, { maxRetries = this.maxRetries, writeGuard = null } = {}) {
 
     let lastConflict = null;
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-      const current = await this.ensure(combat);
+      const current = await this.ensure(combat, { writeGuard });
       const draft = deepClone(current);
       const value = await mutator(draft, {
         revision: current.revision,
         attempt
       });
+      // R5: dentro de la cola, inmediatamente antes de escribir. Una operación
+      // encolada con autoridad caducada no persiste (fencing local).
+      writeGuard?.();
       try {
         const runtime = await this.write(combat, draft, {
           expectedRevision: current.revision

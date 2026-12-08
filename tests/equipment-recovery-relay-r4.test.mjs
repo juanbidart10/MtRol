@@ -187,7 +187,7 @@ async function assertReconciled({ actor, transactionId, writes }) {
     actor.items.map(item => [item.id, item.id === "potion" ? 3 : 1]), "ids y cantidades intactos");
 }
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
   documents.clear();
   worldActors.length = 0;
   warnings.length = 0;
@@ -201,6 +201,10 @@ test.beforeEach(() => {
   engine.resetEquipmentAuthorityForTests();
   engine.configureEquipmentAuthorityForTests({ resolveActor: async uuid => documents.get(uuid) ?? null });
   configureGmA();
+  // R5: el recovery depende del relevo efectivo observado; GM-B observa la
+  // reconexión de GM-A como en Foundry (userConnected), no un cambio silencioso.
+  Hooks.callAll("userConnected", USERS.gm, true);
+  await settle();
 });
 
 test("R4 F1 relevo real: GM-B ya conectado asume Primary al desconectarse GM-A y reconcilia sin otro drop", async () => {

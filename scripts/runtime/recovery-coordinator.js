@@ -1,5 +1,46 @@
 import { hasConsolidatedOpposition } from "../actions/action-lifecycle-evidence.js";
 import { getReceiptFromRuntime } from "./receipt-store.js";
+import { AuthorityBoundaryError } from "../core/authority-service.js";
+import { isAuthorityLoss } from "./transaction-coordinator.js";
+
+/**
+ * R5 — contrato de autoridad del recovery. `assertAuthority` (dinámico) lanza
+ * AuthorityBoundaryError cuando la autoridad del pase caducó; se invoca antes de
+ * cada operación y, vía `writeGuard`, dentro de la cola del repositorio justo
+ * antes de cada escritura efectiva. Sin él, `isPrimaryGM` (booleano) conserva el
+ * contrato previo para invocaciones directas.
+ */
+const GUARD = Symbol("mtrol.recoveryAuthorityGuard");
+
+function authorityGuard({ isPrimaryGM = false, assertAuthority = null } = {}) {
+  if (assertAuthority?.[GUARD]) return assertAuthority; // guard ya construido
+  const guard = buildAuthorityGuard({ isPrimaryGM, assertAuthority });
+  guard[GUARD] = true;
+  return guard;
+}
+
+function buildAuthorityGuard({ isPrimaryGM, assertAuthority }) {
+  if (typeof assertAuthority === "function") {
+    return Object.assign(() => { assertAuthority(); return true; }, { dynamic: true });
+  }
+  return () => {
+    if (isPrimaryGM !== true) throw new AuthorityBoundaryError("Sólo el Primary GM ejecuta recovery.", "NOT_PRIMARY_GM");
+    return true;
+  };
+}
+
+function authorityHolds(guard) {
+  try { return guard() === true; } catch { return false; }
+}
+
+// Con autoridad dinámica, un fallo de dominio con la autoridad ya caducada se
+// trata como pérdida de autoridad (detener, sin recovery-required); con
+// autoridad vigente, es dominio. El modo booleano conserva el reporte R3.
+function rethrowIfAuthorityLost(error, guard) {
+  if (!guard.dynamic) return;
+  if (isAuthorityLoss(error)) throw error;
+  if (!authorityHolds(guard)) guard();
+}
 
 function clone(value) {
   if (globalThis.foundry?.utils?.deepClone) return foundry.utils.deepClone(value);
@@ -35,7 +76,8 @@ export class RecoveryCoordinator {
     return this.actorReconcilers.has(String(command ?? ""));
   }
 
-  async recoverRegisteredActorReceipts(actor) {
+  async recoverRegisteredActorReceipts(actor, { assertAuthority = null, isPrimaryGM = true } = {}) {
+    const guard = authorityGuard({ assertAuthority, isPrimaryGM });
     // Discovery de receipts no terminales con reconciliador registrado. El
     // dominio valida autoridad antes de cada escritura y respeta lo terminal;
     // aquí solo se descubren y se reportan. Nunca se re-aplica un efecto.
@@ -48,10 +90,12 @@ export class RecoveryCoordinator {
       const reconcile = this.actorReconcilers.get(String(receipt?.command ?? ""));
       if (!reconcile || receipt.status === "completed" || (receipt.status === "failed" &&
           ["no-effects", "rolled-back"].includes(receipt.failureSafety))) continue;
+      guard(); // R5: no se inicia otra reconciliación sin autoridad vigente.
       try {
-        const result = await reconcile(actor, receipt.transactionId);
+        const result = await reconcile(actor, receipt.transactionId, { assertAuthority: guard });
         (result?.deferred ? deferredIds : completedIds).push(receipt.transactionId);
       } catch (error) {
+        rethrowIfAuthorityLost(error, guard);
         requiredIds.push(receipt.transactionId);
         this.logger?.warn?.("RECOVERY", "Actor domain transaction requires review", {
           actorUuid: actor?.uuid ?? null,
@@ -65,7 +109,9 @@ export class RecoveryCoordinator {
     return { completedIds, requiredIds, deferredIds };
   }
 
-  async recoverTransactionReceipts(target, store) {
+  async recoverTransactionReceipts(target, store, { assertAuthority = null, isPrimaryGM = true } = {}) {
+    const guard = authorityGuard({ assertAuthority, isPrimaryGM });
+    const guarded = { writeGuard: guard };
     const runtime = store.repository.read(target);
     if (!runtime) return { completedIds: [], requiredIds: [] };
     const completedIds = [];
@@ -73,12 +119,14 @@ export class RecoveryCoordinator {
     for (const receipt of Object.values(runtime.receipts ?? {})) {
       if (!/^(?:(?:damage|resource|consumable|movement|state|orb)\.|opposition\.(?:activation|response-activation)$)/.test(String(receipt?.command ?? ""))) continue;
       if (receipt.status === "applied" && receipt.result) {
-        await store.complete(target, receipt.transactionId, receipt.result);
+        guard();
+        await store.complete(target, receipt.transactionId, receipt.result, guarded);
         completedIds.push(receipt.transactionId);
       } else if (["processing", "prepared", "applying"].includes(receipt.status)) {
+        guard();
         await store.transition(target, receipt.transactionId, "recovery-required", {
           recoveryReason: "authority-restarted-during-transaction"
-        });
+        }, guarded);
         requiredIds.push(receipt.transactionId);
       } else if (receipt.status === "recovery-required") {
         requiredIds.push(receipt.transactionId);
@@ -91,16 +139,29 @@ export class RecoveryCoordinator {
     return { completedIds, requiredIds };
   }
 
-  async recoverActorTransactions(actors = [], { isPrimaryGM = false, notify = null } = {}) {
-    if (!isPrimaryGM || !this.actorReceiptStore) {
+  async recoverActorTransactions(actors = [], { isPrimaryGM = false, assertAuthority = null, notify = null } = {}) {
+    const guard = authorityGuard({ isPrimaryGM, assertAuthority });
+    if (!this.actorReceiptStore || !authorityHolds(guard)) {
       return { recovered: false, completedIds: [], requiredIds: [] };
     }
     const completedIds = [];
     const requiredIds = [];
     const deferredIds = [];
+    const options = { assertAuthority: guard };
     for (const actor of Array.from(actors?.values?.() ?? actors ?? [])) {
-      const recovered = await this.recoverTransactionReceipts(actor, this.actorReceiptStore);
-      const domain = await this.recoverRegisteredActorReceipts(actor);
+      let recovered;
+      let domain;
+      try {
+        recovered = await this.recoverTransactionReceipts(actor, this.actorReceiptStore, options);
+        domain = await this.recoverRegisteredActorReceipts(actor, options);
+      } catch (error) {
+        if (!isAuthorityLoss(error)) throw error;
+        // R5: se detienen nuevas mutaciones; lo pendiente queda para el Primary siguiente.
+        this.logger?.warn?.("RECOVERY", "Actor recovery stopped: authority expired", {
+          actorUuid: actor?.uuid ?? null, reasonCode: error.reasonCode
+        });
+        return { recovered: false, authorityLost: true, completedIds, requiredIds, deferredIds };
+      }
       completedIds.push(...recovered.completedIds, ...domain.completedIds);
       requiredIds.push(...recovered.requiredIds, ...domain.requiredIds);
       deferredIds.push(...domain.deferredIds);
@@ -115,11 +176,13 @@ export class RecoveryCoordinator {
 
   async recoverGroundTransactions(scenes = [], {
     isPrimaryGM = false,
+    assertAuthority = null,
     readRuntime,
     recoverTransaction,
     notify = null
   } = {}) {
-    if (!isPrimaryGM) return { recovered: false, completedIds: [], requiredIds: [] };
+    const guard = authorityGuard({ isPrimaryGM, assertAuthority });
+    if (!authorityHolds(guard)) return { recovered: false, completedIds: [], requiredIds: [] };
     if (typeof readRuntime !== "function" || typeof recoverTransaction !== "function") {
       throw new TypeError("Ground recovery requiere lectura de Scene y reconciliador transaccional.");
     }
@@ -133,9 +196,16 @@ export class RecoveryCoordinator {
           continue;
         }
         try {
+          guard(); // R5: autoridad vigente antes de cada reconciliación Ground.
           await recoverTransaction(scene.id, receipt.transactionId);
           completedIds.push(receipt.transactionId);
         } catch (error) {
+          if (guard.dynamic && (isAuthorityLoss(error) || !authorityHolds(guard))) {
+            this.logger?.warn?.("RECOVERY", "Ground recovery stopped: authority expired", {
+              sceneId: scene.id, transactionId: receipt.transactionId
+            });
+            return { recovered: false, authorityLost: true, completedIds, requiredIds };
+          }
           requiredIds.push(receipt.transactionId);
           this.logger?.warn?.("RECOVERY", "Ground transaction requires review", {
             sceneId: scene.id,
@@ -161,12 +231,14 @@ export class RecoveryCoordinator {
   async recover(combatOrId, {
     authorityUserId = null,
     isPrimaryGM = false,
+    assertAuthority = null,
     notify = null
   } = {}) {
     const combat = this.repository.resolveCombat(combatOrId);
     if (!combat) return { recovered: false, reason: "no-combat", runtime: null };
+    const guard = authorityGuard({ isPrimaryGM, assertAuthority });
 
-    if (!isPrimaryGM) {
+    if (!authorityHolds(guard)) {
       const runtime = this.repository.read(combat);
       if (!runtime) {
         return { recovered: false, authoritative: false, reason: "no-runtime", runtime: null };
@@ -175,9 +247,25 @@ export class RecoveryCoordinator {
       return { recovered: true, authoritative: false, runtime };
     }
 
-    let runtime = await this.repository.ensure(combat);
+    try {
+      return await this.recoverAuthoritative(combat, { authorityUserId, guard, notify });
+    } catch (error) {
+      if (!isAuthorityLoss(error)) throw error;
+      // R5: sin escrituras nuevas tras caducar la autoridad (ni recovery-required
+      // ni notificaciones persistentes); el Primary siguiente reconcilia.
+      this.logger?.warn?.("RECOVERY", "combat recovery stopped: authority expired", {
+        combatId: combat.id, reasonCode: error.reasonCode
+      });
+      return { recovered: false, authoritative: false, authorityLost: true, runtime: this.repository.read(combat) };
+    }
+  }
 
-    const transactionRecovery = await this.recoverTransactionReceipts(combat, this.receiptStore);
+  async recoverAuthoritative(combat, { authorityUserId, guard, notify }) {
+    const guarded = { writeGuard: guard };
+    guard();
+    let runtime = await this.repository.ensure(combat, guarded);
+
+    const transactionRecovery = await this.recoverTransactionReceipts(combat, this.receiptStore, { assertAuthority: guard });
     if (transactionRecovery.requiredIds.length) notify?.(
       `MTROL | ${transactionRecovery.requiredIds.length} transacción(es) de combate requieren revisión del GM.`
     );
@@ -271,7 +359,7 @@ export class RecoveryCoordinator {
         ? "recovery-required"
         : "recovered";
       draft.recovery.requiredPendingActionIds = Array.from(requiredIds);
-    });
+    }, guarded);
     runtime = mutation.runtime;
 
     await this.hydrateCache?.(runtime, combat);
@@ -285,9 +373,11 @@ export class RecoveryCoordinator {
         responseDomain: pendingAction?.responseDeclaration?.responseDomain ?? null,
         transactionId: pendingAction?.responseDeclaration?.transactionId ?? null
       });
+      guard(); // R5: la presentación persiste ChatMessages; nunca sin autoridad.
       try {
         await this.recoverPresentation?.(pendingAction, combat);
       } catch (error) {
+        rethrowIfAuthorityLost(error, guard);
         this.logger?.warn?.("RECOVERY", "presentation recovery failed", {
           combatId: combat.id,
           pendingActionId: pendingAction?.id ?? null,
@@ -299,6 +389,7 @@ export class RecoveryCoordinator {
     const alreadyNotified = new Set(runtime.recovery.notifiedPendingActionIds ?? []);
     const toNotify = Array.from(requiredIds).filter(id => !alreadyNotified.has(id));
     if (toNotify.length > 0) {
+      guard();
       notify?.(
         `MTROL | ${toNotify.length} oposicion(es) requieren revision manual del GM para evitar efectos duplicados.`
       );
@@ -306,7 +397,7 @@ export class RecoveryCoordinator {
         const ids = new Set(draft.recovery.notifiedPendingActionIds ?? []);
         toNotify.forEach(id => ids.add(id));
         draft.recovery.notifiedPendingActionIds = Array.from(ids);
-      });
+      }, guarded);
       runtime = notified.runtime;
       await this.hydrateCache?.(runtime, combat);
     }
