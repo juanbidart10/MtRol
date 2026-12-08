@@ -744,6 +744,8 @@ export class PersonajeSheet extends ActorSheet {
   async _handleInternalItemDrop(event, item) {
     if (!canUserManageEquipment(this.actor)) return false;
 
+    // La exclusion por Actor y la autoridad (Primary GM) viven en
+    // equipment-engine: dos hojas del mismo Actor comparten la misma exclusion.
     const slotTarget = event.target?.closest?.(
       ".mtrol-inventory-equipment-slot[data-slot]"
     );
@@ -786,7 +788,14 @@ export class PersonajeSheet extends ActorSheet {
       return false;
     }
 
-    const result = await importDroppedItem(this.actor, data);
+    let result;
+    try {
+      result = await importDroppedItem(this.actor, data);
+    } catch (error) {
+      logger.warn("SHEET", "Drop externo rechazado", { error: error?.message });
+      ui.notifications.warn("No se pudo leer el objeto arrastrado.");
+      return false;
+    }
     ui.notifications.info(`Objeto agregado: ${result.sourceName}`);
     this.render(true);
     return true;
