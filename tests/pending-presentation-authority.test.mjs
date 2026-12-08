@@ -132,6 +132,7 @@ test("pérdida durante persistPendingAction ⇒ escritura encolada bloqueada den
   reset();
   const repo = actionModule.runtimeRepository ?? (await import("../scripts/runtime/runtime-foundation.js")).runtimeRepository;
   await repo.ensure(combat);
+  writes.length = 0; // la inicialización del runtime no es parte de la sonda
   makeMessage({ flags: { mtrol: { pendingActionId: "pa-queue", presentationType: "opposition-pending" } } });
   const auth = authority();
   // Escritura previa (legítima, enviada antes del relevo) ocupa la cola.
@@ -191,4 +192,23 @@ test("autoridad ya caducada al entrar ⇒ ninguna escritura", async () => {
   await assert.rejects(actionModule.recoverPendingActionPresentation(waiting("pa-entry"), combat,
     { assertAuthority: auth.assertAuthority }), AuthorityLost);
   assert.deepEqual(writes, []);
+});
+
+test("relevo con pase caducado en vuelo: el nuevo Primary no hereda su rechazo y recupera la card", async () => {
+  reset();
+  const stale = authority();
+  const fresh = authority();
+  const gate = deferred();
+  fromUuidGate = gate.promise;
+  const pending = waiting("pa-relay");
+  const oldPass = actionModule.recoverPendingActionPresentation(pending, combat, { assertAuthority: stale.assertAuthority });
+  await flush();
+  stale.valid = false;
+  const newPass = actionModule.recoverPendingActionPresentation(pending, combat, { assertAuthority: fresh.assertAuthority });
+  fromUuidGate = null;
+  gate.release();
+  await assert.rejects(oldPass, AuthorityLost);
+  await newPass;
+  assert.deepEqual(writes.map(entry => entry.kind), ["ChatMessage.create", "combat.update"]);
+  assert.equal(runtimePending("pa-relay")?.pendingMessageId, chatMessages.at(-1).id);
 });

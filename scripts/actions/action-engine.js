@@ -143,15 +143,20 @@ async function ensurePendingActionCache(combatId = null) {
   return { combat, runtime };
 }
 
-async function persistPendingAction(pendingAction) {
+// R6 autoridad: `writeGuard` (opcional) se valida antes de encolar y dentro de
+// la cola del repositorio justo antes de escribir (en el mutator y, con PR #6,
+// también por el repositorio). Sin guard, comportamiento previo.
+async function persistPendingAction(pendingAction, { writeGuard = null } = {}) {
   if (!pendingAction?.id) throw new Error("PendingAction sin ID estable.");
   const combat = getRuntimeCombat(pendingAction.combatId);
   if (!combat) throw new Error("No existe Combat activo para persistir pendingAction.");
+  writeGuard?.();
   pendingAction.combatId = combat.id;
   const serialized = serializePendingAction(pendingAction);
   const mutation = await runtimeRepository.mutate(combat, draft => {
+    writeGuard?.();
     draft.pendingActions[pendingAction.id] = serialized;
-  });
+  }, writeGuard ? { writeGuard } : {});
   pendingActions.set(pendingAction.id, pendingAction);
   return mutation.runtime.pendingActions[pendingAction.id];
 }
@@ -461,18 +466,41 @@ function normalizeDamageContext(data = {}) {
 }
 
 const presentationInFlight = new Map();
-export async function recoverPendingActionPresentation(pendingAction) {
+/**
+ * R6 autoridad — contrato con RecoveryCoordinator (PR #6):
+ * `recoverPendingActionPresentation(pendingAction, combat?, { assertAuthority }?)`
+ * (también `(pendingAction, { assertAuthority })`). `assertAuthority` lanza si
+ * la autoridad del pase caducó; se valida al entrar, tras cada await previo a
+ * una escritura, justo antes de cada ChatMessage.create/update y dentro de la
+ * cola de persistPendingAction. Ante pérdida se propaga el error (detener el
+ * pase; sin recovery-required ni notificaciones). Sin guard: flujo legítimo
+ * sin cambios.
+ */
+export async function recoverPendingActionPresentation(pendingAction, combatOrOptions = null, maybeOptions = null) {
   if (!pendingAction) return null;
-  if (presentationInFlight.has(pendingAction.id)) return presentationInFlight.get(pendingAction.id);
-  const operation = restorePendingActionPresentation(pendingAction);
-  presentationInFlight.set(pendingAction.id, operation);
+  const options = typeof combatOrOptions?.assertAuthority === "function" ? combatOrOptions : (maybeOptions ?? {});
+  const assertAuthority = typeof options.assertAuthority === "function" ? options.assertAuthority : null;
+  const inFlight = presentationInFlight.get(pendingAction.id);
+  if (inFlight) {
+    // Mismo contexto de autoridad (o ambos sin contexto): se comparte.
+    if (inFlight.assertAuthority === assertAuthority) return inFlight.operation;
+    // Otro contexto: no heredar el resultado de un pase ajeno (p.ej. caducado).
+    await inFlight.operation.catch(() => undefined);
+    return recoverPendingActionPresentation(pendingAction, assertAuthority ? { assertAuthority } : {});
+  }
+  const operation = restorePendingActionPresentation(pendingAction, assertAuthority);
+  presentationInFlight.set(pendingAction.id, { operation, assertAuthority });
   try { return await operation; }
-  finally { presentationInFlight.delete(pendingAction.id); }
+  finally {
+    if (presentationInFlight.get(pendingAction.id)?.operation === operation) presentationInFlight.delete(pendingAction.id);
+  }
 }
 
-async function restorePendingActionPresentation(pendingAction) {
+async function restorePendingActionPresentation(pendingAction, assertAuthority = null) {
   if (!pendingAction) return null;
-  await updateResolutionMessage(pendingAction);
+  assertAuthority?.();
+  await updateResolutionMessage(pendingAction, { assertAuthority });
+  assertAuthority?.();
   const waiting = pendingAction.status === "waiting-defense";
   const resolvedInteraction = pendingAction.status === "resolved" &&
     pendingAction.result &&
@@ -502,18 +530,18 @@ async function restorePendingActionPresentation(pendingAction) {
       if (waiting) pendingAction.pendingMessageId = existing.id;
       else pendingAction.resolutionMessageId = existing.id;
       pendingAction.updatedAt = Date.now();
-      await persistPendingAction(pendingAction);
+      await persistPendingAction(pendingAction, { writeGuard: assertAuthority });
     }
     return existing;
   }
 
   const message = waiting
-    ? await createPendingActionMessage(pendingAction)
-    : await createResolutionMessage(pendingAction, pendingAction.result);
+    ? await createPendingActionMessage(pendingAction, { assertAuthority })
+    : await createResolutionMessage(pendingAction, pendingAction.result, { assertAuthority });
   if (waiting) pendingAction.pendingMessageId = message?.id ?? null;
   pendingAction.presentationRecoveredAt = Date.now();
   pendingAction.updatedAt = pendingAction.presentationRecoveredAt;
-  await persistPendingAction(pendingAction);
+  await persistPendingAction(pendingAction, { writeGuard: assertAuthority });
   logger.warn("RECOVERY", "opposition presentation recreated", {
     combatId: pendingAction.combatId,
     pendingActionId: pendingAction.id,
@@ -2297,15 +2325,17 @@ export function getPendingAction(pendingActionId) {
   return pendingActions.get(pendingActionId) ?? null;
 }
 
-export async function updateResolutionMessage(pendingAction) {
-  try { return await applyResolutionMessageUpdate(pendingAction); }
+export async function updateResolutionMessage(pendingAction, { assertAuthority = null } = {}) {
+  try { return await applyResolutionMessageUpdate(pendingAction, assertAuthority); }
   catch (error) {
+    // R6: con autoridad caducada el fallo no se traga (detener el pase).
+    assertAuthority?.();
     logger.warn("RECOVERY", "opposition presentation update failed", { pendingActionId: pendingAction?.id, error: error.message });
     return null;
   }
 }
 
-async function applyResolutionMessageUpdate(pendingAction) {
+async function applyResolutionMessageUpdate(pendingAction, assertAuthority = null) {
   if (!pendingAction) return null;
   const messageId = pendingAction.resolutionMessageId ?? pendingAction.pendingMessageId;
   if (!messageId) return null;
@@ -2321,6 +2351,7 @@ async function applyResolutionMessageUpdate(pendingAction) {
       pendingAction.result ?? {}
     );
 
+  assertAuthority?.();
   return message.update({
     content: buildResolutionContent(
       pendingAction,

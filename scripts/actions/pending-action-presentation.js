@@ -10,10 +10,13 @@ export function escapeHTML(value) {
   return foundry.utils.escapeHTML(String(value ?? ""));
 }
 
-export async function createPendingActionMessage(pendingAction) {
+// R6 autoridad: `assertAuthority` (opcional, lanza si la autoridad del pase de
+// recovery caducó) se valida tras cada await y justo antes de cada escritura.
+export async function createPendingActionMessage(pendingAction, { assertAuthority = null } = {}) {
   const actor = pendingAction.sourceActorUuid
     ? await fromUuid(pendingAction.sourceActorUuid)
     : null;
+  assertAuthority?.();
   return ChatMessage.create({
     user: pendingAction.sourceUserId ?? game.user?.id,
     speaker: actor ? ChatMessage.getSpeaker({ actor }) : undefined,
@@ -152,7 +155,7 @@ export async function createInvalidDefenseMessage(actor, message) {
   });
 }
 
-export async function createResolutionMessage(pendingAction, result) {
+export async function createResolutionMessage(pendingAction, result, { assertAuthority = null } = {}) {
   const actor = pendingAction.sourceActorUuid ? await fromUuid(pendingAction.sourceActorUuid) : null;
   const target = pendingAction.targetActorUuid ? await fromUuid(pendingAction.targetActorUuid) : null;
   pendingAction.sourceActorName = actor?.name ?? "Atacante";
@@ -160,6 +163,7 @@ export async function createResolutionMessage(pendingAction, result) {
   const chatRolls = await prepareResolutionChatRolls(pendingAction, result);
   const existing = game.messages?.get?.(pendingAction.resolutionMessageId ?? pendingAction.pendingMessageId);
   if (existing) {
+    assertAuthority?.();
     pendingAction.resolutionMessageId = existing.id;
     return existing.update({ content: buildResolutionContent(pendingAction, result, chatRolls.html),
       rolls: chatRolls.rolls,
@@ -173,6 +177,7 @@ export async function createResolutionMessage(pendingAction, result) {
        pendingAction.attackerRoll?.isCritical === true || pendingAction.defenderRoll?.isCritical === true)
       ? "critical"
       : "normal";
+  assertAuthority?.();
   const message = await mtrolCreateRollMessage({
     user: pendingAction.sourceUserId ?? game.user?.id,
     speaker: actor ? ChatMessage.getSpeaker({ actor }) : undefined,
@@ -193,7 +198,7 @@ export async function createResolutionMessage(pendingAction, result) {
       presentationType: "opposition-resolution",
       damageStatus: pendingAction.damage?.status ?? "unavailable"
     } }
-  });
+  }, assertAuthority ? { mtrolWriteGuard: assertAuthority } : {});
   pendingAction.resolutionMessageId = message?.id ?? null;
   return message;
 }

@@ -147,6 +147,9 @@ function rollHasDice(roll) {
 }
 
 export async function mtrolCreateRollMessage(data = {}, options = {}) {
+  // R6 autoridad: guard opcional validado justo antes de ChatMessage.create
+  // (tras la espera de animación); no se reenvía a Foundry.
+  const { mtrolWriteGuard = null, ...createOptions } = options ?? {};
   const {
     mtrolCard = null,
     ...baseMessageData
@@ -202,5 +205,6 @@ export async function mtrolCreateRollMessage(data = {}, options = {}) {
     };
   }
 
-  return ChatMessage.create(messageData, options);
+  mtrolWriteGuard?.();
+  return ChatMessage.create(messageData, createOptions);
 }
