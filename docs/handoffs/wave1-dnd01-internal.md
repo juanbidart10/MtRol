@@ -298,3 +298,27 @@ NEXT:
 BLOCKERS:
 - NONE
 ```
+
+## R8b QA incremental (MASTER, autonomía MASTER–Codex)
+```
+TASK: R8 Ground Authority Boundary
+REVISION: R8b
+BASE_SHA: bd9de3f
+HEAD_SHA: ver reporte MASTER
+STATUS: AUTHORITY_R8_READY_FOR_QA
+DELTA:
+- Codex P1 (composición f4fbb59): scope creado en A, B observado con resolvePrimaryGM(), regreso a A ⇒ el scope original volvía a validar. Causa: sólo createWriteContext/validateWriteContext registraban la firma; resolvePrimaryGM/isPrimaryGM no avanzaban la generación.
+- scripts/core/authority-service.js: #observeAuthority() único; toda observación (resolvePrimaryGM, isPrimaryGM, createWriteContext, validateWriteContext) avanza la generación ante un cambio de firma. scripts/core/ready.js: observación inmediata en evaluateAuthorityChange (además de la diferida).
+- tests/authority-aba-r8.test.mjs (3): sonda Codex ABA1, estable ABA2, ABA3 vía isPrimaryGM. RED → GREEN.
+TESTS:
+- Focalizados: authority-*, recovery-authority-*, equipment-recovery-relay-r4 → 86/86.
+- Regresión y CI: ver reporte MASTER.
+CONTRACTS:
+- ADR 0001: un contexto emitido antes de cualquier cambio de Primary observado no vuelve a ser válido.
+RISKS:
+- Un A→B→A que ningún código de este cliente llega a observar (p. ej. dentro de un mismo tick sin eventos) sigue sin detectarse: fencing local, sin CAS ni fencing servidor.
+NEXT:
+- QA Codex R8b.
+BLOCKERS:
+- NONE
+```

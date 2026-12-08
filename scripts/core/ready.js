@@ -153,6 +153,10 @@ async function recoverGroundRuntime(authority = passAuthority) {
 }
 
 function evaluateAuthorityChange() {
+  // R8: observación inmediata (además de la diferida): si el evento ya refleja
+  // otro Primary, la generación avanza y los contextos previos caducan aunque la
+  // primacía vuelva antes de la evaluación consolidada (A→B→A).
+  authorityService.resolvePrimaryGM();
   // Se evalúa en una tarea diferida: Foundry asigna `user.active` y emite
   // `userConnected`; el orden entre ambos en el mismo tick no condiciona el
   // resultado y varios eventos del mismo tick se consolidan en una evaluación.
