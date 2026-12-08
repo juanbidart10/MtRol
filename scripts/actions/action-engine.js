@@ -63,6 +63,7 @@ import {
 import { resolverCompetencia } from "../combat/competencia-engine.js";
 import { hasConsolidatedActivation, hasConsolidatedOpposition } from "./action-lifecycle-evidence.js";
 import { getReceiptFromRuntime } from "../runtime/receipt-store.js";
+import { authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
 import { findSpecialAbilitySlotForItem, validateSpecialAbilityExecution } from "../combat/special-ability-service.js";
 
 import {
@@ -161,8 +162,22 @@ async function persistPendingAction(pendingAction, { writeGuard = null } = {}) {
   return mutation.runtime.pendingActions[pendingAction.id];
 }
 
-export async function persistPendingActionRuntime(pendingAction) {
-  return persistPendingAction(pendingAction);
+// R7: con `authority` la persistencia se valida antes de encolar y dentro de la
+// cola del runtime (writeGuard del scope). Sin authority: contrato previo.
+export async function persistPendingActionRuntime(pendingAction, { authority = null } = {}) {
+  return persistPendingAction(pendingAction, authority ? authority.guarded : {});
+}
+
+// R7: tras una pérdida de autoridad en una ruta autoritativa, la vista local del
+// PendingAction vuelve al último estado persistido (fuente durable del Primary
+// siguiente). Sólo memoria: no escribe.
+export function restorePendingActionFromRuntime(pendingActionId, combatId = null) {
+  const combat = getRuntimeCombat(combatId);
+  const persisted = combat ? runtimeRepository.read(combat)?.pendingActions?.[pendingActionId] : null;
+  const existing = pendingActions.get(pendingActionId);
+  if (!persisted || !existing) return null;
+  Object.assign(existing, foundry.utils.deepClone(persisted));
+  return existing;
 }
 
 export async function hydratePendingActionsFromRuntime(runtime = null, combat = null) {
@@ -2198,6 +2213,10 @@ export async function clearPendingAction(pendingActionId, reason = "cancelled") 
   return true;
 }
 
+// R7: `{ authority }` (3.er argumento, desde el consumo de movimiento DND) se
+// valida en cada frontera efectiva: PendingAction (también en cola), difusión,
+// tarjeta y cierre de turno. Sin authority: contrato previo (comando
+// opposition.reaction-complete).
 export async function completeReactionMovementAuthoritative(
   pendingActionId,
   {
@@ -2206,7 +2225,8 @@ export async function completeReactionMovementAuthoritative(
     cost = 0,
     requestingUserId = game.user?.id,
     reason = "skipped"
-  } = {}
+  } = {},
+  { authority = null } = {}
 ) {
   if (!game.user?.isGM) {
     throw new Error("Sólo el GM autoritativo puede cerrar el movimiento reactivo.");
@@ -2231,23 +2251,32 @@ export async function completeReactionMovementAuthoritative(
   if (spent > Number(movement.allowance ?? 0)) {
     throw new Error("El movimiento supera el cuadro concedido por Esquiva.");
   }
+  // R7: revalidar tras los awaits (cache, fromUuid) antes de tocar la vista local.
+  authority?.assert();
   movement.status = spent > 0 ? "used" : "skipped";
   movement.spent = spent;
   movement.closedAt = Date.now();
   movement.reason = reason;
   pendingAction.updatedAt = movement.closedAt;
-  await persistPendingAction(pendingAction);
-  broadcastPendingAction(pendingAction);
-  await updateResolutionMessage(pendingAction);
+  const boundary = (label, write) => authority ? authoritativeWrite(authority, label, write) : write();
+  try {
+    await boundary("pendingAction:runtime", () => persistPendingAction(pendingAction, authority ? authority.guarded : {}));
+  } catch (error) {
+    // R7: rechazo (p. ej. en cola) ⇒ la vista local vuelve al estado persistido.
+    if (authority && !authority.holds()) restorePendingActionFromRuntime(pendingAction.id, pendingAction.combatId ?? null);
+    throw error;
+  }
+  await boundary("pendingAction:broadcast", () => broadcastPendingAction(pendingAction));
+  await updateResolutionMessage(pendingAction, authority ? { authority } : undefined);
 
   const sourceActor = pendingAction.sourceActorUuid
     ? await fromUuid(pendingAction.sourceActorUuid)
     : null;
   if (sourceActor) {
-    await completeResolvedTurnAction(sourceActor, {
+    await boundary("turn:complete-resolved-action", () => completeResolvedTurnAction(sourceActor, {
       resolutionId: pendingAction.id,
       completionId: `reaction-movement:${pendingAction.id}`
-    });
+    }));
   }
   return { pendingAction, movement: foundry.utils.deepClone(movement) };
 }
@@ -2325,17 +2354,19 @@ export function getPendingAction(pendingActionId) {
   return pendingActions.get(pendingActionId) ?? null;
 }
 
-export async function updateResolutionMessage(pendingAction, { assertAuthority = null } = {}) {
-  try { return await applyResolutionMessageUpdate(pendingAction, assertAuthority); }
+// R7: acepta `{ authority }` (AuthorityScope) además de `assertAuthority` (R6).
+export async function updateResolutionMessage(pendingAction, { assertAuthority = null, authority = null } = {}) {
+  const scope = resolveAuthorityScope({ authority, assertAuthority });
+  try { return await applyResolutionMessageUpdate(pendingAction, scope); }
   catch (error) {
     // R6: con autoridad caducada el fallo no se traga (detener el pase).
-    assertAuthority?.();
+    scope?.assert();
     logger.warn("RECOVERY", "opposition presentation update failed", { pendingActionId: pendingAction?.id, error: error.message });
     return null;
   }
 }
 
-async function applyResolutionMessageUpdate(pendingAction, assertAuthority = null) {
+async function applyResolutionMessageUpdate(pendingAction, scope = null) {
   if (!pendingAction) return null;
   const messageId = pendingAction.resolutionMessageId ?? pendingAction.pendingMessageId;
   if (!messageId) return null;
@@ -2351,8 +2382,7 @@ async function applyResolutionMessageUpdate(pendingAction, assertAuthority = nul
       pendingAction.result ?? {}
     );
 
-  assertAuthority?.();
-  return message.update({
+  const write = () => message.update({
     content: buildResolutionContent(
       pendingAction,
       pendingAction.result,
@@ -2369,6 +2399,8 @@ async function applyResolutionMessageUpdate(pendingAction, assertAuthority = nul
       }
     }
   });
+  // Frontera efectiva tras el await de las tiradas; sin scope: contrato previo.
+  return scope ? authoritativeWrite(scope, "chatMessage:update:resolution", write) : write();
 }
 
 async function createPendingActionAuthoritativeFacade(data = {}, options = {}) {
@@ -2511,6 +2543,7 @@ configureActionDamageDependencies({
   broadcastPendingAction,
   getPendingAction,
   persistPendingActionRuntime,
+  restorePendingActionFromRuntime,
   receivePendingActionSync,
   updateResolutionMessage,
   userCanControlActor,

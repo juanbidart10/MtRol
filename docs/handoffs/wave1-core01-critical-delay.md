@@ -168,3 +168,21 @@ Hallazgos:
 ### R6 MASTER — sonda de pérdida en "mensaje de resolución nuevo"
 - `tests/chat-roll-write-guard-r6.test.mjs` (2 tests): la autoridad cae durante la animación del Roll restante previa a `ChatMessage.create` (chat-rolls.js:209) ⇒ rechazo con el error del guard y 0 creates; con autoridad vigente, 1 create y el guard no se reenvía a Foundry.
 - Prueba protección existente (sin cambio de código). Mutación verificada: comentar `mtrolWriteGuard?.()` ⇒ 2/2 fallan.
+
+### R7 cierre MP (A5)
+- Contrato: `cancelResolvedDamageAuthoritative` hereda scope (`{ authority }`, `authorityContext`, `assertAuthority`) o abre `liveAuthorityScope()` tras el retorno idempotente (`cancelled`); el scope viaja como `{ authority }` a `closeRecoveryRequiredDamage` → `resolveDamageMpDependency` → recibos → `publishPendingDamageState` → tarjeta → cierre de turno. Pérdida de autoridad ⇒ se lanza (no se traga) y la vista local vuelve al último estado persistido (`restorePendingActionFromRuntime`, sólo memoria) para que el Primary vigente retome desde la evidencia durable (intención + decisión GM ya persistidas).
+- Inventario transitivo (entrada → awaits → escritura efectiva → frontera → clasificación → test):
+  - cancel → close: (sin await previo) `persistPendingActionRuntime` → `runtimeRepository.mutate` → combat.update (close-pending) → `pendingAction:runtime` + writeGuard en cola → Autoritativa protegida → R7-MP3.
+  - close → fromUuid(actor) → TC.execute (reconcile del recibo) → `receipt:mp-reconcile` (+ `authorityContext` al TC) → protegida → R5 + R7-MP2.
+  - close → `store.update` del recibo MP (evidencia/decisión GM) → `receipt:mp-resolution` + writeGuard → protegida → R7-MP1/MP4.
+  - close → publicación de error/reintento (`closure.lastError`) → `pendingAction:runtime` → protegida (rechazada tras relevo, close-pending queda) → R7-MP4.
+  - close → publicación `cancelled` → `pendingAction:runtime` → `pendingAction:broadcast` (socket) → `chatMessage:update:resolution` (tras await de tiradas) → protegida → R7-MP1/MP5.
+  - close/cancel → fromUuid(actor) → `completeResolvedTurnAction` → `turn:complete-resolved-action` (delegación revalidada) → protegida → R7-MP5.
+  - cancel ordinario (daño `available`) → mismas fronteras con scope vivo → protegida → R7-MP6/MP7.
+  - Reacción DND → `completeReactionMovementAuthoritative(id, payload, { authority })` → assert tras awaits → `pendingAction:runtime` (+cola) → broadcast → tarjeta → cierre de turno → protegida → R7-MP8 (+ DND R7-M6).
+  - Presentación de recovery: `createPendingActionMessage`/`createResolutionMessage`/`mtrolCreateRollMessage` aceptan `{ authority }` o el `assertAuthority` R6 → `chatMessage:create:pending|update:resolution|create:roll` → protegida → R6 presentación + R6 chat-roll.
+  - Sin authority: `publishPendingDamageState` de la ejecución de daño, tirada ordinaria, oposición viva y comando `opposition.reaction-complete` → Operación ordinaria legítima (contrato previo, fuera de alcance R7; allowlist). `reconcileDamageOperation` → consulta cliente sin escritura persistente → ordinaria.
+  - Fallo de la operación viva tras relevo dentro del TC (recibo propio `recovery-required`) → Excepción G0 (sin cambios).
+- `action-commands.js` sin cambios: el handler llama a la entrada autoritativa, que abre/hereda el scope.
+- Guardrails: `tests/authority-boundary-guardrails-core.test.mjs` (9 mutaciones detectadas). Fault injection: `tests/authority-fault-injection-mp-close-r7.test.mjs` R7-MP1..MP8, `startedAfterRelay()` vacío, sin tarjeta tras el relevo.
+- Riesgos residuales: sin CAS/fencing servidor; escritura ya enviada no se cancela; si el relevo cae tras persistir `cancelled` y antes del cierre de turno/tarjeta, el Primary vigente ve `cancelled` (idempotente) y no re-completa el turno ni re-publica la tarjeta (avance manual del GM; la tarjeta se corrige en la siguiente actualización); `validateWriteContext` por firma (A→B→A).

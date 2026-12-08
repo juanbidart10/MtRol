@@ -899,6 +899,7 @@ async function recoveryWithReceipt(context, { status, checkpoints = null, mp = 2
 // ---------------------------------------------------------------------------
 const { createAuthorityFaultInjector } = await import("./helpers/authority-fault-injection.mjs");
 const boundary = await import("../scripts/runtime/authority-boundary.js");
+const { authorityService } = await import("../scripts/core/authority-service.js");
 const injector = createAuthorityFaultInjector({ users: game.users, lowerGMId: "gm-0" });
 injector.install();
 const injectorProbe = boundary.setAuthorityWriteProbe(null);
@@ -1022,13 +1023,17 @@ test("R7-MP4: relevo durante la resolución MP; la publicación del error/reinte
 
 test("R7-MP5: relevo tras persistir cancelled; ni difusión, ni tarjeta, ni cierre de turno desde el contexto caducado", async () => {
   const { context, card } = await readyR7("r7-after-cancelled");
-  probeHook = event => {
-    if (event.label === "pendingAction:broadcast" && event.phase === "start" &&
-        persistedDamage(context)?.status === "cancelled") injector.relay();
+  // Relevo justo después de que combat.update persista `cancelled`.
+  const update = combat.update;
+  combat.update = async function (changes) {
+    const result = await update.call(this, changes);
+    if (persistedDamage(context)?.status === "cancelled") injector.relay();
+    return result;
   };
   const broadcasts = socketEvents.length;
-  await assert.rejects(cancel(context, { mpDecision: "debited" }), boundary.isAuthorityLoss);
-  probeHook = null;
+  try {
+    await assert.rejects(cancel(context, { mpDecision: "debited" }), boundary.isAuthorityLoss);
+  } finally { combat.update = update; }
   assert.equal(persistedDamage(context).status, "cancelled", "la escritura enviada con autoridad vigente se conserva");
   assert.equal(context.pending.damage.status, "cancelled");
   assert.equal(socketEvents.slice(broadcasts).filter(event => event.data?.action === "mtrolPendingActionSync" &&
@@ -1057,4 +1062,31 @@ test("R7-MP7: un GM que no es Primary no publica un cierre aunque el daño esté
   assert.deepEqual(persistedDamage(context), before);
   assert.equal(context.pending.damage.status, "available");
   injector.restore();
+});
+
+test("R7-MP8: cierre reactivo con { authority } (desde movimiento DND): relevo durante la resolución del Actor no persiste ni publica", async () => {
+  injector.reset();
+  setPrimary(gmUser);
+  const context = await createPending({ suffix: "r7-reaction", attackerTotal: 4 });
+  await defend({ pending: context.pending, defender: context.defender, total: 37 });
+  assert.equal(context.pending.reactionMovement.status, "available");
+  const persistedMovement = () => game.combat.flags.mtrol.runtime.pendingActions[context.pending.id]?.reactionMovement;
+  const authority = boundary.createAuthorityScope(authorityService.createWriteContext());
+  const restore = patchOnce(globalThis, "fromUuid", uuid => uuid === context.defender.uuid,
+    async (original, uuid) => { injector.relay(); return original(uuid); });
+  try {
+    await assert.rejects(actionModule.completeReactionMovementAuthoritative(context.pending.id, {
+      actorUuid: context.defender.uuid, cost: 1, requestingUserId: defenderOwner.id, reason: "used"
+    }, { authority }), boundary.isAuthorityLoss);
+  } finally { restore(); }
+  assert.equal(persistedMovement().status, "available", "sin PendingAction desde el contexto caducado");
+  assert.deepEqual(injector.startedAfterRelay(), []);
+  injector.restore();
+  const fresh = boundary.createAuthorityScope(authorityService.createWriteContext());
+  assert.equal(context.pending.reactionMovement.status, "available", "vista local intacta");
+  const result = await actionModule.completeReactionMovementAuthoritative(context.pending.id, {
+    actorUuid: context.defender.uuid, cost: 1, requestingUserId: defenderOwner.id, reason: "used"
+  }, { authority: fresh });
+  assert.equal(result.movement.status, "used");
+  assert.equal(persistedMovement().status, "used");
 });

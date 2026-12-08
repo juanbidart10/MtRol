@@ -9,6 +9,7 @@ import {
   buildMtrolCardMetadata
 } from "../ui/chat-card-assets.js";
 import { logger } from "../utils/logger.js";
+import { authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
 import {
   mtrolMostrarDados,
   mtrolRollYaMostrado
@@ -149,7 +150,10 @@ function rollHasDice(roll) {
 export async function mtrolCreateRollMessage(data = {}, options = {}) {
   // R6 autoridad: guard opcional validado justo antes de ChatMessage.create
   // (tras la espera de animación); no se reenvía a Foundry.
-  const { mtrolWriteGuard = null, ...createOptions } = options ?? {};
+  // R7: `mtrolAuthority` (AuthorityScope) o `mtrolWriteGuard` (R6) → frontera
+  // `authoritativeWrite`. Sin ninguno: tirada ordinaria (contrato previo).
+  const { mtrolWriteGuard = null, mtrolAuthority = null, ...createOptions } = options ?? {};
+  const scope = resolveAuthorityScope({ authority: mtrolAuthority, assertAuthority: mtrolWriteGuard });
   const {
     mtrolCard = null,
     ...baseMessageData
@@ -205,6 +209,6 @@ export async function mtrolCreateRollMessage(data = {}, options = {}) {
     };
   }
 
-  mtrolWriteGuard?.();
+  if (scope) return authoritativeWrite(scope, "chatMessage:create:roll", () => ChatMessage.create(messageData, createOptions));
   return ChatMessage.create(messageData, createOptions);
 }

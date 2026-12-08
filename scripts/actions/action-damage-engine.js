@@ -30,6 +30,12 @@ import {
   SOCKET_TIMEOUT_REASON_CODE
 } from "../core/socket-requests.js";
 import { transactionCoordinator } from "../runtime/runtime-foundation.js";
+import {
+  authoritativeWrite,
+  isAuthorityLoss,
+  liveAuthorityScope,
+  resolveAuthorityScope
+} from "../runtime/authority-boundary.js";
 
 import {
   applyOrbDamagePassives
@@ -241,7 +247,11 @@ function validateUserCanExecuteDamage(actor, userId) {
   throw new Error("No tenes permisos para ejecutar este dano.");
 }
 
-async function publishPendingDamageState(pendingAction) {
+// R7: con `authority` (cierre MP) cada publicación es una frontera efectiva:
+// persistencia del PendingAction (validada también dentro de la cola del runtime),
+// difusión y tarjeta. Una pérdida de autoridad no se traga: detiene el cierre.
+// Sin `authority`: contrato previo (ejecución de daño, fuera del alcance R7).
+async function publishPendingDamageState(pendingAction, { authority = null } = {}) {
   if (pendingAction.damage?.id) {
     const others = Array.from(pendingAction.damageEntitlements ?? [])
       .filter(entitlement => entitlement?.id !== pendingAction.damage.id);
@@ -253,12 +263,20 @@ async function publishPendingDamageState(pendingAction) {
       Number(pendingAction.updatedAt ?? 0) + 1
     );
 
-  await actions().persistPendingActionRuntime(pendingAction);
-  actions().broadcastPendingAction(pendingAction);
+  if (authority) {
+    await authoritativeWrite(authority, "pendingAction:runtime",
+      () => actions().persistPendingActionRuntime(pendingAction, { authority }));
+    await authoritativeWrite(authority, "pendingAction:broadcast",
+      () => actions().broadcastPendingAction(pendingAction));
+  } else {
+    await actions().persistPendingActionRuntime(pendingAction);
+    actions().broadcastPendingAction(pendingAction);
+  }
 
   try {
-    await actions().updateResolutionMessage(pendingAction);
+    await actions().updateResolutionMessage(pendingAction, authority ? { authority } : undefined);
   } catch (error) {
+    if (authority && isAuthorityLoss(error)) throw error;
     logger.warn("DAMAGE", "resolved damage presentation update failed", {
       pendingActionId: pendingAction.id,
       transactionId: pendingAction.damage?.transactionId ?? null,
@@ -796,10 +814,12 @@ function classifyMpCloseEvidence(located, transactionId) {
 // la regla de runActorResourceTransaction (checkpoint resource-applied o
 // applied+result ⇒ completed sin re-aplicar). apply nunca se invoca porque el
 // recibo existe.
-async function reconcileMpReceipt(located, transactionId, actorUuid, origin) {
-  return transactionCoordinator.execute(located.scope, {
+async function reconcileMpReceipt(located, transactionId, actorUuid, origin, { authority = null } = {}) {
+  return authoritativeWrite(authority, "receipt:mp-reconcile", () => transactionCoordinator.execute(located.scope, {
     transactionId,
     command: `resource.${origin}`,
+    // R7: el TC revalida antes de cada escritura del recibo y dentro de su cola.
+    ...(authority?.context ? { authorityContext: authority.context } : {}),
     metadata: { actorUuid, origin },
     apply: async () => {
       throw Object.assign(new Error("Reconciliación MP sin recibo previo."), { transactionNoEffects: true });
@@ -812,18 +832,19 @@ async function reconcileMpReceipt(located, transactionId, actorUuid, origin) {
         result: persisted.result ?? { ...applied, actorUuid, transactionId, origin, replayed: true }
       };
     }
-  });
+  }));
 }
 
 // Resolución administrativa trazable (evidencia o decisión del GM). Nunca
 // borra el recibo ni escribe MP: sólo fija su estado terminal.
 async function resolveMpReceiptRecord(located, transactionId, {
   applied, source, decision = null, decidedByUserId = null, decidedAt = null,
-  resolvedByUserId, evidence, pendingAction, actorUuid, origin
+  resolvedByUserId, evidence, pendingAction, actorUuid, origin, authority = null
 }) {
   const { store, target } = transactionCoordinator.resolveStore(located.scope);
   const now = Date.now();
-  return store.update(target, transactionId, receipt => {
+  // R7: frontera del recibo con validación dentro de la cola (writeGuard).
+  return authoritativeWrite(authority, "receipt:mp-resolution", () => store.update(target, transactionId, receipt => {
     if (receipt.status === "completed" || (receipt.status === "failed" &&
         ["no-effects", "rolled-back"].includes(receipt.failureSafety))) return receipt;
     receipt.resolution = {
@@ -860,12 +881,12 @@ async function resolveMpReceiptRecord(located, transactionId, {
       };
     }
     return receipt;
-  });
+  }, authority?.guarded ?? {}));
 }
 
 // Resuelve los recibos MP de la operación (`:mp`, `:mp:<n>` y sus `:refund`).
 // Devuelve { resolved, state, outcome, source, entries }. Sin escritura MP.
-async function resolveDamageMpDependency(pendingAction, { closure, requestingUserId }) {
+async function resolveDamageMpDependency(pendingAction, { closure, requestingUserId, authority }) {
   const damage = pendingAction.damage;
   const actor = damage.sourceActorUuid ? await fromUuid(damage.sourceActorUuid) : null;
   const actorUuid = actor?.uuid ?? damage.sourceActorUuid ?? null;
@@ -901,7 +922,7 @@ async function resolveDamageMpDependency(pendingAction, { closure, requestingUse
   for (const entry of entries) {
     if (entry.evidence === MP_RECEIPT_EVIDENCE.CONFIRMED) {
       try {
-        await reconcileMpReceipt(entry.located, entry.transactionId, actorUuid, entry.origin);
+        await reconcileMpReceipt(entry.located, entry.transactionId, actorUuid, entry.origin, { authority });
         entry.evidence = MP_RECEIPT_EVIDENCE.APPLIED;
       } catch (error) {
         entry.located = locateDamageReceipt(pendingAction, actor, entry.transactionId);
@@ -913,7 +934,7 @@ async function resolveDamageMpDependency(pendingAction, { closure, requestingUse
     } else if (entry.evidence === "no-write-intent") {
       await resolveMpReceiptRecord(entry.located, entry.transactionId, {
         applied: false, source: "durable-evidence", evidence: "no-write-intent-checkpoint",
-        resolvedByUserId: requestingUserId, pendingAction, actorUuid, origin: entry.origin
+        resolvedByUserId: requestingUserId, pendingAction, actorUuid, origin: entry.origin, authority
       });
       entry.evidence = MP_RECEIPT_EVIDENCE.NO_EFFECTS;
     }
@@ -934,7 +955,7 @@ async function resolveDamageMpDependency(pendingAction, { closure, requestingUse
       applied, source: "gm-decision", decision: closure.decision,
       decidedByUserId: closure.decidedByUserId, decidedAt: closure.decidedAt,
       resolvedByUserId: requestingUserId, evidence: entry.reconcileError ? "reconcile-failed" : "write-intent-without-result",
-      pendingAction, actorUuid, origin: entry.origin
+      pendingAction, actorUuid, origin: entry.origin, authority
     });
     entry.evidence = applied ? MP_RECEIPT_EVIDENCE.APPLIED : MP_RECEIPT_EVIDENCE.NO_EFFECTS;
     source = "gm-decision";
@@ -1673,9 +1694,19 @@ export async function requestResolvedDamageOperation(pendingActionId, {
   throw damageOperationUnknownError(pendingActionId, outcome);
 }
 
+// R7: entrada autoritativa del cierre. El scope se hereda (`{ authority }` o las
+// formas R5/R6) o, sin contexto, se abre con el Primary vigente; viaja hasta cada
+// publicación. Con la autoridad perdida, la vista local vuelve al último estado
+// persistido para que cualquier Primary vigente retome desde la evidencia durable.
 export async function cancelResolvedDamageAuthoritative(
   pendingActionId,
-  { requestingUserId = game.user?.id, mpDecision = null } = {}
+  {
+    requestingUserId = game.user?.id,
+    mpDecision = null,
+    authority: inheritedAuthority = null,
+    authorityContext = null,
+    assertAuthority = null
+  } = {}
 ) {
   if (!game.user?.isGM) throw new Error("Sólo el Primary GM puede cancelar daño.");
   const requestingUser = game.users?.get?.(requestingUserId);
@@ -1687,32 +1718,42 @@ export async function cancelResolvedDamageAuthoritative(
   const status = pendingAction?.damage?.status;
   // R5: CANCELAR repetido sobre un daño ya cerrado es idempotente.
   if (status === "cancelled") return pendingAction;
-  // CORE-01 R3/R5: un daño recovery-required sólo se cierra por el GM tras
-  // revisión; nunca se re-ejecuta y su dependencia MP se resuelve antes.
-  if (status === "recovery-required" || status === "close-pending") {
-    return closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mpDecision });
+  const authority = resolveAuthorityScope({ authority: inheritedAuthority, authorityContext, assertAuthority }) ??
+    liveAuthorityScope();
+  try {
+    // CORE-01 R3/R5: un daño recovery-required sólo se cierra por el GM tras
+    // revisión; nunca se re-ejecuta y su dependencia MP se resuelve antes.
+    if (status === "recovery-required" || status === "close-pending") {
+      return await closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mpDecision, authority });
+    }
+    assertCanExecuteResolvedDamage(pendingAction);
+    const damage = pendingAction.damage;
+    damage.status = "cancelled";
+    damage.available = false;
+    damage.cancelledAt = Date.now();
+    damage.cancelledByUserId = requestingUserId;
+    damage.cancellationReason = "gm-cancelled";
+    await publishPendingDamageState(pendingAction, { authority });
+    await completeCancelledDamageTurn(pendingAction, { authority });
+    return pendingAction;
+  } catch (error) {
+    if (isAuthorityLoss(error) || !authority.holds()) {
+      actions().restorePendingActionFromRuntime?.(pendingAction.id, pendingAction.combatId ?? null);
+    }
+    throw error;
   }
-  assertCanExecuteResolvedDamage(pendingAction);
-  const damage = pendingAction.damage;
-  damage.status = "cancelled";
-  damage.available = false;
-  damage.cancelledAt = Date.now();
-  damage.cancelledByUserId = requestingUserId;
-  damage.cancellationReason = "gm-cancelled";
-  await publishPendingDamageState(pendingAction);
-  await completeCancelledDamageTurn(pendingAction);
-  return pendingAction;
 }
 
-async function completeCancelledDamageTurn(pendingAction) {
+async function completeCancelledDamageTurn(pendingAction, { authority = null } = {}) {
   const turnActor = pendingAction.sourceActorUuid
     ? await fromUuid(pendingAction.sourceActorUuid)
     : null;
   if (turnActor) {
-    await completeResolvedTurnAction(turnActor, {
+    // R7: delegación al cierre de turno, revalidada tras el fromUuid.
+    await authoritativeWrite(authority, "turn:complete-resolved-action", () => completeResolvedTurnAction(turnActor, {
       resolutionId: pendingAction.id,
       completionId: `damage-cancelled:${pendingAction.id}`
-    });
+    }));
   }
 }
 
@@ -1721,7 +1762,7 @@ async function completeCancelledDamageTurn(pendingAction) {
 // resuelven los recibos MP por evidencia durable o por esa decisión. (3) Sólo
 // entonces `cancelled`/`gm-recovery-closed`. Si se interrumpe, el daño queda
 // `close-pending` y cualquier Primary GM retoma con la decisión persistida.
-async function closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mpDecision }) {
+async function closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mpDecision, authority }) {
   if (!isPrimaryActiveGM()) throw new Error("Sólo el Primary GM puede cerrar el daño.");
   if (ownInFlightDamage(pendingAction.id)) throw new Error("El daño sigue en ejecución.");
   const damage = pendingAction.damage;
@@ -1746,24 +1787,26 @@ async function closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mp
   closure.lastError = null;
   damage.closure = closure;
   damage.status = "close-pending";
-  await publishPendingDamageState(pendingAction);
+  await publishPendingDamageState(pendingAction, { authority });
 
   let mp;
   try {
-    mp = await resolveDamageMpDependency(pendingAction, { closure, requestingUserId });
+    mp = await resolveDamageMpDependency(pendingAction, { closure, requestingUserId, authority });
   } catch (error) {
     closure.lastError = error.message;
     logger.error("RECOVERY", "damage close interrupted while resolving MP receipt", {
       transactionId: damage.transactionId ?? null, pendingActionId: pendingAction.id,
       status: "close-pending", error: error.message
     });
-    try { await publishPendingDamageState(pendingAction); } catch { /* sigue close-pending persistido */ }
+    // R7: la publicación del error también es frontera; con la autoridad
+    // caducada se rechaza y el close-pending persistido queda para el Primary.
+    try { await publishPendingDamageState(pendingAction, { authority }); } catch { /* sigue close-pending persistido */ }
     throw error;
   }
   closure.mpReceipts = mp.entries;
   if (!mp.resolved) {
     closure.state = mp.state;
-    await publishPendingDamageState(pendingAction);
+    await publishPendingDamageState(pendingAction, { authority });
     logger.warn("RECOVERY", "damage close waiting on MP receipt resolution", {
       transactionId: damage.transactionId ?? null, pendingActionId: pendingAction.id,
       status: "close-pending", reasonCode: DAMAGE_OPERATION_REASON_CODES.CLOSE_PENDING, closureState: mp.state
@@ -1782,8 +1825,8 @@ async function closeRecoveryRequiredDamage(pendingAction, { requestingUserId, mp
   damage.cancelledAt = closedAt;
   damage.cancelledByUserId = requestingUserId;
   damage.cancellationReason = "gm-recovery-closed";
-  await publishPendingDamageState(pendingAction);
-  await completeCancelledDamageTurn(pendingAction);
+  await publishPendingDamageState(pendingAction, { authority });
+  await completeCancelledDamageTurn(pendingAction, { authority });
   return pendingAction;
 }
 
