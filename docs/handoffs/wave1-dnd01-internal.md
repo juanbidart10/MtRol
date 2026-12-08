@@ -322,3 +322,26 @@ NEXT:
 BLOCKERS:
 - NONE
 ```
+
+## R9 Authority Generation (A6 scope, MASTER)
+```
+TASK: R9 Authority Generation
+REVISION: R9
+BASE_SHA: f4fbb59 (composición) · DND bd9de3f → a5387bd (R8b) → HEAD
+HEAD_SHA: ver reporte MASTER
+STATUS: AUTHORITY_R9_READY_FOR_QA
+DELTA:
+- scripts/core/authority-service.js: observeAuthority() público y único; época monotónica que avanza en cada transición observada del Primary (incluido "sin GM"); la firma es sólo la identidad del Primary (GMs secundarios y jugadores no abren época). resolvePrimaryGM/isPrimaryGM/createWriteContext/validateWriteContext observan por esa vía; authorityEpoch expuesto. Contexto: generation = `<época>:<primaryId>`.
+- scripts/core/ready.js: evaluateAuthorityChange observa de inmediato en cada evento (userConnected/updateUser) antes de consolidar; la programación del recovery sigue consolidada y sólo arranca ante cambio efectivo de Primary o pase abortado (re-ejecución serializada existente). Sin cambios de resolver, serialización ni idempotencia.
+- tests/authority-generation-r9.test.mjs (6): A→B→A sólo por observación, A→sin GM→A, eventos repetidos/presencia sin época, monotonía, pase suspendido durante A→B→A (0 escrituras antiguas, recuperación nueva sin duplicar), guardrail observación-antes-de-consolidar. RED 1 commit antes del GREEN (contra a5387bd fallan 6/6: sin API central).
+TESTS:
+- Focalizados: authority-*, recovery-authority-* (incl. R5-8/R5-9 sin cambios).
+- Regresión y CI: ver reporte MASTER.
+CONTRACTS:
+- ADR 0001: un relevo observado invalida definitivamente los scopes previos; la observación no depende de crear/validar contextos durante B.
+RISKS:
+- Un A→B→A sin ningún evento ni observación en este cliente no es detectable (fencing local; sin CAS ni fencing servidor).
+- Un A→B→A consolidado en el mismo tick sin pase en vuelo no programa recovery (R5-8, certificado): no hay escrituras de contextos previos en riesgo; la reconciliación queda al próximo pase.
+NEXT: QA Codex R9; runtime: validar recuperación manual de TURN-P2-01/PRES-P2-01.
+BLOCKERS: NONE
+```

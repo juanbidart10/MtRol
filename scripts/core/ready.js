@@ -65,9 +65,6 @@ let authorityRecoveryRerun = false;
 let lastPassAborted = false;
 let passAuthority = null; // autoridad del pase en curso (null: sin primacía)
 
-function resolvePrimaryId() {
-  return authorityService.resolvePrimaryGM()?.id ?? null;
-}
 
 // R7: un AuthorityScope por pase. Valida identidad local + validateWriteContext
 // y viaja como `{ authority }` a cada paso hasta la frontera efectiva.
@@ -152,11 +149,14 @@ async function recoverGroundRuntime(authority = passAuthority) {
   });
 }
 
+// R9: observación ≠ programación. La observación (AuthorityService) es
+// inmediata en cada evento y nunca se consolida: cada transición del Primary
+// abre una época nueva y caduca para siempre los scopes anteriores, aunque la
+// primacía vuelva antes de la evaluación diferida (A→B→A). La programación del
+// recovery sí se consolida y sólo arranca un pase ante un cambio efectivo de
+// Primary o tras un pase abortado por pérdida de autoridad (re-ejecución).
 function evaluateAuthorityChange() {
-  // R8: observación inmediata (además de la diferida): si el evento ya refleja
-  // otro Primary, la generación avanza y los contextos previos caducan aunque la
-  // primacía vuelva antes de la evaluación consolidada (A→B→A).
-  authorityService.resolvePrimaryGM();
+  authorityService.observeAuthority();
   // Se evalúa en una tarea diferida: Foundry asigna `user.active` y emite
   // `userConnected`; el orden entre ambos en el mismo tick no condiciona el
   // resultado y varios eventos del mismo tick se consolidan en una evaluación.
@@ -165,7 +165,7 @@ function evaluateAuthorityChange() {
   queueMicrotask(() => {
     authorityEvaluationScheduled = false;
     const previous = observedPrimaryId;
-    const current = resolvePrimaryId();
+    const current = authorityService.resolvePrimaryGM()?.id ?? null;
     observedPrimaryId = current;
     const self = game.user?.id ?? null;
     if (!self || current !== self) return; // este cliente no es Primary
@@ -227,7 +227,7 @@ function startRecoveryPass(reason) {
     authorityRecoveryRunning = null;
     const rerun = authorityRecoveryRerun || lastPassAborted;
     authorityRecoveryRerun = false;
-    observedPrimaryId = resolvePrimaryId();
+    observedPrimaryId = authorityService.resolvePrimaryGM()?.id ?? null;
     if (rerun && authorityService.isPrimaryGM()) startRecoveryPass("authority-rerun");
   });
   return authorityRecoveryRunning;
@@ -255,7 +255,7 @@ export async function readyMtrol() {
   if (tradeAuthority.primary) await recoverTradeTransactionsAuthoritative();
   await reconcileActiveTurn();
   // Recovery de arranque: mismo pase serializado que el relevo (sin solape).
-  observedPrimaryId = resolvePrimaryId();
+  observedPrimaryId = authorityService.resolvePrimaryGM()?.id ?? null;
   installRuntimeRecoveryHooks();
   await startRecoveryPass("startup");
 }
