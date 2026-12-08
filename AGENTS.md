@@ -1,6 +1,6 @@
 # MtRol — Agentes y Mecanismo B
 
-Aplica a todo agente (Claude, Codex u otro). Aprobado por Dirección Técnica el 2026-12-06 (D01).
+Reglas permanentes para todo agente (Claude, Codex u otro). Mecanismo B aprobado por Dirección Técnica el 2026-12-06 (D01); Development Protocol V2 aprobado el 2026-12-08. Este archivo es la única fuente de reglas y responsabilidades: CLAUDE.md, briefs y handoffs lo referencian, no lo repiten.
 
 ## Roles
 | Rol | Quién | Responsabilidad |
@@ -34,25 +34,80 @@ Si un patrón de tests de un agente coincide con un archivo listado para otro, g
 
 Reglas: un archivo, un dueño por ola. `system.json`, `lang/`, el núcleo de `scripts/runtime/` y `personaje-sheet.js` no se tocan en paralelo. Un cambio fuera de tu ownership va como pedido en tu handoff, no como commit.
 
+## Fuente única de verdad
+| Documento | Función (única) |
+| --- | --- |
+| `AGENTS.md` | Reglas permanentes, roles, ownership, flujo, QA |
+| `CLAUDE.md` | Instrucciones operativas de MASTER (mapa, comandos, cómo coordinar) |
+| `docs/STATUS.md` | Estado vigente: baseline, PR abiertos con SHA, deuda, métricas |
+| `docs/ROADMAP.md` | Olas, objetivos, dependencias, mejoras arquitectónicas AR01–AR09, tareas de plataforma |
+| `docs/architecture/authority-write-boundaries.md` y contratos vigentes | Contratos arquitectónicos |
+| `docs/adr/` | Decisiones arquitectónicas (una por archivo, inmutables salvo estado) |
+| `docs/briefs/` | Brief por tarea (`TEMPLATE.md`) |
+| `docs/handoffs/` | Handoff incremental por tarea + veredictos QA (`TEMPLATE.md`) |
+
+No duplicar información: se referencia por ruta. No crear un archivo si ya existe uno con esa función. Lo histórico (`docs/architecture/phase-*`, `g*-report`, secciones R1…Rn previas de un handoff) no es lectura obligatoria.
+
+## Presupuesto de lectura
+- MASTER: `docs/STATUS.md` → brief/tarea activa → contratos afectados → solo los archivos relevantes.
+- Agente especializado: su brief → sus archivos asignados → solo las dependencias necesarias.
+- QA: diff desde el último SHA certificado → tests afectados → contratos relevantes → handoff incremental. Ampliar solo ante impacto transitivo demostrado.
+- Prohibido explorar todo el repositorio por defecto. Preferir búsqueda de símbolos, diff o fragmento a leer archivos completos. No releer un archivo que no cambió en la misma ejecución. No recortar contexto indispensable.
+
+## Riesgo y QA preventivo
+| Nivel | Ejemplos | Exigencia |
+| --- | --- | --- |
+| BAJO | textos, estilos, iconos, ajustes visuales | Brief corto; tests focalizados + suite al entregar |
+| MEDIO | interfaces, hojas, filtros, funciones aisladas | Brief con criterios de aceptación |
+| ALTO | inventario, Ground, comercio, combate, recursos | Brief con contrato completo (ver plantilla) |
+| CRÍTICO | autoridad, persistencia, transacciones, recovery, migraciones, seguridad, contratos compartidos | Contrato y diseño primero; revisión preventiva de Codex si hay decisión arquitectónica; QA independiente posterior |
+
+Revisión preventiva (Codex): invariantes, fronteras de escritura, dependencias, escenarios adversariales, riesgos transitivos, criterios de aceptación. No aplicar burocracia crítica a cambios de riesgo bajo.
+
+## Desarrollo dirigido por contratos
+Toda tarea ALTA o CRÍTICA arranca con el brief completo (`docs/briefs/TEMPLATE.md`): objetivo, alcance, invariantes, contrato de entrada/salida, dependencias, ownership, riesgos, criterios de aceptación, tests. Se corrigen categorías de defectos, no solo la reproducción: antes de entregar, revisar rutas equivalentes y dependencias transitivas dentro del alcance. No ampliar el alcance sin GO.
+
+## Paralelización por dependencias
+Antes de delegar: dependencias, contratos y archivos compartidos, bloqueos, camino crítico. Primero se estabiliza la infraestructura compartida (MASTER la commitea, idéntica en las ramas que la usen); después se paralelizan dominios independientes con ownership exclusivo por archivo. No trabajar en paralelo sobre contratos inestables. Con dependencias cruzadas, MASTER compone temprano (`develop` + ramas en una rama `wave<N>/<...>-composition-check`, CI por dispatch). Uno o dos agentes por tarea salvo justificación.
+
 ## Ramas
 - `main`: solo versiones estables, vía PR desde `develop` con autorización expresa de Juan. Nunca commits directos.
-- `develop`: integración. Solo MASTER mergea, por PR, con QA PASS de Codex y CI verde.
-- `wave<N>/<tarea>`: una por tarea y agente, desde `develop`, en worktree propio.
+- `develop`: integración. Solo MASTER mergea, por PR, con QA PASS de Codex, CI verde y autorización de Dirección. Sin admin bypass.
+- `wave<N>/<tarea>`: una por tarea, desde `develop`, en worktree propio. Cambios solo documentales/metodológicos: rama `docs/<tema>` separada.
 - Sin force-push en `main` ni `develop`. Sin releases automáticos al cerrar una ola.
 
-## Flujo por tarea (Mecanismo B)
-1. MASTER publica el brief en `docs/briefs/wave<N>-<tarea>.md` (objetivo, ownership, contrato, tests, criterio de salida).
-2. El agente crea rama + worktree, escribe tests rojos, implementa, corre `npm test` completo.
-3. El agente abre PR hacia `develop` y escribe su handoff en `docs/handoffs/wave<N>-<tarea>.md` (plantilla, ≤ 40 líneas).
-4. Codex audita la rama y agrega su veredicto QA al handoff: PASS / CHANGES_REQUIRED / BLOCKED.
-5. MASTER integra solo con QA PASS + CI verde + baseline sin regresiones. Actualiza `docs/STATUS.md`.
-6. Juan valida en Foundry lo marcado como "runtime requerido".
-7. Al cerrar la ola, MASTER reporta a Dirección Técnica y espera GO para la siguiente.
+## Flujo por tarea
+1. MASTER clasifica el riesgo y publica el brief (`docs/briefs/wave<N>-<tarea>.md`). CRÍTICO con decisión arquitectónica: revisión preventiva de Codex sobre el brief antes de implementar.
+2. El agente crea rama + worktree, commitea el test rojo (RED) y luego la corrección (GREEN). Tests focalizados durante la implementación; `npm test` completo al entregar.
+3. Handoff incremental (`docs/handoffs/TEMPLATE.md`) por revisión: solo el delta, con SHAs exactos.
+4. Codex audita y agrega su veredicto al handoff (o al PR): PASS / CHANGES_REQUIRED / BLOCKED.
+5. MASTER integra solo con QA PASS + CI verde + baseline sin regresiones + autorización. Actualiza `docs/STATUS.md`.
+6. Juan valida en Foundry lo marcado como runtime requerido.
+7. Al cerrar la ola, MASTER reporta y espera GO.
 
-## Economía de tokens
-- Leer `docs/STATUS.md` y el brief, no todo `docs/architecture/`.
-- Citar rutas y líneas, no pegar archivos. Handoffs ≤ 40 líneas.
-- Reutilizar infraestructura existente (TransactionCoordinator, SharedReservationLedger, ReceiptStore). No crear coordinadores ni ledgers paralelos.
+## Autonomía MASTER–Codex
+MASTER corrige sin nuevo prompt de Dirección los defectos reproducibles de Codex que: pertenezcan al alcance aprobado, no cambien reglas de juego ni contratos aprobados, no agreguen dependencias externas y no amplíen significativamente el trabajo. Registra el defecto en el handoff, lo corrige (RED/GREEN), corre la regresión y actualiza el handoff. El intercambio es por GitHub (PR, comentarios) y handoffs: no se asume comunicación automática entre aplicaciones.
+
+Se escala a Dirección Técnica solo: cambios arquitectónicos, conflictos de contratos, cambios funcionales, ampliaciones significativas, riesgos críticos, autorizaciones de integración y release.
+
+## QA (Codex)
+- Independencia absoluta: Codex no implementa en las ramas auditadas; reporta.
+- Entrada: rama, SHA certificado anterior, SHA a auditar, handoff incremental. Leer según el presupuesto de QA.
+- Verificar: tests reales asociados al SHA, CI del SHA, composición si hay dependencias cruzadas, que no se borraron tests ni se debilitaron assertions, invariantes del contrato, rutas equivalentes.
+- Cada hallazgo: severidad (P0/P1/P2), reproducción determinista, archivo:línea, invariante violado. P0/P1 reproducible = NO-GO.
+- Salida: bloque `QA` en el handoff con veredicto PASS / CHANGES_REQUIRED / BLOCKED y SHA auditado.
+
+## Guardrails automatizados
+Las restricciones documentales se convierten progresivamente en tests (estáticos + dinámicos), reutilizando la infraestructura existente. Prioridad: fronteras de escritura autoritativa, contextos obligatorios, dependencias entre dominios, contratos de persistencia, invariantes transaccionales, idempotencia, ownership, regresiones, compatibilidad de esquemas. Un guardrail estático se prueba por mutación.
+
+## Economía de tokens y tiempo
+- Respuestas compactas, diffs incrementales, búsqueda por símbolos, reutilizar contexto vigente. Citar rutas, símbolos, commits y líneas; no pegar código salvo lo imprescindible. No reescribir documentos sin cambios sustantivos.
+- No correr la suite completa tras cada cambio menor; sí al entregar. Resultados reales, verificables y atados al SHA exacto.
+- Tareas largas: checkpoint compacto (etapa, último resultado, próxima operación, bloqueos) cerca de los 10 min. Pasados 20 min, indicar si el tiempo es implementación, pruebas, análisis, espera de herramientas, entorno o trabajo redundante. No cancelar pruebas legítimas por tiempo; reportar bloqueos reales en vez de consumir recursos.
+- Reutilizar infraestructura existente (TransactionCoordinator, SharedReservationLedger, ReceiptStore, AuthorityService). No crear coordinadores ni ledgers paralelos.
+
+## Principios innegociables
+QA independiente · integridad de datos · seguridad · idempotencia · protección de autoridad · compatibilidad · ramas protegidas · evidencia verificable · NO-GO ante P0/P1 reproducibles · autorización expresa para integraciones y releases. La velocidad no tiene prioridad sobre la integridad. No eliminar tests, debilitar assertions ni cambiar criterios para obtener verde. Foundry no tiene CAS ni fencing servidor: la garantía se describe como "fencing local + recovery durable".
 
 ## Veredictos
-Reportes de agente: PASS / PARTIAL / BLOCKED. Cierre de ola por MASTER: `OLA_<N>_READY_FOR_QA` / PARTIAL / BLOCKED.
+Agente y MASTER: `<TAREA>_READY_FOR_QA` / PARTIAL / BLOCKED. QA: PASS / CHANGES_REQUIRED / BLOCKED. Cierre de ola: `OLA_<N>_READY_FOR_QA`.
