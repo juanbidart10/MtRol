@@ -77,7 +77,9 @@ export class TransactionCoordinator {
     }
   }
 
-  async amendCompletedResult(scope, transactionId, mutator) {
+  // R7: `options` ({ authority } | { writeGuard }) es aditivo; sin él, contrato
+  // ordinario previo (enmienda del resultado de un receipt ya completado).
+  async amendCompletedResult(scope, transactionId, mutator, options = {}) {
     const { store, target } = this.resolveStore(scope);
     return store.update(target, transactionId, receipt => {
       if (receipt.status !== "completed") {
@@ -85,7 +87,7 @@ export class TransactionCoordinator {
       }
       receipt.result = clone(mutator(clone(receipt.result)));
       return receipt.result;
-    });
+    }, options);
   }
 
   async execute(scope, {
