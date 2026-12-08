@@ -163,10 +163,25 @@ export class TransactionCoordinator {
             return clone(recovered.result);
           }
         }
-        // Contrato G0 certificado: se conserva sin guard (ver handoff R5).
+        // R6: recovery autoritativo (con contexto). Con la autoridad caducada no
+        // se escribe `recovery-required`: el receipt queda intacto para el
+        // Primary siguiente y se informa la pérdida de autoridad. Si el estado
+        // durable ya es `recovery-required` no hay nada que persistir (G0 retry).
+        // La validación definitiva corre dentro de la cola (writeGuard), justo
+        // antes de persistir. Sin contexto: contrato previo, sin cambios.
+        if (authorityContext) {
+          try {
+            assertAuthority();
+          } catch (error) {
+            if (existing.status === "recovery-required" && isAuthorityLoss(error)) {
+              throw new TransactionRecoveryRequiredError(transactionId);
+            }
+            throw error;
+          }
+        }
         await store.transition(target, transactionId, "recovery-required", {
           recoveryReason: existing.recoveryReason ?? "interrupted-or-ambiguous"
-        });
+        }, guarded);
         throw new TransactionRecoveryRequiredError(transactionId);
       }
       if (existing?.status === "failed") return clone(existing.result);
@@ -208,6 +223,9 @@ export class TransactionCoordinator {
           // A durable applied result is sufficient evidence for receipt-only
           // completion. Never destroy it just because the final ACK failed.
           if (receipt.status === "applied" && receipt.result != null) return receipt;
+          // R6: nunca degradar un receipt ya completado (p. ej. por el Primary
+          // siguiente) desde la operación viva interrumpida.
+          if (receipt.status === "completed") return receipt;
           receipt.status = needsRecovery ? "recovery-required" : "failed";
           receipt.failureSafety = needsRecovery ? null : safelyRolledBack ? "rolled-back" : "no-effects";
           receipt.recoveryReason = needsRecovery ? error.message : null;

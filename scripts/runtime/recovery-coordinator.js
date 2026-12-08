@@ -375,7 +375,9 @@ export class RecoveryCoordinator {
       });
       guard(); // R5: la presentación persiste ChatMessages; nunca sin autoridad.
       try {
-        await this.recoverPresentation?.(pendingAction, combat);
+        // R6 (contrato cruzado con PR #5): la presentación revalida con la
+        // autoridad del pase antes de cada escritura interna.
+        await this.recoverPresentation?.(pendingAction, combat, { assertAuthority: guard });
       } catch (error) {
         rethrowIfAuthorityLost(error, guard);
         this.logger?.warn?.("RECOVERY", "presentation recovery failed", {
