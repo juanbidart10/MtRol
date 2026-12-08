@@ -164,3 +164,7 @@ Escrituras enviadas antes del relevo no se revierten (sin CAS/fencing en Foundry
 ## QA Codex R6
 Veredicto:
 Hallazgos:
+
+### R6 MASTER — sonda de pérdida en "mensaje de resolución nuevo"
+- `tests/chat-roll-write-guard-r6.test.mjs` (2 tests): la autoridad cae durante la animación del Roll restante previa a `ChatMessage.create` (chat-rolls.js:209) ⇒ rechazo con el error del guard y 0 creates; con autoridad vigente, 1 create y el guard no se reenvía a Foundry.
+- Prueba protección existente (sin cambio de código). Mutación verificada: comentar `mtrolWriteGuard?.()` ⇒ 2/2 fallan.
