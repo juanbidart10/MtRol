@@ -452,9 +452,13 @@ export async function executeMovementTransaction(payload = {}, {
         });
         return result;
       },
-      reconcile: async receipt => {
+      // R6: el TC entrega `assertAuthority` del contexto del pase. Se revalida al
+      // entrar y antes de cada efecto: una pérdida durante un await previo
+      // (fromUuid, token.update) detiene los efectos siguientes sin escribir.
+      reconcile: async (receipt, { assertAuthority = () => true } = {}) => {
         const prepared = receipt.prepared;
         if (!prepared) return { resolved: false };
+        assertAuthority();
         const available = getAvailableMovement(token.actor, token, { context: getTurnContext() });
         const remaining = Number(available.remaining ?? 0);
         traceMovement("MOVEMENT_RECONCILIATION_BEGIN", {
@@ -470,6 +474,7 @@ export async function executeMovementTransaction(payload = {}, {
           }) };
         }
         if (at(token, prepared.to) && remaining === prepared.movementBefore) {
+          assertAuthority();
           const domainResult = await applyMovementConsumptionAuthoritative({
             tokenUuid: token.uuid,
             source,
@@ -491,6 +496,7 @@ export async function executeMovementTransaction(payload = {}, {
           }) };
         }
         if (at(token, prepared.from) && remaining === prepared.movementAfter) {
+          assertAuthority();
           await token.update({ x: prepared.to.x, y: prepared.to.y }, {
             mtrolMovementInternal: true,
             mtrolMovementOperation: "reconcile-position",
@@ -501,11 +507,13 @@ export async function executeMovementTransaction(payload = {}, {
           }) };
         }
         if (at(token, prepared.from) && remaining === prepared.movementBefore) {
+          assertAuthority();
           await token.update({ x: prepared.to.x, y: prepared.to.y }, {
             mtrolMovementInternal: true,
             mtrolMovementOperation: "reconcile-both",
             mtrolMovementTransactionId: transactionId
           });
+          assertAuthority();
           const domainResult = await applyMovementConsumptionAuthoritative({
             tokenUuid: token.uuid,
             source,
@@ -610,9 +618,10 @@ export async function executeMovementRenounceTransaction(payload = {}, {
       await checkpoint("grant-closed-and-turn-advanced", { movementId });
       return uniform(transactionId, { movementId, domainResult });
     },
-    reconcile: async receipt => {
+    reconcile: async (receipt, { assertAuthority = () => true } = {}) => {
       const prepared = receipt.prepared;
       if (!prepared) return { resolved: false };
+      assertAuthority();
       const currentContext = getTurnContext();
       if (currentContext.combatId !== receipt.combatId) return { resolved: false };
       if (currentContext.combatant?.id !== prepared.combatantId ||

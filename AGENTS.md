@@ -37,6 +37,8 @@ Delegaciones Ola 1 R3 (registradas por MASTER, resolución R3 de Dirección):
 - Frente 2 (PR #6, A4 lidera + A2 + A6): `scripts/items/equipment-engine.js`, `scripts/runtime/equipment-commands.js`, `scripts/runtime/shared-reservation-ledger.js` (aditivo: `registerReservationGuard`), `scripts/runtime/recovery-coordinator.js` (aditivo: `registerActorReconciler`), `scripts/trade/trade-session-service.js` (+3 líneas).
 - Archivo compartido por ambos PR: `tests/phase6-architecture-guardrails.test.mjs` (entradas distintas; composición verificada sin conflictos).
 
+Delegación Ola 1 R6 (cierre transversal de autoridad): MASTER implementó en PR #6 el guard por efecto de los `reconcile` de `scripts/combat/movement-service.js` (alcance A5, archivo ya tocado por PR #6 en R5) con `tests/recovery-authority-movement-r6.test.mjs`. No se tocaron archivos de PR #5.
+
 Si un patrón de tests de un agente coincide con un archivo listado para otro, gana la lista explícita. Un test que ejercita módulos de dos agentes lo edita solo su dueño de la tabla; el otro pide el cambio por handoff.
 
 Reglas: un archivo, un dueño por ola. `system.json`, `lang/`, el núcleo de `scripts/runtime/` y `personaje-sheet.js` no se tocan en paralelo. Un cambio fuera de tu ownership va como pedido en tu handoff, no como commit.
