@@ -13,7 +13,7 @@ Inventario transitivo: cada ruta se sigue hasta la **escritura efectiva** en Fou
 
 ## Inventario
 
-Clasificación: **AP** = Autoritativa protegida · **OL** = Operación ordinaria legítima · **ED** = Excepción documentada. Owner: A6 (esta rama) / A5 (fila en estado objetivo; MASTER reconcilia en la composición).
+Clasificación: **AP** = Autoritativa protegida · **OL** = Operación ordinaria legítima · **ED** = Excepción documentada. Owner: A6 (esta rama) / A5 (filas conciliadas por MASTER con el estado implementado, composición R7).
 
 | Ruta (entrada → … → escritura efectiva) | Escritura | Frontera | Clase | Owner | Test |
 | --- | --- | --- | --- | --- | --- |
@@ -29,12 +29,12 @@ Clasificación: **AP** = Autoritativa protegida · **OL** = Operación ordinaria
 | Ground recovery: pase → `recoverGroundDropTransaction(scene, id, deps, { authority })` → TC → `reconcileGroundDropReceipt` | receipt `Scene.setFlag(groundCommandReceipts)` | en cola (`receipt:scene.setFlag`) | AP | A6 | R7 ground ×2, R5 Ground |
 | Ground: débito del Item fuente (vivo y recovery) → `withReservationOwnerDeleteAuthorization` | `Actor.deleteEmbeddedDocuments("Item")` | `authoritativeWrite` (`ground:source-item.deleteEmbeddedDocuments`) | AP | A6 | g3a/g3b (sin sonda de relevo propia) |
 | Ground: lifecycle/repair/ledger (`GroundLifecycleService`, `GroundReconciliationService`, `SharedReservationLedger`) | `Scene.setFlag` (authority/public), ledger | `assertAuthority`/`authorityContext` en el servicio (R5) | AP (sin probe) | A3 | g1b*, g3b0 |
-| Movimiento: consumo `applyMovementConsumptionAuthoritative` (P1-A) → persistencia de turnState | turnState (`Combat.update`/flags del combatiente) | objetivo: `authoritativeWrite`/cola con el `{ authority }` del TC tras cada `fromUuid` | AP | A5 | sonda Codex P1-A |
-| Movimiento: `token.update` / rollback en `reconcile` y vivo | `TokenDocument.update` (Scene embebido) | objetivo: `authoritativeWrite(scope, "movement:token.update")` | AP | A5 | R6-M1..M4 |
-| Movimiento: renuncia / `completeGrantedMovementAuthoritative` / grants | turnState | objetivo: idem | AP | A5 | R6-M* |
-| Turno: `actor.update` (turn-system.js) | `Actor.update` | objetivo: frontera si ruta autoritativa; OL si contrato vivo sin contexto | AP/OL | A5 | — |
-| Cierre MP (P1-B): close-pending → débitos/reembolsos → cancelled/errores/reintentos | `Combat.update` (estado de cierre), receipts, `Actor.update` (MP) | objetivo: toda publicación del cierre por `authoritativeWrite` con el scope; intención y decisión GM persistidas se conservan; reanudación idempotente | AP | A5 | sonda Codex P1-B |
-| Presentación (PR #5): `recoverPendingActionPresentation(pa, combat, { assertAuthority, authority })` | `ChatMessage.create` / `message.update` / `persistPendingAction` (`Combat.update`) | objetivo: `authoritativeWrite` tras cada `fromUuid`/render; `persistPendingAction` en cola | AP | A5 | R6-8, PR #5 #1-#8 |
+| Movimiento: consumo (P1-A) `executeMovementTransaction`/`recoverMovementTransactions` → TC → `applyMovementConsumptionAuthoritative` → `fromUuid` → `commitTurn/Granted/Reaction*Authoritative` → `writeTurnState` | turnState (`setFlag` del combatiente) | `authoritativeWrite(scope, "turnState:setFlag")` con el `{ authority }` propagado | AP | A5 | R7-M1 (sonda Codex), R7-M2/M3/M7 |
+| Movimiento: `token.update` en `reconcile` y rollback por fallo | `TokenDocument.update` (Scene embebido) | `token:update` / `token:update:rollback` (rollback omitido si se perdió la autoridad) | AP | A5 | R6-M1..M4, R7-M1/M3 |
+| Movimiento: grants, renuncia y avance de turno → `writeMovementGrantLedger` / `advanceTurnOnce` → `combat.nextTurn` | grant ledger `setFlag`, marca `turnAdvance`, `Combat.nextTurn` | `grantedMovement:setFlag`, `turnAdvance:setFlag`, `combat:nextTurn` (AP); `turnAdvance:release-own-mark` (ED, libera sólo su propia marca si el relevo impidió el `nextTurn`) | AP/ED | A5 | R7-M4/M5 |
+| Turno: `updatePreparationFlags` → `actor.update` (preparación) y `advanceTurnOnce` sin authority (rutas de acción/turno fuera de R7) | `Actor.update`, flags de turno | fuera de las rutas R7; allowlist clasificada en `authority-boundary-guardrails-movement` | OL | A5 | R7-G2 |
+| Cierre MP (P1-B, PR #5): `cancelResolvedDamageAuthoritative` (scope heredado o `liveAuthorityScope`) → `closeRecoveryRequiredDamage` → receipts MP → publicación | runtime PendingAction (`Combat.update`), receipts MP, broadcast, card, completar turno | `pendingAction:runtime` (en cola), `receipt:mp-reconcile`, `receipt:mp-resolution`, `pendingAction:broadcast`, `chatMessage:update:resolution`, `turn:complete-resolved-action`; ante pérdida se lanza y la copia local vuelve a lo persistido (`restorePendingActionFromRuntime`) | AP | A5 | R7-MP1 (sonda Codex), MP2..MP8 |
+| Presentación (PR #5): `recoverPendingActionPresentation(pa, combat, { assertAuthority, authority })` → `createPendingActionMessage`/`createResolutionMessage`/`mtrolCreateRollMessage`/`persistPendingAction` | `ChatMessage.create`, `message.update`, `Combat.update` | `authoritativeWrite` tras cada `fromUuid`/render/animación; `persistPendingAction` en cola | AP | A5 | R6 #1..#8, chat-roll-write-guard-r6, guardrails-core |
 | Recovery: `setFlag/unsetFlag` directos | — | ninguno en módulos A6 (guardrail) | — | A6 | guardrail |
 | Notificaciones `ui.notifications` | UI local | no es persistencia | OL | A6 | R6-1 |
 | `RuntimeRepository.markAuthority` (sin llamadores) | `Combat.update` | en cola sin guard | OL | A6 | — |
