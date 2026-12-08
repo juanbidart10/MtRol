@@ -49,9 +49,9 @@ function pair(groundId) {
 }
 function setup() {
   injector.reset();
-  const scene = { id: "scene-a", flags: {}, writes: [],
+  const scene = { id: "scene-a", flags: {}, writes: [], staleWrites: [],
     getFlag(scope, key) { return this.flags[scope]?.[key]; },
-    async setFlag(scope, key, value) { this.writes.push(key); this.flags[scope] ??= {}; this.flags[scope][key] = structuredClone(value); return value; } };
+    async setFlag(scope, key, value) { this.writes.push(key); if (injector.relayed) this.staleWrites.push(key); this.flags[scope] ??= {}; this.flags[scope][key] = structuredClone(value); return value; } };
   const resolveScene = id => (id === scene.id ? scene : null);
   const repository = new GroundPersistencePrimitive({
     publicStorage: new GroundSceneFlagStorage({ flagKey: GROUND_PUBLIC_FLAG, recordKind: "public", resolveScene }),
@@ -67,37 +67,59 @@ const relayAfterGuard = (validate, nth = 1) => {
   return () => { validate(); if (++calls === nth) queueMicrotask(() => injector.relay()); return true; };
 };
 
-test("R8-G1 sonda Codex: relevo tras el guard de updateAuthority ⇒ sin Scene.setFlag", async () => {
+// Invariante: ningún Scene.setFlag se inicia después del relevo. Con la frontera
+// R8 la validación es síncrona e inmediatamente anterior a setFlag: el relevo
+// programado tras el guard llega cuando la escritura ya se envió (pre-relevo).
+test("R8-G1 sonda Codex: relevo en la continuación del guard de updateAuthority ⇒ ningún setFlag tras el relevo", async () => {
   const fx = setup();
   const groundId = ids();
   await fx.repository.create(pair(groundId), { assertAuthority: fx.validate });
-  const before = fx.scene.writes.length;
   const uninstall = injector.install();
   try {
-    await assert.rejects(fx.repository.updateAuthority("scene-a", groundId, { position: { x: 5, y: 5 } },
-      { assertAuthority: relayAfterGuard(fx.validate) }), isStale);
+    await fx.repository.updateAuthority("scene-a", groundId, { position: { x: 5, y: 5 } },
+      { assertAuthority: relayAfterGuard(fx.validate) }).catch(error => { if (!isStale(error)) throw error; });
   } finally { uninstall(); }
-  assert.equal(fx.scene.writes.length, before, "escritura real no iniciada");
+  assert.equal(injector.relayed, true);
+  assert.deepEqual(fx.scene.staleWrites, [], "escritura real iniciada con autoridad caducada");
   assert.deepEqual(injector.startedAfterRelay(), []);
+});
+
+test("R8-G1b relevo mientras la operación espera en la cola ⇒ rechazo en la frontera, sin setFlag", async () => {
+  const fx = setup();
+  const groundId = ids();
+  await fx.repository.create(pair(groundId), { assertAuthority: fx.validate });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const original = fx.scene.setFlag;
+  fx.scene.setFlag = async function (...args) { fx.scene.setFlag = original; const sent = original.apply(this, args); await gate; return sent; };
+  const first = fx.repository.updatePublic("scene-a", groundId, { visibility: GROUND_VISIBILITY.HIDDEN }, { assertAuthority: fx.validate });
+  const second = fx.repository.updateAuthority("scene-a", groundId, { position: { x: 6, y: 6 } }, { assertAuthority: fx.validate });
+  await new Promise(resolve => setImmediate(resolve));
+  injector.relay();
+  release();
+  await first;
+  await assert.rejects(second, isStale);
+  assert.deepEqual(fx.scene.staleWrites, []);
   assert.equal(fx.scene.flags.mtrol[GROUND_AUTHORITY_FLAG].records[groundId].position.x, 100);
 });
 
-test("R8-G2 updatePublic y replacePublicProjection: relevo tras el guard ⇒ sin escritura pública", async () => {
+test("R8-G2 updatePublic y replacePublicProjection: relevo tras el guard ⇒ ningún setFlag tras el relevo", async () => {
   const fx = setup();
   const groundId = ids();
   await fx.repository.create(pair(groundId), { assertAuthority: fx.validate });
-  const before = fx.scene.writes.length;
-  await assert.rejects(fx.repository.updatePublic("scene-a", groundId, { position: { x: 7, y: 7 } },
-    { assertAuthority: relayAfterGuard(fx.validate) }), isStale);
+  const swallowStale = error => { if (!isStale(error)) throw error; };
+  await fx.repository.updatePublic("scene-a", groundId, { position: { x: 7, y: 7 } },
+    { assertAuthority: relayAfterGuard(fx.validate) }).catch(swallowStale);
+  assert.deepEqual(fx.scene.staleWrites, []);
   injector.restore();
   const fresh = authorityService.createWriteContext();
   const revisions = fx.repository.readWithRevisions("scene-a", groundId).revisions;
-  await assert.rejects(fx.repository.replacePublicProjection("scene-a", groundId, { ...pair(groundId).publicProjection, position: { x: 9, y: 9 } }, {
+  await fx.repository.replacePublicProjection("scene-a", groundId, { ...pair(groundId).publicProjection }, {
     expectedPublicRevision: revisions.public, expectedAuthorityRevision: revisions.authority,
     assertAuthority: relayAfterGuard(() => authorityService.validateWriteContext(fresh))
-  }), isStale);
-  assert.equal(fx.scene.writes.length, before);
-  assert.equal(fx.scene.flags.mtrol[GROUND_PUBLIC_FLAG].records[groundId].position.x, 100);
+  }).catch(swallowStale);
+  assert.equal(injector.relayed, true);
+  assert.deepEqual(fx.scene.staleWrites, [], "ninguna escritura pública tras el relevo");
 });
 
 test("R8-G3 create: relevo entre la escritura authority y la pública ⇒ la pública no se inicia", async () => {
@@ -106,8 +128,11 @@ test("R8-G3 create: relevo entre la escritura authority y la pública ⇒ la pú
   const uninstall = injector.install();
   try {
     // El primer guard (authority) pasa y su continuación persiste; el relevo cae antes de la pública.
-    await assert.rejects(fx.repository.create(pair(groundId), { assertAuthority: relayAfterGuard(fx.validate, 2) }), isStale);
+    await fx.repository.create(pair(groundId), { assertAuthority: relayAfterGuard(fx.validate, 1) })
+      .catch(error => { if (!isStale(error)) throw error; });
   } finally { uninstall(); }
+  assert.equal(injector.relayed, true);
+  assert.deepEqual(fx.scene.staleWrites, [], "la escritura pública no se inicia tras el relevo");
   assert.deepEqual(fx.scene.writes, [GROUND_AUTHORITY_FLAG], "sólo la escritura previa al relevo");
   assert.deepEqual(injector.startedAfterRelay(), []);
   assert.ok(injector.startedBeforeRelay().some(entry => entry.label === "ground:authority:scene.setFlag"));
@@ -122,7 +147,7 @@ test("R8-G4 Primary vigente: las cuatro rutas persisten normalmente y quedan en 
     await fx.repository.updateAuthority("scene-a", groundId, { position: { x: 1, y: 1 } }, { assertAuthority: fx.validate });
     await fx.repository.updatePublic("scene-a", groundId, { position: { x: 1, y: 1 } }, { authority: createAuthorityScope(fx.context) });
     const revisions = fx.repository.readWithRevisions("scene-a", groundId).revisions;
-    await fx.repository.replacePublicProjection("scene-a", groundId, { ...pair(groundId).publicProjection, position: { x: 2, y: 2 } }, {
+    await fx.repository.replacePublicProjection("scene-a", groundId, { ...pair(groundId).publicProjection, position: { x: 1, y: 1 } }, {
       expectedPublicRevision: revisions.public, expectedAuthorityRevision: revisions.authority, assertAuthority: fx.validate
     });
   } finally { uninstall(); }
@@ -136,4 +161,14 @@ test("R8-G5 sin contexto (contrato ordinario previo): escribe sin probe autorita
   await fx.repository.create(pair(groundId));
   await fx.repository.updatePublic("scene-a", groundId, { position: { x: 3, y: 3 } });
   assert.equal(fx.scene.writes.length, 3);
+});
+
+test("R8-G6 guardrail: ningún repositorio con cola valida con `await` del guard antes de escribir", async () => {
+  const { readFileSync } = await import("node:fs");
+  const files = ["scripts/ground/ground-repository.js", "scripts/ground/ground-receipt-scope.js",
+    "scripts/runtime/runtime-repository.js", "scripts/runtime/actor-runtime-repository.js"];
+  for (const file of files) {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /await\s+(assertAuthority|writeGuard)\s*(\?\.)?\(/, `${file}: await del guard antes de persistir`);
+  }
 });

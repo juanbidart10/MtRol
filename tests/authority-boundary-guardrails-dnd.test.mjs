@@ -40,6 +40,7 @@ const MODULES = {
   "scripts/runtime/runtime-repository.js": { allow: [] },
   "scripts/runtime/actor-runtime-repository.js": { allow: [] },
   "scripts/ground/ground-receipt-scope.js": { allow: [] },
+  "scripts/ground/ground-repository.js": { allow: [] },
   "scripts/runtime/persistence-boundary.js": { allow: [] },
   "scripts/runtime/equipment-commands.js": { allow: [] },
   "scripts/core/ready.js": { allow: [] },
