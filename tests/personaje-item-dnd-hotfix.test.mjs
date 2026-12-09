@@ -72,6 +72,11 @@ const {
   classifyItemDropData
 } = await import("../scripts/sheets/actors/personaje-sheet.js");
 
+// DND-01 R2: las mutaciones de equipamiento pasan por el Primary GM.
+const { createEquipmentAuthorityHarness } =
+  await import("./equipment-authority-fixture.mjs");
+const equipmentAuthority = createEquipmentAuthorityHarness();
+
 const { calcularCargaActor } = await import("../scripts/core/mtrol-carry-weight.js");
 
 const SLOT_IDS = [
@@ -145,7 +150,7 @@ function createActor(items, equipped = {}) {
   };
 
   for (const item of items) item.parent = actor;
-  return actor;
+  return equipmentAuthority.register(actor);
 }
 
 function dropEvent(data, { slot = "", inventory = false } = {}) {

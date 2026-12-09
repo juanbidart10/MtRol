@@ -1,4 +1,5 @@
 import { replayCompactReceipt } from "./receipt-store.js";
+import { AuthorityScope, documentedException, resolveAuthorityScope } from "./authority-boundary.js";
 
 function clone(value) {
   if (globalThis.foundry?.utils?.deepClone) return foundry.utils.deepClone(value);
@@ -13,6 +14,12 @@ export class TransactionRecoveryRequiredError extends Error {
     this.reason = reason;
     this.reasonCode = "RECOVERY_REQUIRED";
   }
+}
+
+/** R5: pérdida de autoridad del contrato createWriteContext/validateWriteContext. */
+export function isAuthorityLoss(error) {
+  return error?.name === "AuthorityBoundaryError" &&
+    ["AUTHORITY_CONTEXT_STALE", "NOT_PRIMARY_GM", "WRITE_CONTEXT_MISSING"].includes(error?.reasonCode);
 }
 
 export class TransactionCoordinator {
@@ -70,7 +77,9 @@ export class TransactionCoordinator {
     }
   }
 
-  async amendCompletedResult(scope, transactionId, mutator) {
+  // R7: `options` ({ authority } | { writeGuard }) es aditivo; sin él, contrato
+  // ordinario previo (enmienda del resultado de un receipt ya completado).
+  async amendCompletedResult(scope, transactionId, mutator, options = {}) {
     const { store, target } = this.resolveStore(scope);
     return store.update(target, transactionId, receipt => {
       if (receipt.status !== "completed") {
@@ -78,7 +87,7 @@ export class TransactionCoordinator {
       }
       receipt.result = clone(mutator(clone(receipt.result)));
       return receipt.result;
-    });
+    }, options);
   }
 
   async execute(scope, {
@@ -90,6 +99,7 @@ export class TransactionCoordinator {
     reconcile = null,
     serializationKey = null
     ,authorityContext = null,
+    authority = null,
     fingerprint = null
   } = {}) {
     if (!transactionId || typeof apply !== "function") {
@@ -115,16 +125,26 @@ export class TransactionCoordinator {
       if (existing && this.recoveryKey(scope, existing.command, existing) !== resourceKey) {
         throw Object.assign(new Error("El transactionId pertenece a otro Actor."), { reasonCode: "TRANSACTION_CONFLICT" });
       }
-      const assertAuthority = () => authorityContext
-        ? this.authority?.validateWriteContext(authorityContext)
-        : true;
+      // R7: un único AuthorityScope por operación. `authority` (scope) o la
+      // forma R5/R6 `authorityContext` (validada con el AuthorityService del TC,
+      // contrato previo intacto). Sin ninguno: contrato ordinario sin contexto.
+      const authScope = authority instanceof AuthorityScope
+        ? authority
+        : authorityContext
+          ? resolveAuthorityScope({ assertAuthority: () => this.authority?.validateWriteContext(authorityContext) })
+          : null;
+      const effectiveContext = authorityContext ?? authScope?.context ?? null;
+      const assertAuthority = authScope ? authScope.assert : () => true;
+      // R5/R7: con scope, cada escritura del receipt se re-valida en la
+      // frontera, dentro de la cola del repositorio (justo antes de persistir).
+      const guarded = authScope ? { writeGuard: authScope.writeGuard, authority: authScope } : {};
+      operationScope = authScope;
       const checkpoint = async (name, data = {}) => {
-        assertAuthority();
         return store.update(target, transactionId, receipt => {
           receipt.checkpoints ??= {};
           receipt.checkpoints[name] = { at: Date.now(), ...clone(data) };
           return receipt;
-        });
+        }, guarded);
       };
       const compactReplay = replayCompactReceipt(existing);
       if (compactReplay.handled) return clone(compactReplay.result);
@@ -132,8 +152,7 @@ export class TransactionCoordinator {
       if (existing && !(existing.status === "failed" &&
           ["no-effects", "rolled-back"].includes(existing.failureSafety))) {
         if (existing.status === "applied" && existing.result != null) {
-          assertAuthority();
-          await store.complete(target, transactionId, existing.result);
+          await store.complete(target, transactionId, existing.result, guarded);
           return clone(existing.result);
         }
         if (typeof reconcile === "function") {
@@ -143,20 +162,33 @@ export class TransactionCoordinator {
           if (recoveryInput.result?.reasonCode === "RECOVERY_REQUIRED" &&
               recoveryInput.result?.status === "recovery-required") recoveryInput.result = null;
           const recovered = await reconcile(recoveryInput, {
+            authority: authScope,
             assertAuthority,
-            authorityContext,
+            authorityContext: effectiveContext,
             checkpoint,
             transactionId
           });
           if (recovered?.resolved) {
-            assertAuthority();
-            await store.complete(target, transactionId, recovered.result);
+            await store.complete(target, transactionId, recovered.result, guarded);
             return clone(recovered.result);
           }
         }
-        await store.transition(target, transactionId, "recovery-required", {
-          recoveryReason: existing.recoveryReason ?? "interrupted-or-ambiguous"
-        });
+        // R6: recovery autoritativo (con contexto). Con la autoridad caducada no
+        // se escribe `recovery-required`: el receipt queda intacto para el
+        // Primary siguiente y se informa la pérdida de autoridad. Si el estado
+        // durable ya es `recovery-required` no hay nada que persistir (G0 retry).
+        // R7: la validación corre en la frontera, dentro de la cola (writeGuard),
+        // justo antes de persistir. Sin contexto: contrato previo, sin cambios.
+        try {
+          await store.transition(target, transactionId, "recovery-required", {
+            recoveryReason: existing.recoveryReason ?? "interrupted-or-ambiguous"
+          }, guarded);
+        } catch (error) {
+          if (authScope && existing.status === "recovery-required" && isAuthorityLoss(error)) {
+            throw new TransactionRecoveryRequiredError(transactionId);
+          }
+          throw error;
+        }
         throw new TransactionRecoveryRequiredError(transactionId);
       }
       if (existing?.status === "failed") return clone(existing.result);
@@ -166,24 +198,20 @@ export class TransactionCoordinator {
       await store.begin(target, transactionId, {
         command,
         fingerprint,
-        authorityContext: clone(authorityContext)
-      });
-      assertAuthority();
-      await store.transition(target, transactionId, "prepared", clone(metadata));
+        authorityContext: clone(effectiveContext)
+      }, guarded);
+      await store.transition(target, transactionId, "prepared", clone(metadata), guarded);
       let applyEntered = false;
       try {
         const prepared = prepare ? await prepare() : null;
-        assertAuthority();
         await store.transition(target, transactionId, "applying", {
           prepared: clone(prepared),
           checkpoints: {}
-        });
+        }, guarded);
         applyEntered = true;
-        const result = await apply({ prepared, checkpoint, transactionId, assertAuthority });
-        assertAuthority();
-        await store.transition(target, transactionId, "applied", { result: clone(result) });
-        assertAuthority();
-        await store.complete(target, transactionId, result);
+        const result = await apply({ prepared, checkpoint, transactionId, assertAuthority, authority: authScope, authorityContext: effectiveContext });
+        await store.transition(target, transactionId, "applied", { result: clone(result) }, guarded);
+        await store.complete(target, transactionId, result, guarded);
         return clone(result);
       } catch (error) {
         if (store.get(target, transactionId)?.status === "completed") {
@@ -191,13 +219,19 @@ export class TransactionCoordinator {
         }
         let needsRecovery = applyEntered && error?.transactionNoEffects !== true && error?.transactionRolledBack !== true;
         try {
-          await store.update(target, transactionId, receipt => {
+          // G0 (excepción documentada): la operación viva interrumpida marca SU
+          // propio receipt sin validar autoridad, para no perder la evidencia de
+          // efectos ya enviados. Nunca degrada un receipt completado.
+          await documentedException("receipt:g0-live-interrupted", () => store.update(target, transactionId, receipt => {
           const hasCheckpoint = Object.keys(receipt.checkpoints ?? {}).length > 0;
           const safelyRolledBack = error?.transactionRolledBack === true;
           needsRecovery ||= hasCheckpoint && !safelyRolledBack;
           // A durable applied result is sufficient evidence for receipt-only
           // completion. Never destroy it just because the final ACK failed.
           if (receipt.status === "applied" && receipt.result != null) return receipt;
+          // R6: nunca degradar un receipt ya completado (p. ej. por el Primary
+          // siguiente) desde la operación viva interrumpida.
+          if (receipt.status === "completed") return receipt;
           receipt.status = needsRecovery ? "recovery-required" : "failed";
           receipt.failureSafety = needsRecovery ? null : safelyRolledBack ? "rolled-back" : "no-effects";
           receipt.recoveryReason = needsRecovery ? error.message : null;
@@ -211,7 +245,7 @@ export class TransactionCoordinator {
             reasonCode: needsRecovery ? "RECOVERY_REQUIRED" : "TRANSACTION_FAILED"
           };
           return receipt;
-          });
+          }));
         } catch (persistenceError) {
           needsRecovery = true;
           (this.logger?.errorOnce ?? this.logger?.error)?.call(this.logger, "RECOVERY", "failed to persist transaction failure", {
@@ -238,6 +272,7 @@ export class TransactionCoordinator {
       ? `${target.uuid ?? target.id ?? target.scopeId ?? "runtime"}:${serializationKey}`
       : null);
     const previous = queueKey ? this.operationQueues.get(queueKey) ?? Promise.resolve() : Promise.resolve();
+    let operationScope = null;
     const operation = previous.catch(() => undefined).then(run);
     this.inFlight.set(scopeKey, { operation, command, resourceKey });
     if (queueKey) this.operationQueues.set(queueKey, operation);
@@ -248,7 +283,10 @@ export class TransactionCoordinator {
       if (queueKey && this.operationQueues.get(queueKey) === operation) {
         this.operationQueues.delete(queueKey);
       }
+      // R7: con scope, la compactación también cruza la frontera (un fallo de
+      // autoridad queda aislado en compactAfterOperation, sin escribir).
       await store.compactAfterOperation?.(target, {
+        ...(operationScope ? { writeGuard: operationScope.writeGuard, authority: operationScope } : {}),
         isTransactionInFlight: candidateId => {
           const candidateKey = `${target.uuid ?? target.id ?? target.scopeId ?? "runtime"}:${candidateId}`;
           return this.inFlight.has(candidateKey);

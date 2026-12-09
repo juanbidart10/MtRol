@@ -34,6 +34,11 @@ const {
   destroyEquippedItem
 } = await import("../scripts/items/item-destruction-engine.js");
 
+// DND-01 R2: las mutaciones de equipamiento pasan por el Primary GM.
+const { createEquipmentAuthorityHarness } =
+  await import("./equipment-authority-fixture.mjs");
+const equipmentAuthority = createEquipmentAuthorityHarness();
+
 const SLOT_IDS = [
   "cabeza",
   "cuello",
