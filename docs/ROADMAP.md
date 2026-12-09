@@ -5,8 +5,8 @@ Aprobado por Dirección Técnica el 2026-12-06 (D06). Cada ola requiere GO expl�
 | Ola | Alcance | Objetivos | Criterio de cierre | Estado |
 | --- | --- | --- | --- | --- |
 | 0 | Fundación y baseline | 1 | Suite 0 fail, CI, `develop`, protección de `main`, docs centrales | Cerrada (QA PASS Codex, `develop@7c88237`) |
-| 1 | CORE-01 delay de críticos + D&D interno | 2, 3 | Cadena crítica validada en Foundry con 2 cuentas sin duplicados; D&D interno sin pérdidas | En QA R7 (ver STATUS) |
-| 2 | Certificación de Ground destructivo G3B.1 | 3, 4 | G3B.1 ya implementado (v1.4.3, 23/23 PASS): no reimplementar. Certificar runtime GM/jugador, persistencia tras reload, ACK perdido, contención Ground/Trade, matriz F0-F15, cambios de Primary GM y recovery durable. Garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor | Pendiente |
+| 1 | CORE-01 delay de críticos + D&D interno | 2, 3 | Cadena crítica validada en Foundry con 2 cuentas sin duplicados; D&D interno sin pérdidas | **Cerrada** 2026-12-09 (`develop@196159e`, CI 48416234005; DSN-VIS-01 pendiente aceptado) |
+| 2 | Certificación de Ground destructivo G3B.1 | 3, 4 | G3B.1 ya implementado (v1.4.3, 23/23 PASS): no reimplementar. Certificar runtime GM/jugador, persistencia tras reload, ACK perdido, contención Ground/Trade, matriz F0-F15, cambios de Primary GM y recovery durable. Garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor | Brief preparado (`docs/briefs/wave2-plat01-g3b1.md`): PLAT-01 primero. Requiere GO |
 | 3 | Pickup, stacks, inventario y transferencias | 4, 5, 6 | Conservación de cantidades en todos los caminos (G3B.2, pickup, transferencias) | Pendiente |
 | 4 | Comercio, combate y habilidades | 6, 7 | Flujos de trade y combate certificados | Pendiente |
 | 5 | UI/UX, herramientas GM, rendimiento y modernización | 8, 9 | Perfiles de rendimiento, checklist de seguridad, archivos gigantes partidos | Pendiente |
@@ -16,7 +16,7 @@ Aprobado por Dirección Técnica el 2026-12-06 (D06). Cada ola requiere GO expl�
 Rechazar equipados y actores sintéticos; PENDING invisible para jugadores; `TransactionCoordinator` único dueño del recibo; conservación de cantidades; recovery obligatorio; una sola autoridad transaccional. G3B.3 (equipados, sintéticos) fuera del MVP.
 
 ## Evolución arquitectónica (Protocol V2, sin implementar ahora)
-Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar reglas de juego. No se inician durante el cierre de Ola 1.
+Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar reglas de juego. Ola 1 cerrada; se inician sólo con GO de cada ola.
 | ID | Mejora | Ola | Depende de |
 | --- | --- | --- | --- |
 | AR02 | Fronteras de escritura y autoridad obligatorias (extender ADR 0001 a todas las rutas autoritativas) | 2–4, incremental por dominio | Integración de R7 |

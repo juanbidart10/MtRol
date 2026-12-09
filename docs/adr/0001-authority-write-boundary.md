@@ -1,6 +1,6 @@
 # ADR 0001 — Frontera de escritura autoritativa
 
-ESTADO: Propuesta, en QA (PR #5 y PR #6, Ola 1 R7). Pasa a Aceptada al integrarse en `develop`.
+ESTADO: Aceptada (integrada en `develop` 2026-12-09, PR #5 `c02da32` y PR #6 `48c5be4`). Ampliada en R8 (Ground, `persistAtBoundary`) y R9 (época monotónica de autoridad en `AuthorityService.observeAuthority`).
 FECHA: 2026-12-08
 
 CONTEXTO: los relevos de Primary GM durante esperas asincrónicas permitían que el GM anterior escribiera con autoridad caducada (QA R5–R6). Los guards en llamadores no cubrían escrituras transitivas.

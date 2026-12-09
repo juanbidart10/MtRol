@@ -41,6 +41,8 @@ Delegación Ola 1 R6 (cierre transversal de autoridad): MASTER implementó en PR
 
 Delegaciones Ola 1 R7–R8 (fronteras autoritativas): contrato compartido `scripts/runtime/authority-boundary.js` y `tests/helpers/authority-fault-injection.mjs` de MASTER, idénticos en PR #5 y PR #6 (no divergir). R7: A6 adoptó la frontera en `scripts/items/equipment-engine.js` (recovery) y `scripts/runtime/ground-commands.js` (recovery); A5 en `scripts/combat/turn-system.js` y `movement-service.js` (rama `wave1/r7-a5-dnd`, integrada por MASTER). R8: MASTER corrigió `scripts/ground/ground-repository.js` (alcance A3/A6, autonomía MASTER–Codex).
 
+Delegaciones Ola 1 R9–R12 (registro de cierre): R9 MASTER en `scripts/core/authority-service.js` y `scripts/core/ready.js` (A6). R10 MASTER (alcance A5) en `scripts/runtime/recovery-coordinator.js` (A6: excluye `movement.*` del paso genérico). R11–R12 MASTER (alcance A5) en `scripts/runtime/transaction-commands.js` (A6: identidad `movement.transactionId`), `scripts/combat/turn-system.js`, `scripts/combat/movement-service.js` y nuevo `scripts/combat/token-position.js` (A5; ADR 0002).
+
 Si un patrón de tests de un agente coincide con un archivo listado para otro, gana la lista explícita. Un test que ejercita módulos de dos agentes lo edita solo su dueño de la tabla; el otro pide el cambio por handoff.
 
 Reglas: un archivo, un dueño por ola. `system.json`, `lang/`, el núcleo de `scripts/runtime/` y `personaje-sheet.js` no se tocan en paralelo. Un cambio fuera de tu ownership va como pedido en tu handoff, no como commit.
