@@ -3,6 +3,7 @@ import {
   mtrolPrepareChatRolls,
   mtrolRestoreRolls
 } from "../rolls/chat-rolls.js";
+import { authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
 
 export const REACTION_MOVEMENT_ACTION = "mtrol-close-reaction-movement";
 
@@ -10,11 +11,20 @@ export function escapeHTML(value) {
   return foundry.utils.escapeHTML(String(value ?? ""));
 }
 
-export async function createPendingActionMessage(pendingAction) {
+// R6 autoridad: `assertAuthority` (opcional, lanza si la autoridad del pase de
+// recovery caducó) se valida tras cada await y justo antes de cada escritura.
+// R7: también `{ authority }` (AuthorityScope); la escritura pasa por la frontera
+// `authoritativeWrite`. Sin scope: contrato previo de la oposición viva.
+function presentationWrite(scope, label, write) {
+  return scope ? authoritativeWrite(scope, label, write) : write();
+}
+
+export async function createPendingActionMessage(pendingAction, { assertAuthority = null, authority = null } = {}) {
+  const scope = resolveAuthorityScope({ authority, assertAuthority });
   const actor = pendingAction.sourceActorUuid
     ? await fromUuid(pendingAction.sourceActorUuid)
     : null;
-  return ChatMessage.create({
+  return presentationWrite(scope, "chatMessage:create:pending", () => ChatMessage.create({
     user: pendingAction.sourceUserId ?? game.user?.id,
     speaker: actor ? ChatMessage.getSpeaker({ actor }) : undefined,
     content: buildResolutionContent(pendingAction, pendingAction.result),
@@ -23,7 +33,7 @@ export async function createPendingActionMessage(pendingAction) {
       transactionId: pendingAction.createTransactionId ?? null,
       presentationType: "opposition-pending"
     } }
-  });
+  }));
 }
 
 export function findPendingActionMessage(pendingActionId, presentationType) {
@@ -69,6 +79,8 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     : p.status === "resolving" ? "Resolviendo oposición"
     : damageAvailable ? "Esperando lanzamiento de daño"
     : p.damage?.status === "rolling" ? "Lanzando daño"
+    : p.damage?.status === "recovery-required" ? "Daño requiere revisión del GM"
+    : p.damage?.status === "close-pending" ? "Cierre de daño pendiente (GM)"
     : movementAvailable ? "Esperando movimiento o renuncia" : "Resuelta";
   const winner = result ? (result.success ? source : target) : null;
   const winnerItem = result ? (result.success ? p.sourceItemName : p.responseItemName ?? p.defenseItemName) : null;
@@ -99,13 +111,33 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     : "";
   const error = damageAvailable && p.damage?.error ? "<p>No se pudo completar el daño. Reintentá el lanzamiento o solicitá revisión del GM.</p>" : "";
   const shield = p.shieldWear?.destroyed ? `<p>${escapeHTML(p.shieldWear.shieldName)} se rompe y queda destruido.</p>` : "";
-  const closed = p.damage?.status === "cancelled" ? "<p>Daño cancelado por GM.</p>"
+  // CORE-01 R3: resultado desconocido ⇒ sin botón de lanzar (no se repite);
+  // el GM revisa y cierra.
+  const damageRecovery = p.damage?.status === "recovery-required"
+    ? `<p>Resultado del daño desconocido: no se repetirá automáticamente. El GM debe revisar y cerrar.</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${escapeHTML(p.id)}">CERRAR DAÑO (GM)</button>` : "";
+  // CORE-01 R5: cierre iniciado con el MP de la resolución sin resolver; el
+  // GM decide sólo si la evidencia durable no alcanza.
+  const pid = escapeHTML(p.id);
+  const closeState = p.damage?.closure?.state;
+  const damageClosePending = p.damage?.status === "close-pending"
+    ? closeState === "awaiting-gm-mp-decision"
+      ? `<p>Cierre pendiente: no hay evidencia durable del débito MP de la resolución. El GM debe decidir (no se reembolsa ni se descuenta MP).</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}" data-mp-decision="debited">MP FUE DEBITADO</button>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}" data-mp-decision="not-debited">MP NO FUE DEBITADO</button>`
+      : `<p>Cierre pendiente (${escapeHTML(closeState ?? "en curso")}): el recibo MP de la resolución no está resuelto.</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}">REINTENTAR CIERRE (GM)</button>`
+    : "";
+  const closed = p.damage?.status === "cancelled"
+    ? p.damage?.cancellationReason === "gm-recovery-closed"
+      ? "<p>Daño cerrado por GM tras revisión.</p>"
+      : "<p>Daño cancelado por GM.</p>"
     : p.damage?.rolled === true ? "<p>Lanzamiento de daño completado.</p>" : "";
   return `<div class="mtrol-chat-card"><h2>OPOSICIÓN · ${escapeHTML(status)}</h2>
     <p><strong>${escapeHTML(source)} — ${escapeHTML(p.sourceItemName)}</strong><br>Resultado: ${escapeHTML(p.attackerRoll?.total ?? "—")}
     ${p.declaredMode ? `<br>Modo: ${escapeHTML(MODE_LABELS[p.declaredMode] ?? "Modo declarado")}` : ""}
     <br>Consecuencia configurada: ${escapeHTML(CONSEQUENCE_LABELS[p.resolutionResult] ?? "Resultado aplicado")}</p>
-    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${shield}${closed}</div>`;
+    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${damageClosePending}${shield}${closed}</div>`;
 }
 
 function appendRestoredRollEntries(entries, serializedRolls, label) {
@@ -130,7 +162,8 @@ export async function createInvalidDefenseMessage(actor, message) {
   });
 }
 
-export async function createResolutionMessage(pendingAction, result) {
+export async function createResolutionMessage(pendingAction, result, { assertAuthority = null, authority = null } = {}) {
+  const scope = resolveAuthorityScope({ authority, assertAuthority });
   const actor = pendingAction.sourceActorUuid ? await fromUuid(pendingAction.sourceActorUuid) : null;
   const target = pendingAction.targetActorUuid ? await fromUuid(pendingAction.targetActorUuid) : null;
   pendingAction.sourceActorName = actor?.name ?? "Atacante";
@@ -138,11 +171,13 @@ export async function createResolutionMessage(pendingAction, result) {
   const chatRolls = await prepareResolutionChatRolls(pendingAction, result);
   const existing = game.messages?.get?.(pendingAction.resolutionMessageId ?? pendingAction.pendingMessageId);
   if (existing) {
+    scope?.assert();
     pendingAction.resolutionMessageId = existing.id;
-    return existing.update({ content: buildResolutionContent(pendingAction, result, chatRolls.html),
+    return presentationWrite(scope, "chatMessage:update:resolution", () => existing.update({
+      content: buildResolutionContent(pendingAction, result, chatRolls.html),
       rolls: chatRolls.rolls,
       flags: { ...(existing.flags ?? {}), mtrol: { ...(existing.flags?.mtrol ?? {}),
-        presentationType: "opposition-resolution", damageStatus: pendingAction.damage?.status ?? "unavailable" } } });
+        presentationType: "opposition-resolution", damageStatus: pendingAction.damage?.status ?? "unavailable" } } }));
   }
   const sourceItem = actor?.items?.get?.(pendingAction.sourceItemId) ?? null;
   const resolutionState = ["attacker-fumble", "defender-fumble"].includes(result.reason)
@@ -151,6 +186,7 @@ export async function createResolutionMessage(pendingAction, result) {
        pendingAction.attackerRoll?.isCritical === true || pendingAction.defenderRoll?.isCritical === true)
       ? "critical"
       : "normal";
+  scope?.assert();
   const message = await mtrolCreateRollMessage({
     user: pendingAction.sourceUserId ?? game.user?.id,
     speaker: actor ? ChatMessage.getSpeaker({ actor }) : undefined,
@@ -171,7 +207,7 @@ export async function createResolutionMessage(pendingAction, result) {
       presentationType: "opposition-resolution",
       damageStatus: pendingAction.damage?.status ?? "unavailable"
     } }
-  });
+  }, scope ? { mtrolAuthority: scope } : {});
   pendingAction.resolutionMessageId = message?.id ?? null;
   return message;
 }
