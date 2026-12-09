@@ -53,6 +53,7 @@ import {
   resolveAuthorityScope
 } from "../runtime/authority-boundary.js";
 import { traceMovement } from "./movement-trace.js";
+import { persistedPoint } from "./token-position.js";
 import { installCombatTracker } from "./turn-tracker-adapter.js";
 import { advanceTurnOnce, clearTurnAdvanceLocks } from "./turn-advance-service.js";
 import {
@@ -1075,11 +1076,13 @@ export async function grantMovementFromResolvedRoll(actor, resolution) {
 
 function movementCost(tokenDocument, changes = {}) {
   const grid = tokenDocument?.parent?.grid ?? globalThis.canvas?.scene?.grid ?? {};
+  // R12: desde la posición persistida, no desde el valor animado.
+  const origin = persistedPoint(tokenDocument);
   return measureGridSpaces({
-    fromX: tokenDocument?.x,
-    fromY: tokenDocument?.y,
-    toX: changes.x ?? tokenDocument?.x,
-    toY: changes.y ?? tokenDocument?.y,
+    fromX: origin.x,
+    fromY: origin.y,
+    toX: changes.x ?? origin.x,
+    toY: changes.y ?? origin.y,
     gridSize: grid.size ?? globalThis.canvas?.grid?.size ?? 1
   });
 }
@@ -1087,12 +1090,32 @@ function movementCost(tokenDocument, changes = {}) {
 function movementCollides(tokenDocument, changes = {}) {
   const token = tokenDocument?.object;
   if (!token?.checkCollision || !token?.center) return false;
-  const destination = {
-    x: Number(token.center.x) + Number(changes.x ?? tokenDocument.x) - Number(tokenDocument.x),
-    y: Number(token.center.y) + Number(changes.y ?? tokenDocument.y) - Number(tokenDocument.y)
-  };
+  // R12: origen y destino desde la posición persistida (x/y preparados están
+  // animados). Con TokenDocument#getCenterPoint se calculan con datos explícitos;
+  // sin él (dobles), se traslada el centro del objeto. El origin sólo se explicita
+  // cuando lo animado difiere de lo persistido: si coinciden, el origen por
+  // defecto de Foundry ya es el mismo punto.
+  const persisted = persistedPoint(tokenDocument);
+  const to = { x: Number(changes.x ?? persisted.x), y: Number(changes.y ?? persisted.y) };
+  const animated = persisted.x !== Number(tokenDocument.x) || persisted.y !== Number(tokenDocument.y);
+  let origin;
+  let destination;
+  if (typeof tokenDocument.getCenterPoint === "function") {
+    const center = point => tokenDocument.getCenterPoint({ x: point.x, y: point.y });
+    origin = center(persisted);
+    destination = center(to);
+    origin = { x: Number(origin.x), y: Number(origin.y) };
+    destination = { x: Number(destination.x), y: Number(destination.y) };
+  } else {
+    origin = {
+      x: Number(token.center.x) + persisted.x - Number(tokenDocument.x),
+      y: Number(token.center.y) + persisted.y - Number(tokenDocument.y)
+    };
+    destination = { x: origin.x + to.x - persisted.x, y: origin.y + to.y - persisted.y };
+  }
+  const collisionOptions = animated ? { origin, type: "move", mode: "any" } : { type: "move", mode: "any" };
   try {
-    return token.checkCollision(destination, { type: "move", mode: "any" }) === true;
+    return token.checkCollision(destination, collisionOptions) === true;
   } catch (error) {
     logger.warn("MOVEMENT", "Foundry movement collision check failed", { error });
     return false;
@@ -1101,11 +1124,12 @@ function movementCollides(tokenDocument, changes = {}) {
 
 export function validateTurnMovement(tokenDocument, changes, options = {}, userId = game.user?.id) {
   const contextAtEntry = getTurnContext();
+  const origin = persistedPoint(tokenDocument);
   const entryState = getCombatantTurnState(contextAtEntry.combatant);
   traceMovement("MOVEMENT_PREUPDATE_ENTER", {
     userId, actorUuid: tokenDocument?.actor?.uuid, tokenUuid: tokenDocument?.uuid,
-    originX: tokenDocument?.x, originY: tokenDocument?.y,
-    destinationX: changes?.x ?? tokenDocument?.x, destinationY: changes?.y ?? tokenDocument?.y,
+    originX: origin.x, originY: origin.y, preparedX: tokenDocument?.x, preparedY: tokenDocument?.y,
+    destinationX: changes?.x ?? origin.x, destinationY: changes?.y ?? origin.y,
     baseBefore: entryState.baseMovementRemaining, extraBefore: entryState.extraMovementRemaining,
     movementSpentBefore: entryState.movementSpent,
     metadataFound: Boolean(options?.mtrolTurnMovement), internal: options?.mtrolMovementInternal === true
@@ -1158,8 +1182,8 @@ export function validateTurnMovement(tokenDocument, changes, options = {}, userI
       turn: context.turn,
       actorUuid: tokenDocument.actor.uuid,
       tokenUuid: tokenDocument.uuid,
-      from: { x: Number(tokenDocument.x), y: Number(tokenDocument.y) },
-      to: { x: Number(changes.x ?? tokenDocument.x), y: Number(changes.y ?? tokenDocument.y) },
+      from: { x: origin.x, y: origin.y },
+      to: { x: Number(changes.x ?? origin.x), y: Number(changes.y ?? origin.y) },
       cost
     };
     return true;
@@ -1176,8 +1200,8 @@ export function validateTurnMovement(tokenDocument, changes, options = {}, userI
       pendingActionId: available.state.pendingActionId,
       actorUuid: tokenDocument.actor.uuid,
       tokenUuid: tokenDocument.uuid,
-      from: { x: Number(tokenDocument.x), y: Number(tokenDocument.y) },
-      to: { x: Number(changes.x ?? tokenDocument.x), y: Number(changes.y ?? tokenDocument.y) },
+      from: { x: origin.x, y: origin.y },
+      to: { x: Number(changes.x ?? origin.x), y: Number(changes.y ?? origin.y) },
       cost
     };
     return true;
@@ -1220,8 +1244,8 @@ export function validateTurnMovement(tokenDocument, changes, options = {}, userI
     combatantId: available.combatant.id,
     round: context.round,
     turn: context.turn,
-    from: { x: Number(tokenDocument.x), y: Number(tokenDocument.y) },
-    to: { x: Number(changes.x ?? tokenDocument.x), y: Number(changes.y ?? tokenDocument.y) },
+    from: { x: origin.x, y: origin.y },
+    to: { x: Number(changes.x ?? origin.x), y: Number(changes.y ?? origin.y) },
     cost
   };
   localMovementReservations.set(available.combatant.id, {
@@ -1255,8 +1279,9 @@ function getReservedTurnMovement(tokenDocument, changes = {}, userId = game.user
   if (!movement || reservation.tokenUuid !== tokenDocument?.uuid || reservation.userId !== userId) return null;
   if (movement.combatId !== context.combatId || movement.combatantId !== combatant.id ||
       movement.round !== context.round || movement.turn !== context.turn) return null;
-  const destinationX = Number(changes.x ?? tokenDocument?.x);
-  const destinationY = Number(changes.y ?? tokenDocument?.y);
+  const persisted = persistedPoint(tokenDocument);
+  const destinationX = Number(changes.x ?? persisted.x);
+  const destinationY = Number(changes.y ?? persisted.y);
   if (destinationX !== Number(movement.to?.x) || destinationY !== Number(movement.to?.y)) return null;
   return movement;
 }
