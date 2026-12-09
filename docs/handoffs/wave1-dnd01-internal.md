@@ -345,3 +345,20 @@ RISKS:
 NEXT: QA Codex R9; runtime: validar recuperación manual de TURN-P2-01/PRES-P2-01.
 BLOCKERS: NONE
 ```
+
+## R10 Movimiento multijugador — corrección 7kA5 (A5, MASTER)
+```
+TASK: R10 Movimiento multijugador (receipt huérfano 7kA5WQm09HrGkzRH)
+REVISION: R10
+BASE_SHA: composición 5fb050f · DND a864340 → 5b787c2 (RED) → HEAD
+HEAD_SHA: ver reporte MASTER
+STATUS: PARTIAL (7kA5 corregido; timeout POSITION_SYNC oAZ34kY8EU05h3z3 sin causa raíz, sin cambios)
+DELTA:
+- scripts/runtime/recovery-coordinator.js: recoverTransactionReceipts excluye `movement.*`. Su dueño es recoverMovementTransactions (re-ejecución por transactionId vía TC: se une a la operación viva o reconcilia la interrumpida). Antes, un pase de recovery durante un movement.commit vivo lo marcaba recovery-required/authority-restarted-during-transaction y quedaba huérfano.
+- tests/recovery-live-movement-r10.test.mjs (4): R10-1 commit/renounce vivo + pase genérico → receipt intacto, una aplicación, completed; R10-2 interrumpidos (processing/prepared/applying/applied) quedan para el paso de movimiento; R10-3 dominios no-movimiento sin cambios. RED 3/4 en 5b787c2.
+TESTS: focalizados movimiento/recovery 154/0; suite 1777/1776/0/1.
+CONTRACTS: autoridad R9 intacta; POSITION_SYNC sin cambios; sin nuevas escrituras.
+RISKS: receipts de movimiento interrumpidos ya no los notifica el paso genérico; los notifica recoverMovementTransactions si no reconcilia.
+NEXT: QA Codex R10; runtime: prueba discriminante del timeout (traza sólo en Primary, pestaña Gm-A al frente).
+BLOCKERS: NONE
+```

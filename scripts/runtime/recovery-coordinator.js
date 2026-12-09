@@ -133,7 +133,11 @@ export class RecoveryCoordinator {
     const completedIds = [];
     const requiredIds = [];
     for (const receipt of Object.values(runtime.receipts ?? {})) {
-      if (!/^(?:(?:damage|resource|consumable|movement|state|orb)\.|opposition\.(?:activation|response-activation)$)/.test(String(receipt?.command ?? ""))) continue;
+      // R10: `movement.*` queda fuera: su dueño es recoverMovementTransactions
+      // (re-ejecución idempotente por transactionId vía TransactionCoordinator,
+      // que se une a la operación viva en curso). Marcarlo aquí degradaba un
+      // movimiento VIVO (esperando POSITION_SYNC) a recovery-required huérfano.
+      if (!/^(?:(?:damage|resource|consumable|state|orb)\.|opposition\.(?:activation|response-activation)$)/.test(String(receipt?.command ?? ""))) continue;
       if (receipt.status === "applied" && receipt.result) {
         guard();
         await store.complete(target, receipt.transactionId, receipt.result, guarded);
