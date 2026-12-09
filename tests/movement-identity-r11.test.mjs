@@ -331,3 +331,37 @@ test("MOV-03-6 la colisión se evalúa desde el centro persistido", async () => 
   assert.deepEqual(calls[0].origin, { x: 150, y: 50 });
   assert.deepEqual(calls[0].destination, { x: 250, y: 50 });
 });
+
+test("MOV-03-7 con TokenDocument#getCenterPoint, origen y destino se calculan con datos persistidos explícitos", async () => {
+  const fx = fixture();
+  fx.token.x = 0; fx.token.y = 0;
+  fx.token._source = { x: 100, y: 0 };
+  fx.token.getCenterPoint = ({ x, y }) => ({ x: x + 50, y: y + 50, elevation: 0 });
+  const calls = [];
+  fx.token.object = {
+    center: { x: 999, y: 999 }, // irrelevante cuando hay getCenterPoint
+    checkCollision(destination, opts) { calls.push({ destination, origin: opts?.origin ?? null }); return true; }
+  };
+  assert.equal(validateTurnMovement(fx.token, { x: 200 }, {}, "owner"), false, "pared en el trayecto persistido");
+  assert.deepEqual(calls[0], { destination: { x: 250, y: 50 }, origin: { x: 150, y: 50 } });
+});
+
+test("MOV-03-8 movimientos consecutivos con animación pendiente consumen cada cuadro una vez", async () => {
+  const fx = fixture();
+  fx.token.x = 0; fx.token.y = 0;
+  fx.token._source = { x: 0, y: 0 };
+  const run = async to => {
+    const options = {};
+    assert.equal(validateTurnMovement(fx.token, { x: to }, options, "owner"), true);
+    fx.token._source.x = to; // Foundry persiste; la animación local no avanza (x sigue en 0)
+    await commitTurnMovement(fx.token, options, "owner", { x: to });
+    return options.mtrolTurnMovement.transactionId;
+  };
+  const first = await run(100);
+  const second = await run(0);
+  assert.notEqual(first, second);
+  assert.equal(fx.first.flags.mtrol.turnState.movementSpent, 2);
+  assert.equal(fx.first.flags.mtrol.turnState.baseMovementRemaining + fx.first.flags.mtrol.turnState.extraMovementRemaining, 0);
+  assert.deepEqual(receiptsOf(fx).map(r => r.status), ["completed", "completed"]);
+  assert.equal(validateTurnMovement(fx.token, { x: 100 }, {}, "owner"), false, "límite respetado");
+});
