@@ -60,8 +60,18 @@ function point(value, label) {
   return { x, y };
 }
 
+// R11 MOV-03: en Foundry v13+/v14 los valores preparados x/y del TokenDocument
+// están animados (la API exige usar `_source` para la posición no animada). Las
+// decisiones autoritativas (confirmación, mismatch, rollback, reconciliación)
+// leen la posición persistida; sin `_source` (dobles de test) se usa x/y.
+function persistedPosition(token) {
+  const source = token?._source;
+  return source && source.x !== undefined && source.y !== undefined ? source : token;
+}
+
 function at(token, position) {
-  return Number(token?.x) === Number(position?.x) && Number(token?.y) === Number(position?.y);
+  const persisted = persistedPosition(token);
+  return Number(persisted?.x) === Number(position?.x) && Number(persisted?.y) === Number(position?.y);
 }
 
 function onReservedPath(token, from, to) {
@@ -69,8 +79,8 @@ function onReservedPath(token, from, to) {
   const fromY = Number(from?.y);
   const toX = Number(to?.x);
   const toY = Number(to?.y);
-  const tokenX = Number(token?.x);
-  const tokenY = Number(token?.y);
+  const tokenX = Number(persistedPosition(token)?.x);
+  const tokenY = Number(persistedPosition(token)?.y);
   if (![fromX, fromY, toX, toY, tokenX, tokenY].every(Number.isFinite)) return false;
   const dx = toX - fromX;
   const dy = toY - fromY;
@@ -168,7 +178,9 @@ async function waitForAuthoritativeTokenPosition(token, {
   const waitedMs = Date.now() - startedAt;
   traceMovement("MOVEMENT_WAIT_TIMEOUT", {
     transactionId, actorUuid: token?.actor?.uuid, tokenUuid: token?.uuid,
-    waitElapsedMs: waitedMs, primaryGMX: authoritativeToken?.x, primaryGMY: authoritativeToken?.y,
+    waitElapsedMs: waitedMs, primaryGMX: persistedPosition(authoritativeToken)?.x,
+    primaryGMY: persistedPosition(authoritativeToken)?.y,
+    preparedX: authoritativeToken?.x, preparedY: authoritativeToken?.y,
     destinationX: to?.x, destinationY: to?.y, pollCount, waitMaxMs: boundedTimeoutMs,
     terminalReason: "POSITION_SYNC_TIMEOUT"
   });
@@ -367,8 +379,8 @@ export async function executeMovementTransaction(payload = {}, {
               synchronizationWaitedMs: synchronization.waitedMs,
               synchronizationTimeoutMs: synchronization.timeoutMs,
               synchronizationPollCount: synchronization.pollCount,
-              observedX: synchronization.token?.x ?? null,
-              observedY: synchronization.token?.y ?? null
+              observedX: persistedPosition(synchronization.token)?.x ?? null,
+              observedY: persistedPosition(synchronization.token)?.y ?? null
             }
           );
         }
@@ -397,8 +409,8 @@ export async function executeMovementTransaction(payload = {}, {
               transactionNoEffects: true,
               synchronizationWaitedMs: synchronization.waitedMs,
               synchronizationPollCount: synchronization.pollCount,
-              observedX: authoritativeToken?.x ?? null,
-              observedY: authoritativeToken?.y ?? null
+              observedX: persistedPosition(authoritativeToken)?.x ?? null,
+              observedY: persistedPosition(authoritativeToken)?.y ?? null
             }
           );
         }

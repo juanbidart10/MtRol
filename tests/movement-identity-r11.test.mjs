@@ -67,6 +67,7 @@ configureTurnActionIntegration(game.mtrol.actions);
 const { transactionCoordinator } = await import("../scripts/runtime/runtime-foundation.js");
 const { dispatchTransactionSocketCommand } = await import("../scripts/runtime/transaction-commands.js");
 const { handleSocketResponse } = await import("../scripts/core/socket-requests.js");
+const { getReceiptFromRuntime } = await import("../scripts/runtime/receipt-store.js");
 function makeActor() {
   const actor = {
     id: `actor-${++id}`,

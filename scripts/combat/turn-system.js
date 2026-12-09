@@ -1615,7 +1615,7 @@ export async function commitTurnMovement(tokenDocument, options = {}, userId = g
       const response = await requestPrimaryGM("mtrolCommitGrantedMovement", {
         tokenUuid: tokenDocument.uuid,
         movement: grantedMovement
-      });
+      }, { transactionId: grantedMovement.transactionId });
       if (!response.ok || response.result?.commandResult?.ok === false) {
         throw new Error(response.error ?? response.result?.commandResult?.humanReason ?? "No se pudo persistir el movimiento concedido.");
       }
@@ -1637,7 +1637,7 @@ export async function commitTurnMovement(tokenDocument, options = {}, userId = g
       const response = await requestPrimaryGM("mtrolCommitReactionMovement", {
         tokenUuid: tokenDocument.uuid,
         movement: reactionMovement
-      });
+      }, { transactionId: reactionMovement.transactionId });
       if (!response.ok || response.result?.commandResult?.ok === false) {
         throw new Error(response.error ?? response.result?.commandResult?.humanReason ?? "No se pudo cerrar el movimiento reactivo.");
       }
@@ -1669,10 +1669,12 @@ export async function commitTurnMovement(tokenDocument, options = {}, userId = g
       tokenUuid: tokenDocument.uuid, originX: movement.from?.x, originY: movement.from?.y,
       destinationX: movement.to?.x, destinationY: movement.to?.y, distance: movement.cost
     });
+    // R11 MOV-02: el envelope viaja con la identidad lógica del movimiento (la
+    // misma que ejecuta el hook updateToken del Primary), no con un id aleatorio.
     const response = await requestPrimaryGM("mtrolCommitTurnMovement", {
       tokenUuid: tokenDocument.uuid,
       movement
-    });
+    }, { transactionId: movement.transactionId });
     if (!response.ok || response.result?.commandResult?.ok === false) {
       throw new Error(response.error ?? response.result?.commandResult?.humanReason ?? "No se pudo persistir el movimiento.");
     }
