@@ -382,3 +382,22 @@ RISKS: validateTurnMovement (P1) sigue midiendo el costo desde x/y preparados; c
 NEXT: QA Codex R11; runtime: movimiento P1 ordinario (1 receipt, consumo 1, x=_source en 5 clientes), incl. Gm-A en segundo plano.
 BLOCKERS: NONE
 ```
+
+## R12 Corrección focalizada P1 — validación inicial desde posición animada (A5, MASTER)
+```
+TASK: R12 validación inicial de movimiento coherente con el estado documental
+REVISION: R12
+BASE_SHA: composición 9c921a5 · DND 810da0a → db6d4b2 + RED2 (RED) → HEAD
+HEAD_SHA: ver reporte MASTER
+STATUS: READY_FOR_QA (pendiente runtime)
+DELTA:
+- Causa (Codex Gate 2): validateTurnMovement medía distancia/costo y armaba from/to desde x/y preparados (animados). Con 800→900 pendiente (x=800, _source=900) el retorno a 800 costaba 0 y salía antes de colisión y reserva: 2 cuadros, gasto 1.
+- scripts/combat/token-position.js (nuevo): persistedPosition/persistedPoint (_source, fallback x/y); movement-service lo importa (sin cambio de comportamiento R11).
+- turn-system.js: movementCost, from/to de TURN/GRANTED/REACTION, traza (originX persistido + preparedX), getReservedTurnMovement (fallback de destino) y movementCollides usan la posición persistida. Colisión: origen y destino con TokenDocument#getCenterPoint sobre datos persistidos explícitos (fallback: traslado del centro del objeto); `origin` sólo se explicita si animado ≠ persistido.
+- tests/movement-identity-r11 +5 (MOV-03-4..8): retorno con animación pendiente reserva costo 1 desde _source; sin restante se rechaza; colisión desde el centro persistido (con y sin getCenterPoint); consecutivos consumen 2 con 2 receipts y respetan el límite. RED 5/5 contra 810da0a.
+TESTS: r11 11/0; suite 1788/1787/0/1; composición y CI: ver reporte MASTER.
+CONTRACTS: MOV-01/02/03, R9 y delta R10 intactos; permisos y límites sin cambios.
+RISKS: getCenterPoint usa width/height preparados (no animados en el flujo de movimiento).
+NEXT: QA Codex R12; runtime: 800→900 con P1 en segundo plano y retorno inmediato → gasto 2; pared con animación pendiente.
+BLOCKERS: NONE
+```

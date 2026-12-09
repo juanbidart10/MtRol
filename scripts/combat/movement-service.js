@@ -13,6 +13,7 @@ import { transactionCoordinator } from "../runtime/runtime-foundation.js";
 import { isPrimaryActiveGM } from "../core/socket-requests.js";
 import { logger } from "../utils/logger.js";
 import { traceMovement } from "./movement-trace.js";
+import { persistedPosition } from "./token-position.js";
 import {
   authoritativeWrite,
   isAuthorityLoss,
@@ -58,15 +59,6 @@ function point(value, label) {
   const y = Number(value?.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`Posición ${label} inválida.`);
   return { x, y };
-}
-
-// R11 MOV-03: en Foundry v13+/v14 los valores preparados x/y del TokenDocument
-// están animados (la API exige usar `_source` para la posición no animada). Las
-// decisiones autoritativas (confirmación, mismatch, rollback, reconciliación)
-// leen la posición persistida; sin `_source` (dobles de test) se usa x/y.
-function persistedPosition(token) {
-  const source = token?._source;
-  return source && source.x !== undefined && source.y !== undefined ? source : token;
 }
 
 function at(token, position) {
