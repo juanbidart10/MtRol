@@ -292,3 +292,42 @@ test("MOV-03-3 rechazo con persistido fuera de origen revierte aunque el valor a
   assert.deepEqual(fx.token._source, { x: 0, y: 0 }, "rollback sobre la posición persistida");
   assert.equal(fx.first.flags.mtrol.turnState.movementSpent, 0);
 });
+
+// R11b (Codex Gate 2 @9c921a5): con la animación de 800→900 pendiente (x=800,
+// _source.x=900), un update ordinario de vuelta a 800 medía costo 0 desde el
+// valor animado y salía antes de colisión/reserva: 2 cuadros recorridos, gasto 1.
+test("MOV-03-4 validación inicial mide desde la posición persistida con animación pendiente", async () => {
+  const fx = fixture();
+  fx.token.x = 0; fx.token.y = 0;
+  fx.token._source = { x: 100, y: 0 };
+  const options = {};
+  assert.equal(validateTurnMovement(fx.token, { x: 0 }, options, "owner"), true);
+  const movement = options.mtrolTurnMovement;
+  assert.ok(movement, "el retorno a la casilla animada es un movimiento real con reserva");
+  assert.equal(movement.cost, 1);
+  assert.deepEqual(movement.from, { x: 100, y: 0 });
+  assert.deepEqual(movement.to, { x: 0, y: 0 });
+});
+
+test("MOV-03-5 sin movimiento restante, el retorno desde la posición persistida se rechaza", async () => {
+  const fx = fixture();
+  Object.assign(fx.first.flags.mtrol.turnState, { baseMovementRemaining: 0, extraMovementRemaining: 0, movementSpent: 2 });
+  fx.token.x = 0; fx.token.y = 0;
+  fx.token._source = { x: 100, y: 0 };
+  assert.equal(validateTurnMovement(fx.token, { x: 0 }, {}, "owner"), false);
+});
+
+test("MOV-03-6 la colisión se evalúa desde el centro persistido", async () => {
+  const fx = fixture();
+  fx.token.x = 0; fx.token.y = 0;
+  fx.token._source = { x: 100, y: 0 };
+  const calls = [];
+  fx.token.object = {
+    center: { x: 50, y: 50 }, // centro del valor animado
+    checkCollision(destination, opts) { calls.push({ destination, origin: opts?.origin ?? null }); return false; }
+  };
+  assert.equal(validateTurnMovement(fx.token, { x: 200 }, {}, "owner"), true);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].origin, { x: 150, y: 50 });
+  assert.deepEqual(calls[0].destination, { x: 250, y: 50 });
+});
