@@ -128,6 +128,7 @@ import { registerStateCommands } from "../runtime/state-commands.js";
 import { registerProgressionCommands } from "../runtime/progression-commands.js";
 import { registerActionCommands } from "../runtime/action-commands.js";
 import { registerOrbCommands } from "../runtime/orb-commands.js";
+import { registerEquipmentCommands } from "../runtime/equipment-commands.js";
 import { registerNarrativeCapabilityCommands } from "../runtime/narrative-capability-commands.js";
 import { mtrolRoll } from "../rolls/mtrol-rolls.js";
 import { authorityService } from "./authority-service.js";
@@ -279,6 +280,7 @@ export async function initMtrol() {
   registerProgressionCommands();
   registerActionCommands();
   registerOrbCommands();
+  registerEquipmentCommands();
   registerNarrativeCapabilityCommands();
   registerOppositionChatHandler();
   registerResolvedDamageChatHandler();
