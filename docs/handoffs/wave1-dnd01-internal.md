@@ -362,3 +362,23 @@ RISKS: receipts de movimiento interrumpidos ya no los notifica el paso genérico
 NEXT: QA Codex R10; runtime: prueba discriminante del timeout (traza sólo en Primary, pestaña Gm-A al frente).
 BLOCKERS: NONE
 ```
+
+## R11 Consistencia del movimiento (A5, MASTER)
+```
+TASK: R11 MOV-02 identidad única · MOV-03 convergencia de posición
+REVISION: R11
+BASE_SHA: composición d400522 · DND ae34c0d → 4e73487 (RED) → HEAD
+HEAD_SHA: ver reporte MASTER
+STATUS: READY_FOR_QA (pendiente revalidación runtime)
+DELTA:
+- MOV-02 (causa): requestPrimaryGM generaba un transactionId aleatorio para el envelope; dispatchTransactionSocketCommand lo priorizaba sobre movement.transactionId, que el hook updateToken del Primary ya ejecutaba → dos receipts y, con convergencia normal, doble consumo.
+  turn-system.js: commit TURN/GRANTED/REACTION envía { transactionId: movement.transactionId }. transaction-commands.js: en movement.* la identidad es payload.movement.transactionId; un envelope distinto se une a la misma operación (TC).
+- MOV-03 (causa): Foundry v13+/v14 anima los valores preparados x/y del TokenDocument (la API exige `_source` para la posición no animada). La espera, el mismatch, el rollback y la reconciliación comparaban el valor animado: con animación detenida (pestaña en segundo plano) vencía el timeout y el rollback se omitía (prepared=origen) dejando _source en destino sin consumo; con prepared=destino y persistido en origen se confirmaba y consumía sin moverse.
+  movement-service.js: persistedPosition(token) (_source, fallback x/y) en at/onReservedPath; observed*/traza de timeout reportan persistido y preparado. POSITION_SYNC (plazo, polling, timeout) sin cambios.
+- tests/movement-identity-r11.test.mjs (6): MOV-02-1..3, MOV-03-1..3. RED 5/6 en 4e73487.
+TESTS: focalizados movimiento/recovery 71/0 + r11 6/0; suite 1783/1782/0/1.
+CONTRACTS: R9 y delta R10 intactos; validaciones/permisos sin cambios; sin escrituras nuevas.
+RISKS: validateTurnMovement (P1) sigue midiendo el costo desde x/y preparados; con una animación previa en curso podría medir desde un punto intermedio (no observado; fuera de alcance).
+NEXT: QA Codex R11; runtime: movimiento P1 ordinario (1 receipt, consumo 1, x=_source en 5 clientes), incl. Gm-A en segundo plano.
+BLOCKERS: NONE
+```
