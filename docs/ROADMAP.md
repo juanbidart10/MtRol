@@ -5,7 +5,7 @@ Aprobado por Dirección Técnica el 2026-12-06 (D06). Cada ola requiere GO expl�
 | Ola | Alcance | Objetivos | Criterio de cierre | Estado |
 | --- | --- | --- | --- | --- |
 | 0 | Fundación y baseline | 1 | Suite 0 fail, CI, `develop`, protección de `main`, docs centrales | Cerrada (QA PASS Codex, `develop@7c88237`) |
-| 1 | CORE-01 delay de críticos + D&D interno | 2, 3 | Cadena crítica validada en Foundry con 2 cuentas sin duplicados; D&D interno sin pérdidas | En curso (GO condicionado 2026-12-06) |
+| 1 | CORE-01 delay de críticos + D&D interno | 2, 3 | Cadena crítica validada en Foundry con 2 cuentas sin duplicados; D&D interno sin pérdidas | En QA R7 (ver STATUS) |
 | 2 | Certificación de Ground destructivo G3B.1 | 3, 4 | G3B.1 ya implementado (v1.4.3, 23/23 PASS): no reimplementar. Certificar runtime GM/jugador, persistencia tras reload, ACK perdido, contención Ground/Trade, matriz F0-F15, cambios de Primary GM y recovery durable. Garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor | Pendiente |
 | 3 | Pickup, stacks, inventario y transferencias | 4, 5, 6 | Conservación de cantidades en todos los caminos (G3B.2, pickup, transferencias) | Pendiente |
 | 4 | Comercio, combate y habilidades | 6, 7 | Flujos de trade y combate certificados | Pendiente |
@@ -15,5 +15,27 @@ Aprobado por Dirección Técnica el 2026-12-06 (D06). Cada ola requiere GO expl�
 ## Políticas Ground MVP (D04)
 Rechazar equipados y actores sintéticos; PENDING invisible para jugadores; `TransactionCoordinator` único dueño del recibo; conservación de cantidades; recovery obligatorio; una sola autoridad transaccional. G3B.3 (equipados, sintéticos) fuera del MVP.
 
+## Evolución arquitectónica (Protocol V2, sin implementar ahora)
+Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar reglas de juego. No se inician durante el cierre de Ola 1.
+| ID | Mejora | Ola | Depende de |
+| --- | --- | --- | --- |
+| AR02 | Fronteras de escritura y autoridad obligatorias (extender ADR 0001 a todas las rutas autoritativas) | 2–4, incremental por dominio | Integración de R7 |
+| AR05 | Harness multijugador automatizado (= PLAT-01) | 2 | — |
+| AR04 | Máquinas de estados explícitas (PendingAction, recibos, cierre MP, Ground); incluye cerrar TURN-P2-01 y PRES-P2-01 con un reconciliador de turno/presentación | 3–4 | AR02 |
+| AR08 | Versionado de esquemas y migraciones | 3 | — |
+| AR03 | Catálogo oficial, compendios y contenido por datos | 4 | AR08 |
+| AR01 | Desacoplar reglas de Foundry (núcleo puro testeable) | 4–5 | AR04 |
+| AR06 | JSDoc y tipado estático progresivo (sin TypeScript masivo) | 5 | — |
+| AR07 | Rendimiento, escalabilidad y retención de datos (incluye PERF-01) | 5 | AR04 |
+| AR09 | ApplicationV2 y Design System MTROL | 5 | AR06 |
+
+## Tareas de plataforma posteriores
+| ID | Tarea | Ola | Notas |
+| --- | --- | --- | --- |
+| PLAT-01 | Harness permanente de certificación multijugador sobre el entorno aislado existente: mundo automático, selección de SHA, backup/restore, arranque controlado, sesiones reutilizables, usuarios CDP identificados, fixtures, fault injection, relevos de Primary, invariantes, evidencias automáticas | 2 (antes de certificar G3B.1) | Sin credenciales en el repo, sin reconstruir el entorno, sin tocar mundos originales. Brief CRÍTICO con revisión preventiva |
+| PLAT-02 | Registro de métricas por revisión (tiempos, iteraciones, defectos, retrabajo, tokens si la herramienta los da) | continuo | Línea base en STATUS |
+| PLAT-03 | Guardrail de ownership: test que compara archivos tocados por rama contra el brief/AGENTS.md | 2 | Reutiliza tests de guardrails |
+| PLAT-04 | Guardrail de documentación: STATUS con SHAs existentes, handoffs con bloque incremental válido | 2 | Estático, bajo riesgo |
+
 ## Deuda registrada
-Ver tabla en `docs/STATUS.md` (PERF-01, EOL-01, ASSET-01, VER-01). Otros: archivos basura en la raíz (`ntent .system.json -Raw  ConvertFrom-Json`, `README.txt` del orbe, `.codex-spell-v9-validation/`) y archivos > 1800 líneas (`personaje-sheet.js`, `action-engine.js`, `turn-system.js`).
+Ver tabla en `docs/STATUS.md`.

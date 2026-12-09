@@ -1,23 +1,31 @@
 # Handoff — wave<N>/<tarea>
 
-Agente: A? · Rama: `wave<N>/<tarea>` · PR: #? · Base: `develop@<sha>`
+Una entrada por revisión, la más reciente arriba. Solo el delta: no repetir historia ni pegar código; referenciar archivo:línea, símbolos y commits.
 
-## Resultado
-Veredicto: PASS | PARTIAL | BLOCKED — una frase.
+```
+TASK: <id>
+REVISION: R<n>
+BASE_SHA: <último SHA certificado o entregado>
+HEAD_SHA: <sha>
+STATUS: <TAREA>_READY_FOR_QA | PARTIAL | BLOCKED
+DELTA:
+- cambios desde la última entrega (archivo:símbolo, commit RED → GREEN)
+TESTS:
+- Focalizados: <archivos> N/N
+- Regresión: npm test → T tests / P pass / F fail / S skip @ <sha>
+- CI: <run id> <resultado> @ <sha> (y composición si aplica)
+CONTRACTS:
+- invariantes afectadas / fronteras de escritura
+RISKS:
+- riesgos residuales y alcance de la garantía
+NEXT:
+- próxima acción
+BLOCKERS:
+- NONE | descripción concreta
+```
 
-## Cambios
-- `ruta/archivo.js`: qué y por qué (1 línea).
-
-## Tests
-- Rojos antes: `<test>` → motivo.
-- Suite: `npm test` → N tests, P pass, F fail, S skip (delta vs STATUS).
-
-## Contratos y riesgos
-- Invariantes tocados, riesgos residuales, pedidos fuera de ownership.
-
-## Runtime Foundry requerido
-- [ ] Paso de validación para Juan (GM / jugador).
-
-## QA Codex
-Veredicto: PASS | CHANGES_REQUIRED | BLOCKED
-Hallazgos:
+QA (Codex):
+```
+QA: PASS | CHANGES_REQUIRED | BLOCKED @ <sha auditado>
+HALLAZGOS: [P0|P1|P2] archivo:línea — invariante — reproducción
+```
