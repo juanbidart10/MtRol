@@ -4,8 +4,8 @@ Contrato: `docs/briefs/wave2-plat01a-preflight.md` (R5, PREVENTIVE_QA_PASS). Có
 
 ## 1. Preparación (una vez)
 1. **Entorno autorizado** (`tools/qa/plat01a.authorized.json`, versionado, sólo cambia por PR + QA):
-   - `authorizedDataPath`: `C:\FoundryRuntime\MtRolR3`, el DataPath sintético que figura en `docs/runtime/dnd01-runtime-certification.md`. Debe ser su ruta **canónica**.
-   - `authorizedWorlds`: **vacío** en este PR. Hay que agregar `{ "<worldId>": "C:\\FoundryRuntime\\MtRolR3\\Data\\worlds\\<worldId>" }` por PR. Hasta entonces todo comando termina en `UNAUTHORIZED_ENVIRONMENT`.
+   - `authorizedDataPath`: `C:\FoundryRuntime\MtRolR3` (canónica, verificada por Codex en Windows, QA R1).
+   - `authorizedWorlds`: `mtrol-dnd-runtime` → `C:\FoundryRuntime\MtRolR3\Data\worlds\mtrol-dnd-runtime` (verificado por Codex en Windows con realpath y world.json, QA R1). Agregar otro mundo requiere PR + QA.
    - `profilesRoot`: `C:\FoundryRuntime\ChromeProfiles`.
 2. **Config local fuera del repo**:
    - Copiar `tools/qa/plat01a.config.example.json` a, por ejemplo, `C:\FoundryRuntime\QA\plat01a.config.json` y completar el SHA, el `worldId`, la escena y los `userId`.

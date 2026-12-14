@@ -1,6 +1,8 @@
 {
   "schema": "plat01a-authorized/1",
   "authorizedDataPath": "C:\\FoundryRuntime\\MtRolR3",
-  "authorizedWorlds": {},
+  "authorizedWorlds": {
+    "mtrol-dnd-runtime": "C:\\FoundryRuntime\\MtRolR3\\Data\\worlds\\mtrol-dnd-runtime"
+  },
   "profilesRoot": "C:\\FoundryRuntime\\ChromeProfiles"
 }
