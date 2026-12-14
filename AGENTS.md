@@ -91,7 +91,7 @@ Antes de delegar: dependencias, contratos y archivos compartidos, bloqueos, cami
 
 ## Flujo por tarea
 1. MASTER clasifica el riesgo y publica el brief (`docs/briefs/wave<N>-<tarea>.md`). CRÍTICO con decisión arquitectónica: revisión preventiva de Codex sobre el brief antes de implementar.
-2. El agente crea rama + worktree, commitea el test rojo (RED) y luego la corrección (GREEN). Tests focalizados durante la implementación; `npm test` completo al entregar.
+2. El agente crea rama + worktree, commitea el test rojo (RED) y luego la corrección (GREEN). Testing escalonado (L0–L2 durante la implementación, L3 por CI al entregar; ver «Testing escalonado»).
 3. Handoff incremental (`docs/handoffs/TEMPLATE.md`) por revisión: solo el delta, con SHAs exactos.
 4. Codex audita y agrega su veredicto al handoff (o al PR): PASS / CHANGES_REQUIRED / BLOCKED.
 5. MASTER integra solo con QA PASS + CI verde + baseline sin regresiones + autorización. Actualiza `docs/STATUS.md`.
@@ -110,12 +110,34 @@ Se escala a Dirección Técnica solo: cambios arquitectónicos, conflictos de co
 - Cada hallazgo: severidad (P0/P1/P2), reproducción determinista, archivo:línea, invariante violado. P0/P1 reproducible = NO-GO.
 - Salida: bloque `QA` en el handoff con veredicto PASS / CHANGES_REQUIRED / BLOCKED y SHA auditado.
 
+## Testing escalonado (Protocol V2.1)
+| Nivel | Qué corre | Cuándo | Quién |
+| --- | --- | --- | --- |
+| L0 | RED/GREEN focalizado: el test nuevo o el que reproduce el defecto | En cada corrección | Agente |
+| L1 | Regresión del módulo afectado (sus `tests/<prefijo>-*`) | Antes de cada commit GREEN | Agente |
+| L2 | Regresión transversal: tests de los módulos que importan o comparten contrato con lo tocado (guardrails incluidos) | Si el cambio cruza fronteras (contratos compartidos, autoridad, persistencia) | Agente / MASTER |
+| L3 | Suite completa (`npm test`) por CI sobre el SHA exacto entregado | Al declarar READY_FOR_QA | CI |
+| L4 | Suite completa por CI tras integrar en `develop` | En cada merge | CI |
+| L5 | Certificación de release: suite + runtime Foundry | Antes de `main`/release | Codex + Juan |
+
+- No correr la suite completa local en cada corrección. La evidencia de L3 es el check `npm test` del SHA exacto. El handoff declara el nivel ejecutado (`TESTS: L0 … · L1 … · L3 CI <run>`).
+- Codex reutiliza la evidencia CI del SHA exacto. Re-ejecuta de forma independiente sólo con una necesidad justificada (sospecha de flakiness, entorno distinto relevante —p. ej. Windows/EOL—, o tests que el CI no cubre) y la declara en su veredicto.
+- Runtime Foundry: no se repite una certificación runtime si el delta no toca sus dependencias (archivos, contratos o flujos certificados). Se repite sólo lo afectado.
+- Cobertura intocable: no eliminar tests, debilitar assertions ni flexibilizar invariantes para acortar tiempos. Un nivel más bajo nunca reemplaza a L3–L5 en su momento.
+- Métricas (en el handoff y, por ola, en `docs/STATUS.md`): tiempo de ejecución, cantidad de tests por nivel y redundancia (corridas repetidas sin delta de dependencias).
+
+Línea base (2026-12-14):
+- L3 local `develop@43f501b`: 1880 tests, 25,5 s.
+- CI `npm test`: entre 51 y 74 s por corrida (rama `wave2/plat01-harness`, 8 corridas).
+- L1 de PLAT-01A: 88 tests en 0,4 s.
+- Redundancia observada: 5 corridas de CI completas sobre commits sólo de documentación (contrato PLAT-01A R1–R5). El check requerido se mantiene por los rulesets. La reducción viene de no duplicar la suite local y de que QA reutilice la CI.
+
 ## Guardrails automatizados
 Las restricciones documentales se convierten progresivamente en tests (estáticos + dinámicos), reutilizando la infraestructura existente. Prioridad: fronteras de escritura autoritativa, contextos obligatorios, dependencias entre dominios, contratos de persistencia, invariantes transaccionales, idempotencia, ownership, regresiones, compatibilidad de esquemas. Un guardrail estático se prueba por mutación.
 
 ## Economía de tokens y tiempo
 - Respuestas compactas, diffs incrementales, búsqueda por símbolos, reutilizar contexto vigente. Citar rutas, símbolos, commits y líneas; no pegar código salvo lo imprescindible. No reescribir documentos sin cambios sustantivos.
-- No correr la suite completa tras cada cambio menor; sí al entregar. Resultados reales, verificables y atados al SHA exacto.
+- Suite completa sólo en los niveles L3–L5 (ver «Testing escalonado»). Resultados reales, verificables y atados al SHA exacto.
 - Tareas largas: checkpoint compacto (etapa, último resultado, próxima operación, bloqueos) cerca de los 10 min. Pasados 20 min, indicar si el tiempo es implementación, pruebas, análisis, espera de herramientas, entorno o trabajo redundante. No cancelar pruebas legítimas por tiempo; reportar bloqueos reales en vez de consumir recursos.
 - Reutilizar infraestructura existente (TransactionCoordinator, SharedReservationLedger, ReceiptStore, AuthorityService). No crear coordinadores ni ledgers paralelos.
 
