@@ -118,3 +118,45 @@ test("QA R1: stop revalida C4-D bajo lock con el registro releído", async () =>
   assert.equal(fx.env.proc.terminated.length, 0);
   void USERS;
 });
+
+// ---------- QA R2 (I2 abierto): mundo ajeno en cualquier /game lista, también duplicadas ----------
+test("QA R2 P1 I2: /game duplicada con mundo ajeno → FOREIGN_WORLD (no READY)", async () => {
+  const fx = buildFixture();
+  await run(fx, "backup");
+  await run(fx, "start");
+  fx.openAllBrowsers();
+  const t = fx.openTab("gm-a");
+  t.snap = () => ({ ...fx.snapFor("gm-a")(), worldId: "other" });
+  const r = await run(fx, "prepare", { unpause: true });
+  assert.equal(byId(r, "C4-S1").code, "FOREIGN_WORLD");
+  assert.equal(r.verdict, "FAIL");
+  assert.match(JSON.stringify(byId(r, "C4-S1").evidence), new RegExp(t.id));
+  assert.equal(fx.env.cdp.navigations.length, 0);
+  assert.equal(fx.env.cdp.unpauseCalls, 0);
+});
+
+test("QA R2 P1 I2: duplicada ajena + perfil sin sesión → cero navegaciones", async () => {
+  const fx = buildFixture();
+  await run(fx, "backup");
+  await run(fx, "start");
+  fx.loggedIn.p3 = false;
+  fx.openAllBrowsers();
+  const t = fx.openTab("gm-a");
+  t.snap = () => ({ ...fx.snapFor("gm-a")(), worldId: "other" });
+  const r = await run(fx, "prepare");
+  assert.equal(byId(r, "C4-S1").code, "FOREIGN_WORLD");
+  assert.equal(fx.env.cdp.navigations.length, 0);
+  assert.equal(fx.env.proc.spawned.filter(x => x.executable === "/usr/bin/chrome").length, 0);
+});
+
+test("QA R2 P1 I2: perfiles abiertos con mundo ajeno antes de arrancar → prepare no inicia Foundry", async () => {
+  const fx = buildFixture();
+  await run(fx, "backup");
+  fx.game.worldId = "original-campaign";
+  fx.openAllBrowsers();
+  const r = await run(fx, "prepare");
+  assert.equal(byId(r, "C4-S1").code, "FOREIGN_WORLD");
+  assert.equal(fx.env.proc.spawned.length, 0);
+  assert.equal(fx.env.cdp.navigations.length, 0);
+  assert.equal(r.verdict, "FAIL");
+});
