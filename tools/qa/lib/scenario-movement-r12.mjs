@@ -21,6 +21,11 @@ const STEP_IDS = ["F", "B", "M1", "M2", "M3", "V"];
 
 // Estado de cada código (§4/§5): FAIL = defecto o fixture inválido; BLOCKED = no concluyente o requiere persona.
 const FAIL_CODES = new Set(["FIXTURE_INVALID", "MOVE_DIVERGENT", "MOVE_NOT_REJECTED", "RECOVERY_REQUIRED"]);
+// Códigos cuya resolución exige una acción humana (métricas §6.6). El resto de los bloqueos son evidencia
+// no concluyente o defectos y se reportan en metrics.blockingCodes, no como intervenciones.
+const HUMAN_CODES = new Set(["FIXTURE_NOT_READY", "FIXTURE_INVALID", "AUTH_REQUIRED", "PAUSED", "LOCK_UNREADABLE", "RECOVERY_REQUIRED",
+  "CLEANUP_UNCONFIRMED", "SCENE_MISMATCH", "PRIMARY_INACTIVE", "CDP_FOREIGN", "CDP_DOWN", "IDENTITY_MISMATCH", "SERVER_RUNNING", "NO_SESSION"]);
+const PROFILE_COUNT = 5;
 
 class StepAbort extends Error {
   constructor(code, action, evidence = {}, status = null) {
@@ -46,7 +51,10 @@ export function validateScenarioConfig(config) {
     if (!Number.isInteger(block.originY) || block.originY < 0) errors.push("scenarios.movementR12.originY: entero ≥ 0");
     if (!Number.isInteger(block.stepTimeoutMs) || block.stepTimeoutMs <= 0) errors.push("scenarios.movementR12.stepTimeoutMs: entero positivo");
   }
-  const movers = (Array.isArray(config?.profiles) ? config.profiles : []).filter(isMover);
+  const profiles = Array.isArray(config?.profiles) ? config.profiles : [];
+  if (profiles.length !== PROFILE_COUNT) errors.push(`profiles: exactamente ${PROFILE_COUNT} identidades requeridas (Gm-A, Gm-B, P1, P2, P3)`);
+  if (profiles.filter(p => p?.role === "gm").length < 1) errors.push("profiles: al menos un GM");
+  const movers = profiles.filter(isMover);
   if (movers.length !== 1) errors.push(`perfil ${MOVER_PROFILE}: exactamente uno requerido`);
   else if (movers[0].role !== "player") errors.push(`perfil ${MOVER_PROFILE}: role debe ser player (un GM no puede ser el mover)`);
   return { errors, cfg: errors.length ? null : { originX: ORIGIN_X, originY: block.originY, stepTimeoutMs: block.stepTimeoutMs } };
@@ -231,9 +239,17 @@ function verifyFixture(run, snaps) {
     if (s.combat.combatantCount !== 1) abort("FIXTURE_INVALID", `El token de "${ACTOR_NAME}" debe tener exactamente 1 combatiente.`, { who, combatantCount: s.combat.combatantCount });
   }
   if (p1.isGM !== false) abort("FIXTURE_INVALID", `El mover ${MOVER_PROFILE} debe ser jugador (isGM === false).`, { isGM: p1.isGM });
+  // Identidades fijadas (I8): cada cliente es el usuario verificado de su perfil; Primary = GM activo.
+  for (const c of run.clients) {
+    const s = snaps[c.profile];
+    if (s?.userId !== c.expectedUserId) abort("BINDING_DRIFT", `La sesión del perfil ${c.profile} no es el usuario verificado.`, { profile: c.profile, userId: s?.userId ?? null, expected: c.expectedUserId });
+    if (s?.worldId !== ctx.worldId) abort("BINDING_DRIFT", "Mundo ajeno: sin efectos (I2/I8).", { profile: c.profile, worldId: s?.worldId ?? null }, "FAIL");
+  }
+  if (pr.isGM !== true || pr.userId !== run.primaryId) abort("BINDING_DRIFT", "El Primary no es un GM verificado.", { userId: pr.userId, isGM: pr.isGM });
   const need = (cond, field, action, ev = {}) => { if (!cond) abort("FIXTURE_NOT_READY", action, { field, ...ev }); };
   for (const [who, s] of both) {
     const c = s.combat;
+    need(s.viewedSceneId === ctx.config.expectedSceneId, "viewedSceneId", "Ver la escena esperada en P1 y en el Primary.", { who, viewedSceneId: s.viewedSceneId });
     need(c.active === true && c.sceneId === ctx.config.expectedSceneId, "combat", "Activar el combate de la escena esperada.", { who, combat: { id: c.id, sceneId: c.sceneId, active: c.active } });
     need(c.currentCombatantId === c.combatantId, "combat.combatant", `Poner el turno en el combatiente de "${ACTOR_NAME}".`, { who, current: c.currentCombatantId, expected: c.combatantId });
     need(s.actor.moverIsOwner === true, "actor.ownership", `Dar a ${MOVER_PROFILE} permiso Owner sobre "${ACTOR_NAME}".`, { who });
@@ -252,7 +268,7 @@ function verifyFixture(run, snaps) {
     need(s?.ready && s.token?.sourceX === cfg.originX && s.token?.sourceY === cfg.originY, "token._source", "Algún cliente no ve el token en el origen; recargar.", { profile, sourceX: s?.token?.sourceX ?? null });
   }
   return {
-    userId: p1.userId, targetId: run.mover.targetId, sceneId: ctx.config.expectedSceneId, actorId: p1.actor.id, tokenId: p1.token.id,
+    userId: run.mover.expectedUserId, targetId: run.mover.targetId, sceneId: ctx.config.expectedSceneId, actorId: p1.actor.id, tokenId: p1.token.id,
     combatId: p1.combat.id, combatantId: p1.combat.combatantId, round: p1.combat.round, turn: p1.combat.turn,
     primaryId: run.primaryId, worldId: ctx.worldId
   };
@@ -266,15 +282,19 @@ async function revalidate(env, run, { step, expect, requireHidden }) {
   const snaps = { [run.mover.profile]: await readClient(env, run.mover, run.snapExpr), [run.primary.profile]: await readClient(env, run.primary, run.snapExpr) };
   const p1 = snaps[run.mover.profile];
   const pr = snaps[run.primary.profile];
-  for (const [who, s, uid] of [["P1", p1, b.userId], ["Primary", pr, b.primaryId]]) {
+  for (const [who, s, uid, gm] of [["P1", p1, b.userId, false], ["Primary", pr, b.primaryId, true]]) {
     if (!s?.ready) abort("BINDING_DRIFT", `Cliente ${who} no responde.`, { step, who, error: s?.error ?? null });
     if (s.worldId !== b.worldId) abort("BINDING_DRIFT", "Mundo ajeno: sin efectos (I2/I8).", { step, who, worldId: s.worldId }, "FAIL");
     if (s.userId !== uid) abort("BINDING_DRIFT", `La sesión de ${who} cambió de usuario.`, { step, who, userId: s.userId });
+    if (s.isGM !== gm) abort("BINDING_DRIFT", `El rol de ${who} cambió.`, { step, who, isGM: s.isGM });
     if (s.primaryId !== b.primaryId || !s.activeGMIds?.includes(b.primaryId)) abort("PRIMARY_CHANGED", "El Primary cambió o está inactivo; sin efectos.", { step, who, primaryId: s.primaryId });
     if (s.paused !== false) abort("PAUSED", "El juego está pausado; sin efectos.", { step, who, paused: s.paused });
     const ids = { sceneId: s.scene?.id, actorId: s.actor?.id, tokenId: s.token?.id, combatId: s.combat?.id, combatantId: s.combat?.combatantId, round: s.combat?.round, turn: s.combat?.turn };
     const drift = Object.entries(ids).filter(([k, v]) => v !== b[k]);
     if (s.combat?.currentCombatantId !== b.combatantId) drift.push(["currentCombatantId", s.combat?.currentCombatantId ?? null]);
+    if (s.viewedSceneId !== b.sceneId) drift.push(["viewedSceneId", s.viewedSceneId ?? null]);
+    if (s.combat?.active !== true) drift.push(["combat.active", s.combat?.active ?? null]);
+    if (s.combat?.sceneId !== b.sceneId) drift.push(["combat.sceneId", s.combat?.sceneId ?? null]);
     if (drift.length) abort("BINDING_DRIFT", "Identidades del escenario cambiaron (turno, ronda, combatiente, escena…); sin efectos.", { step, who, drift: Object.fromEntries(drift) });
     if (s.actor.moverIsOwner !== true) abort("BINDING_DRIFT", "P1 ya no es Owner del actor.", { step, who });
   }
@@ -295,10 +315,34 @@ async function revalidate(env, run, { step, expect, requireHidden }) {
   }
   const receipts = receiptsOf(pr);
   if (!receipts) abort("BINDING_DRIFT", "Sin lectura de receipts en el Primary.", { step });
+  assertAdmitted(run, receipts, step);
   const open = movementReceipts(receipts).filter(r => !TERMINAL.has(r.status));
   if (open.some(r => r.status === "recovery-required")) abort("RECOVERY_REQUIRED", "Hay receipts movement.* en recovery-required; recuperar manualmente.", { step, receipts: open });
   if (open.length) abort("SCENARIO_PENDING", "Hay operaciones de movimiento pendientes; sin efectos.", { step, receipts: open });
   return { snaps, receipts };
+}
+
+// Delta acumulado desde F (§5): los únicos receipts nuevos admitidos son los transactionId ya aceptados.
+// Un receipt extra (p. ej. duplicado absorbido por una lectura vieja) bloquea antes del siguiente efecto y en V.
+function assertAdmitted(run, receipts, step) {
+  const extra = (receipts ?? []).filter(r => !run.baselineIds.has(r.transactionId) && !run.txIds.has(r.transactionId));
+  if (!extra.length) return;
+  const linked = extra.filter(r => run.instruments.traces.some(({ record: t }) => t.transactionId === r.transactionId &&
+    (t.initiatingUserId ?? t.userId ?? t.requestingUserId) === run.binding.userId && t.tokenUuid === run.tokenUuid));
+  abort("RECEIPT_MISMATCH", linked.length ? "Receipt extra vinculado al movimiento de P1 (duplicado, MOV-02)." : "Receipts nuevos no admitidos desde F.",
+    { step, admitted: [...run.txIds], extra, linked: linked.map(r => r.transactionId) }, linked.length ? "FAIL" : "BLOCKED");
+}
+// Identidad, mundo y visibilidad en cada lectura de la ventana de observación.
+function assertWindow(run, snaps, step) {
+  for (const c of run.clients) {
+    const s = snaps[c.profile];
+    if (s?.userId !== c.expectedUserId || s?.worldId !== run.binding.worldId) {
+      abort("BINDING_DRIFT", `El cliente ${c.profile} cambió de usuario o de mundo durante el paso.`, { step, profile: c.profile, userId: s?.userId ?? null, worldId: s?.worldId ?? null }, s?.worldId && s.worldId !== run.binding.worldId ? "FAIL" : null);
+    }
+  }
+  const lost = run.instruments.visibleSince(run.hiddenMark);
+  const vis = snaps[run.mover.profile]?.visibilityState;
+  if (lost.length || vis !== "hidden") abort("BACKGROUND_LOST", "La pestaña /game de P1 dejó de estar hidden durante el paso.", { step, visibilityState: vis ?? null, transitions: lost });
 }
 
 // Traza vinculada (§5.2): mismo transactionId + P1 + token + combate/ronda/turno + trayecto + distancia 1.
@@ -319,9 +363,10 @@ async function moveStep(env, run, def, rec) {
   const { cfg, binding: b, instruments } = run;
   const { snaps: before, receipts } = await revalidate(env, run, { step: def.id, expect: def.before, requireHidden: true });
   rec.before = { clients: clientRows(before), receipts: movementReceipts(receipts).length };
-  const baseIds = new Set(receipts.map(r => r.transactionId));
+  const baseIds = new Set([...run.baselineIds, ...run.txIds]);
   const mark = instruments.mark();
   const from = { x: def.before.x, y: cfg.originY }, to = { x: def.toX, y: cfg.originY };
+  const deadline = env.clock.now() + cfg.stepTimeoutMs; // el plazo incluye la llamada
   run.calls.push(def.id);
   let callResult;
   try {
@@ -330,18 +375,16 @@ async function moveStep(env, run, def, rec) {
     abort("MOVE_NOT_CONVERGED", "Resultado ambiguo de la llamada (sin reintento, I9).", { step: def.id, error: String(error?.message ?? error) });
   }
   rec.call = callResult ?? null;
-  const deadline = env.clock.now() + cfg.stepTimeoutMs;
   let last;
   while (true) {
     const snaps = await readAll(env, run);
     const d = delta(baseIds, receiptsOf(snaps[run.primary.profile]));
     const traces = instruments.tracesSince(mark);
-    const lost = instruments.visibleSince(run.hiddenMark);
-    last = { snaps, d, traces };
+      last = { snaps, d, traces };
     rec.receiptsDelta = d;
     rec.trace = traceRows(traces);
     rec.clients = clientRows(snaps);
-    if (lost.length) abort("BACKGROUND_LOST", "La pestaña /game de P1 volvió a visible durante el paso.", { step: def.id, transitions: lost });
+    assertWindow(run, snaps, def.id);
     const linked = d.filter(r => linkedTrace(run, r.transactionId, from, to, traces).length);
     if (d.length > 1) {
       const dup = linked.length > 1;
@@ -351,7 +394,7 @@ async function moveStep(env, run, def, rec) {
     if (d.some(r => r.status === "recovery-required")) abort("RECOVERY_REQUIRED", "El receipt del paso quedó en recovery-required.", { step: def.id, receiptsDelta: d });
     const done = d.length === 1 && d[0].status === "completed" && d[0].command === "movement.commit";
     const converged = Object.values(snaps).every(s => s?.token?.sourceX === to.x && s?.token?.sourceY === to.y && ts(s)?.movementSpent === def.after.spent);
-    if (done && converged && linked.length === 1 && !run.txIds.has(d[0].transactionId)) {
+    if (done && converged && linked.length === 1 && !run.txIds.has(d[0].transactionId) && env.clock.now() <= deadline) {
       run.txIds.add(d[0].transactionId);
       rec.after = { transactionId: d[0].transactionId, x: to.x, y: to.y, movementSpent: def.after.spent };
       return;
@@ -362,8 +405,11 @@ async function moveStep(env, run, def, rec) {
   // Clasificación de evidencia no concluyente o divergente (sin reintento).
   const { snaps, d, traces } = last;
   const at = Object.entries(snaps).map(([p, s]) => ({ p, ok: s?.token?.sourceX === to.x && s?.token?.sourceY === to.y, spent: ts(s)?.movementSpent ?? null }));
-  const ev = { step: def.id, receiptsDelta: d, clients: clientRows(snaps) };
+  const ev = { step: def.id, receiptsDelta: d, clients: clientRows(snaps), elapsedMs: env.clock.now() - (deadline - cfg.stepTimeoutMs), stepTimeoutMs: cfg.stepTimeoutMs };
   if (d.length === 1 && d[0].status === "completed" && d[0].command === "movement.commit") {
+    if (at.every(c => c.ok && c.spent === def.after.spent) && linkedTrace(run, d[0].transactionId, from, to, traces).length) {
+      abort("MOVE_NOT_CONVERGED", "El paso se completó fuera de stepTimeoutMs (la llamada cuenta en el plazo).", ev);
+    }
     if (at.some(c => c.ok) && at.some(c => !c.ok)) abort("MOVE_DIVERGENT", "Los clientes no convergen en la misma posición persistida (MOV-03).", ev);
     if (at.some(c => c.spent !== def.after.spent)) abort("MOVE_DIVERGENT", "movementSpent persistido difiere del esperado.", ev);
     if (!linkedTrace(run, d[0].transactionId, from, to, traces).length) abort("TRACE_MISSING", "Sin traza vinculada al transactionId del receipt.", { ...ev, trace: traceRows(traces) });
@@ -381,8 +427,9 @@ async function rejectStep(env, run, def, rec) {
   const { cfg, binding: b, instruments } = run;
   const { snaps: before, receipts } = await revalidate(env, run, { step: def.id, expect: def.before, requireHidden: true });
   rec.before = { clients: clientRows(before), receipts: movementReceipts(receipts).length };
-  const baseIds = new Set(receipts.map(r => r.transactionId));
+  const baseIds = new Set([...run.baselineIds, ...run.txIds]);
   const mark = instruments.mark();
+  let deadline = env.clock.now() + cfg.stepTimeoutMs; // el plazo para probar el rechazo incluye la llamada
   run.calls.push(def.id);
   try {
     rec.call = (await env.cdp.evaluate(run.mover.ws, moveExpr({ sceneId: b.sceneId, tokenId: b.tokenId, x: def.toX }))) ?? null;
@@ -391,21 +438,19 @@ async function rejectStep(env, run, def, rec) {
   }
   const isRejection = ({ record: r }) => r.stage === "MOVEMENT_VALIDATE_RESULT" && r.allowed === false && r.reason === "MOVEMENT_INSUFFICIENT" &&
     r.tokenUuid === run.tokenUuid && (r.userId ?? r.initiatingUserId) === b.userId;
-  let deadline = env.clock.now() + cfg.stepTimeoutMs;
   let rejectedAt = null;
   while (true) {
     const snaps = await readAll(env, run);
     const d = delta(baseIds, receiptsOf(snaps[run.primary.profile]));
     const traces = instruments.tracesSince(mark);
-    const lost = instruments.visibleSince(run.hiddenMark);
     rec.receiptsDelta = d;
     rec.trace = traceRows(traces);
     rec.clients = clientRows(snaps);
-    if (lost.length) abort("BACKGROUND_LOST", "La pestaña /game de P1 volvió a visible durante el paso.", { step: def.id, transitions: lost });
+    assertWindow(run, snaps, def.id);
     const moved = Object.values(snaps).some(s => s?.token?.sourceX !== def.before.x || s?.token?.sourceY !== cfg.originY || ts(s)?.movementSpent !== def.before.spent);
     const newMovement = movementReceipts(d);
     if (newMovement.length || moved) abort("MOVE_NOT_REJECTED", "El tercer movimiento no fue rechazado (receipt nuevo o estado cambiado).", { step: def.id, receiptsDelta: d, clients: clientRows(snaps) });
-    if (rejectedAt == null && traces.some(isRejection)) {
+    if (rejectedAt == null && traces.some(isRejection) && env.clock.now() <= deadline) {
       rejectedAt = env.clock.now();
       deadline = rejectedAt + cfg.stepTimeoutMs; // ventana de observación desde el rechazo
     }
@@ -434,7 +479,7 @@ async function verifyStep(env, run, rec) {
 export async function runMovementR12(env, { config, authorized }) {
   const t0 = env.clock.now();
   const startedAt = new Date(t0).toISOString();
-  const metrics = { totalMs: 0, phase0Ms: 0, scenarioMs: 0, humanInterventions: [] };
+  const metrics = { totalMs: 0, phase0Ms: 0, scenarioMs: 0, humanInterventions: [], blockingCodes: [] };
   const scenario = { id: SCENARIO_ID, binding: null, steps: [], visibility: [], residual: emptyResidual() };
   const extraChecks = [];
   let base = null;
@@ -444,7 +489,8 @@ export async function runMovementR12(env, { config, authorized }) {
     const verdict = aggregate(checks);
     const blockers = collectBlockers(checks);
     metrics.totalMs = env.clock.now() - t0;
-    metrics.humanInterventions = verdict === "READY" ? [] : blockers.map(bk => ({ code: bk.code, ...(bk.profile ? { profile: bk.profile } : {}) }));
+    metrics.blockingCodes = [...new Set(blockers.map(bk => bk.code))];
+    metrics.humanInterventions = blockers.filter(bk => HUMAN_CODES.has(bk.code)).map(bk => ({ code: bk.code, ...(bk.profile ? { profile: bk.profile } : {}) }));
     return {
       ...(base ?? buildReport({ command: SCENARIO_ID, startedAt, finishedAt: null, config, checks: [] })),
       schema: SCHEMA, command: SCENARIO_ID, startedAt, finishedAt: new Date(env.clock.now()).toISOString(),
@@ -473,7 +519,7 @@ export async function runMovementR12(env, { config, authorized }) {
     if (prep.verdict !== "READY") return { report: finish() }; // bloqueos de PLAT-01A, sin escenario
     const s0 = env.clock.now();
     try {
-      await runScenario(env, ctx, cfg, scenario, scenarioCheck);
+      await runScenario(env, ctx, cfg, scenario, scenarioCheck, c => extraChecks.push(c));
     } finally {
       metrics.scenarioMs = env.clock.now() - s0;
     }
@@ -487,7 +533,7 @@ function emptyResidual() {
   return { tokenX: null, tokenY: null, movementSpent: null, scenarioReceipts: [], blankTabClosed: null, instrumentationRestored: null, scenarioStarted: false };
 }
 
-async function runScenario(env, ctx, cfg, scenario, scenarioCheck) {
+async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
   const instruments = new Instruments(env);
   const run = { cfg, ctx, instruments, calls: [], txIds: new Set(), baselineIds: new Set(), hiddenMark: 0, pollMs: ctx.timeouts.pollMs, blank: null };
   scenario.calls = run.calls;
@@ -500,8 +546,9 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck) {
     const rf = begin("F");
     const sessions = await collectClients(env, ctx, { allowLaunch: false, allowNavigate: false, wait: false });
     const notReady = sessions.filter(r => !r.adopt.ok || r.sel?.status !== "PASS");
+    if (sessions.length !== PROFILE_COUNT) abort("FIXTURE_INVALID", `Se requieren ${PROFILE_COUNT}/${PROFILE_COUNT} identidades verificadas.`, { profiles: sessions.length });
     if (notReady.length) abort("FIXTURE_NOT_READY", "Algún perfil perdió su sesión tras prepare; re-ejecutar.", { profiles: notReady.map(r => r.profile.name) });
-    run.clients = sessions.map(r => ({ profile: r.profile.name, ws: r.sel.session.target.ws, targetId: r.sel.session.target.id, cdpPort: r.profile.cdpPort, profileRef: r.profile }));
+    run.clients = sessions.map(r => ({ profile: r.profile.name, ws: r.sel.session.target.ws, targetId: r.sel.session.target.id, cdpPort: r.profile.cdpPort, expectedUserId: r.profile.expectedUserId, profileRef: r.profile }));
     run.mover = run.clients.find(c => isMover(c.profileRef));
     run.primaryId = sessions.find(r => isMover(r.profile)).sel.session.snap.primaryId;
     run.primary = run.clients.find(c => sessions.find(r => r.profile.name === c.profile).sel.session.snap.userId === run.primaryId);
@@ -569,6 +616,12 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck) {
     scenarioCheck(e.status, e.code, e.action, { step: current?.id ?? null, ...e.evidence });
   } finally {
     await cleanup(env, run, scenario, instruments);
+    // §6.5: la limpieza forma parte del veredicto; sin confirmación no hay READY.
+    const r = scenario.residual;
+    const problems = [];
+    if (r.instrumentationRestored !== true) problems.push({ what: "instrumentation", errors: r.instrumentationErrors ?? [] });
+    if (run.blank && r.blankTabClosed !== true) problems.push({ what: "about:blank", error: r.blankTabError ?? null });
+    if (problems.length) extraCheck({ ...check("CLEANUP", "BLOCKED", { code: "CLEANUP_UNCONFIRMED", action: "Cerrar a mano la about:blank del perfil P1 y/o recargar P1 y el Primary (traza y oyente de visibilidad).", evidence: { problems } }), gates: [SCENARIO_ID] });
   }
 }
 

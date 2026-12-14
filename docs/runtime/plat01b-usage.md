@@ -30,6 +30,10 @@ Durante la corrida el harness activa `CONFIG.debug.mtrolMovementTrace` en P1 y e
 ## 3. Informe `plat01b/1`
 Extiende `plat01a/2` (checks de la Fase 0 + check `SCENARIO`) con `scenario` (`binding`, `steps[]` con `receiptsDelta`, `trace` y `clients` por paso, `visibility`, `residual`) y `metrics` (`totalMs`, `phase0Ms`, `scenarioMs`, `humanInterventions`). El residual (posición, gasto, receipts del escenario, `about:blank` cerrada, instrumentación restaurada) aparece siempre.
 
+`metrics.humanInterventions` lista sólo los bloqueos que exigen una acción humana (fixture, sesión, pausa, recovery, limpieza…); `metrics.blockingCodes` lista todos los códigos. Si la `about:blank` no se cierra o la instrumentación no se restaura, el veredicto no es READY (check `CLEANUP`, BLOCKED `CLEANUP_UNCONFIRMED`).
+
+La config debe tener las 5 identidades (Gm-A, Gm-B, P1, P2, P3); con menos, FAIL `FIXTURE_INVALID`. El plazo `stepTimeoutMs` de cada paso incluye la llamada; en M3 la ventana de observación de `stepTimeoutMs` empieza en el rechazo.
+
 Códigos FAIL: `FIXTURE_INVALID`, `MOVE_DIVERGENT`, `MOVE_NOT_REJECTED`, `RECOVERY_REQUIRED`, `RECEIPT_MISMATCH` con duplicado vinculado (MOV-02) y `BINDING_DRIFT` por mundo ajeno. El resto (`FIXTURE_NOT_READY`, `BINDING_DRIFT`, `PRIMARY_CHANGED`, `PAUSED`, `BACKGROUND_*`, `MOVE_NOT_CONVERGED`, `TRACE_MISSING`, `REJECTION_UNPROVEN`, `SCENARIO_PENDING`, `LOCKED`, `RECEIPT_MISMATCH` sin vínculo) es BLOCKED: evidencia no concluyente o acción humana.
 
 ## 4. Fuera de alcance (v1)
