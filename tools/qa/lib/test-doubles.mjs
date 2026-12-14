@@ -98,7 +98,7 @@ export class FakeProc {
   listen(port, pid, address = "127.0.0.1") { this.ports.set(port, [...(this.ports.get(port) ?? []), { pid, address }]); return this; }
   unlisten(port, pid) { this.ports.set(port, (this.ports.get(port) ?? []).filter(l => l.pid !== pid)); }
   exit(pid) { this.procs.delete(pid); for (const port of this.ports.keys()) this.unlisten(port, pid); }
-  async getProcess(pid) { const p = this.procs.get(pid); return p ? { ...p, args: [...(p.args ?? [])] } : null; }
+  async getProcess(pid) { if (this.beforeGetProcess) await this.beforeGetProcess(pid); const p = this.procs.get(pid); return p ? { ...p, args: [...(p.args ?? [])] } : null; }
   async listeners(port) { return (this.ports.get(port) ?? []).map(l => ({ ...l })); }
   async spawn(executable, args, opts) {
     const pid = this.nextPid++;
