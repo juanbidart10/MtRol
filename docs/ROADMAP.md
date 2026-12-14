@@ -20,7 +20,7 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | ID | Mejora | Ola | Depende de |
 | --- | --- | --- | --- |
 | AR02 | Fronteras de escritura y autoridad obligatorias (extender ADR 0001 a todas las rutas autoritativas) | 2–4, incremental por dominio | Integración de R7 |
-| AR05 | Harness multijugador automatizado (= PLAT-01) | 2 | — |
+| AR05 | Harness multijugador automatizado (= PLAT-01) | 2 | PLAT-01A (preflight/control del entorno) integrado 2026-12-14 (`d325e25`); PLAT-01B pendiente de GO |
 | AR04 | Máquinas de estados explícitas (PendingAction, recibos, cierre MP, Ground); incluye cerrar TURN-P2-01 y PRES-P2-01 con un reconciliador de turno/presentación | 3–4 | AR02 |
 | AR08 | Versionado de esquemas y migraciones | 3 | — |
 | AR03 | Catálogo oficial, compendios y contenido por datos | 4 | AR08 |

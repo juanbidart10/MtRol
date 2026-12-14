@@ -1,6 +1,6 @@
 # MtRol — Estado
 
-Actualizado: 2026-12-09 (Ola 0 y Ola 1 cerradas; Ola 2 con brief, sin GO) · Rama de integración: `develop` · Última estable: v1.4.3 (`49fc8a9`, `main`)
+Actualizado: 2026-12-14 (Ola 0 y Ola 1 cerradas; Ola 2: PLAT-01A integrado) · Rama de integración: `develop` · Última estable: v1.4.3 (`49fc8a9`, `main`)
 
 ## Baseline de tests
 | Fecha | Ref | Tests | Pass | Fail | Skip |
@@ -11,8 +11,16 @@ Actualizado: 2026-12-09 (Ola 0 y Ola 1 cerradas; Ola 2 con brief, sin GO) · Ram
 | 2026-12-06 | `develop` 7c88237 (PR #3 integrado, **baseline definitiva Ola 0**, CI `npm test` success) | 1638 | 1637 | 0 | 1 |
 | 2026-12-09 | composición certificada `fce9f8f` (QA Gate 1 + R12_RUNTIME_PASS) | 1880 | 1879 | 0 | 1 |
 | 2026-12-09 | `develop` 196159e (PR #5 + #6 + #7 integrados, **baseline Ola 1**; árbol funcional idéntico a `fce9f8f`, sólo difieren docs de PR #7) | 1880 | 1879 | 0 | 1 |
+| 2026-12-14 | `develop` d325e25 (PR #9 PLAT-01A integrado; CI 49225218026 success; +94 tests `plat01a-*`) | 1974 | 1973 | 0 | 1 |
 
 Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere dos sesiones Foundry reales (replicación de documentos y SocketInterface). Se cubre en validación runtime, no en node.
+
+## Ola 2 — PLAT-01A integrado (2026-12-14)
+- Harness de preflight y control del entorno QA (`tools/qa/plat01a.mjs`; uso en `docs/runtime/plat01a-usage.md`). Contrato R5 `ee8a6a1` (PREVENTIVE_QA_PASS).
+- Implementación: R1 `9ab6f0c` → R5 `57e0452`. QA de Codex: Gate 1 PASS; Gate 2 Windows PASS (Foundry 14.365, `mtrol-dnd-runtime`, 5/5 identidades, Primary Gm-A, `prepare --unpause` y `stop` confirmados).
+- Merge en `develop`: `d325e25` (PR #9).
+- Excepción acotada en C3-H: `.codex-spell-v9-validation/` no lo sirve Foundry.
+- Siguiente: PLAT-01B / certificación G3B.1. Requiere GO.
 
 ## Ola 1 — cerrada (2026-12-09)
 | PR | HEAD certificado | Merge en `develop` |
