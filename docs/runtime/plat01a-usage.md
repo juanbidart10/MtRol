@@ -75,6 +75,7 @@ Códigos de salida: 0 READY, 2 BLOCKED, 1 FAIL, 64 error de uso. El informe JSON
 - **Mundo**: `world.json` del mundo debe declarar `id === worldId`; si no, `FOREIGN_WORLD`.
 - **Registro de proceso**: tras un `stop` confirmado, el registro queda en `state: "stopped"`. Si el proceso registrado ya no existe, `start` reemplaza el registro obsoleto. Un PID vivo que no coincide nunca se toca.
 - **C3-D**: `hash-object` se calcula en Node, con el mismo formato de blob de Git y sin filtros, sobre los bytes en disco.
+- **C3-H, rutas no servidas**: además de `.git*`, `tests/`, `docs/` y `tools/` (contrato §4), queda excluido el directorio raíz `.codex-spell-v9-validation/`, porque Foundry 14.365 no lo sirve (404 verificado por Codex en QA R4). Es una excepción acotada: el resto se compara byte a byte y cualquier otro 404 sigue siendo FAIL. C3-D no cambia y verifica también ese directorio en disco.
 - **C3-H**: compara el SHA-256 de lo servido contra `git cat-file --batch` del repo del harness.
 - **Pendiente de runtime en Windows (Codex)**:
   - el `spawn` con `Start-Process` (consola propia, PID real);

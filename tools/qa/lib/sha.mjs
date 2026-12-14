@@ -10,7 +10,11 @@ export function gitBlobId(buf, algo = "sha1") {
 }
 export const crlfToLf = buf => Buffer.from(buf.toString("latin1").replace(/\r\n/g, "\n"), "latin1");
 const isRootZip = p => !p.includes("/") && p.toLowerCase().endsWith(".zip");
-export const isServable = p => !/^\.git/.test(p) && !/^(tests|docs|tools)\//.test(p);
+// No servibles por diseño (contrato §4): .git*, tests/, docs/, tools/.
+// Excepción acotada QA R4 (Gate 2 Windows): Foundry no sirve .codex-spell-v9-validation/ (404 verificado
+// en 14.365). Sólo ese directorio raíz; cualquier otro 404 en una ruta servible sigue siendo FAIL.
+export const NOT_SERVED_DIRS = Object.freeze(["tests/", "docs/", "tools/", ".codex-spell-v9-validation/"]);
+export const isServable = p => !/^\.git/.test(p) && !NOT_SERVED_DIRS.some(d => p.startsWith(d));
 
 export async function loadExpectedInventory(env, ctx) {
   const entries = await env.git.lsTree(ctx.repoRoot, ctx.config.expected.sha);
