@@ -78,8 +78,16 @@ if (-not [Plat01aCtrl]::GenerateConsoleCtrlEvent(0, 0)) { exit 4 }
 Start-Sleep -Milliseconds 300
 exit 0`;
 
-function windowsProc() {
-  const ps = script => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+// Sin filas, Get-NetTCPConnection falla con CmdletizationQuery_NotFound (exit 1): eso, y sólo eso,
+// es un puerto libre. Cualquier otro error se relanza (bloquea; nunca se asume libre).
+export function windowsListenerScript(port) {
+  const id = toInt(port);
+  return `try { $c = @(Get-NetTCPConnection -State Listen -LocalPort ${id} -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound*') { '[]'; exit 0 } else { throw } }; ConvertTo-Json -Compress -InputObject @($c | ForEach-Object { [pscustomobject]@{ pid = [int]$_.OwningProcess; address = [string]$_.LocalAddress } })`;
+}
+
+const runPowerShell = script => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+
+export function windowsProc(ps = runPowerShell) {
   const parse = out => {
     const t = String(out).trim();
     if (!t) return [];
@@ -95,8 +103,7 @@ function windowsProc() {
       return { pid: p.pid, createdAt: p.createdAt, executable: p.executable ?? null, args: parseWindowsCommandLine(p.commandLine ?? "").slice(1) };
     },
     async listeners(port) {
-      const id = toInt(port);
-      const out = await ps(`Get-NetTCPConnection -State Listen -LocalPort ${id} -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ pid = [int]$_.OwningProcess; address = [string]$_.LocalAddress } } | ConvertTo-Json -Compress`);
+      const out = await ps(windowsListenerScript(port));
       return parse(out).map(l => ({ pid: l.pid, address: l.address }));
     },
     // Lanza con consola propia (Start-Process) para poder cerrarlo con Ctrl+C; devuelve el PID real del proceso.
