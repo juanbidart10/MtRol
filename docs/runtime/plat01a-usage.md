@@ -70,7 +70,7 @@ Códigos de salida: 0 READY, 2 BLOCKED, 1 FAIL, 64 error de uso. El informe JSON
 ## 4. Notas de implementación
 - **Chequeos de operación**: además de C0–C10, el informe incluye `LOCK`, `BACKUP`, `START`, `STOP` y `UNPAUSE` con el mismo formato.
 - **Bajo lock** (`backup`, `start`, `stop`, `prepare`): se relee el registro y se revalida C4-D antes de cualquier efecto. La recuperación de un lock huérfano es exclusiva (`plat01a.lock.recover`) y sólo reemplaza el lock si sigue siendo el huérfano observado.
-- **`prepare` e I2**: primero lee todos los perfiles sin abrir ni navegar. Si algún cliente muestra un mundo ajeno, no hay ninguna acción. Después abre o navega, uno por uno, sólo los perfiles sin sesión válida, y se detiene ante el primer mundo ajeno.
+- **`prepare` e I2**: antes de arrancar Foundry lee los perfiles ya abiertos; luego vuelve a leer todos sin abrir ni navegar. Cuenta como mundo ajeno cualquier pestaña `/game` lista del origin, incluidas las duplicadas y las de otro usuario. Si algún cliente muestra un mundo ajeno, no hay ninguna acción. Después abre o navega, uno por uno, sólo los perfiles sin sesión válida, y se detiene ante el primer mundo ajeno.
 - **`stop` e I4**: si el registro tuvo listener, el listener actual debe ser exactamente ese PID; si no, `PID_MISMATCH` sin actuar.
 - **Mundo**: `world.json` del mundo debe declarar `id === worldId`; si no, `FOREIGN_WORLD`.
 - **Registro de proceso**: tras un `stop` confirmado, el registro queda en `state: "stopped"`. Si el proceso registrado ya no existe, `start` reemplaza el registro obsoleto. Un PID vivo que no coincide nunca se toca.

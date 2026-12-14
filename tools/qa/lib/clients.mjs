@@ -91,7 +91,7 @@ async function snap(env, target) {
 }
 
 // C6 por perfil. Devuelve { session, status, code?, action?, evidence }.
-export async function selectSession(env, ctx, profile, { allowNavigate }) {
+export async function selectSession(env, ctx, profile, { allowNavigate, wait = true }) {
   let navigated = false;
   let deadline = env.clock.now() + ctx.timeouts.readyTimeoutMs;
   while (true) {
@@ -102,15 +102,22 @@ export async function selectSession(env, ctx, profile, { allowNavigate }) {
     const valid = evaluated.filter(e => e.snap.ready && e.snap.userId === profile.expectedUserId);
     const wrong = evaluated.filter(e => e.snap.ready && e.snap.userId !== profile.expectedUserId);
     const notReady = evaluated.filter(e => !e.snap.ready);
-    const ev = { tabs: targets.map(t => ({ id: t.id, path: t.path })), navigated };
+    // Evidencia de mundo de TODAS las /game listas (incluidas duplicadas y de otro usuario).
+    const observed = evaluated.filter(e => e.snap.ready).map(e => ({ tab: e.target.id, userId: e.snap.userId ?? null, worldId: e.snap.worldId ?? null }));
+    const ev = { tabs: targets.map(t => ({ id: t.id, path: t.path })), navigated, observed };
+    const alien = observed.filter(o => o.worldId && o.worldId !== ctx.worldId);
+    if (alien.length) {
+      const chosen = valid[0] ?? evaluated.find(e => e.snap.ready);
+      return { status: "FAIL", code: "FOREIGN_WORLD", action: "Una pestaña del origin muestra otro mundo; sin acciones.", observed, session: chosen ? { target: chosen.target, snap: chosen.snap } : null, evidence: { ...ev, foreign: alien } };
+    }
     if (valid.length) {
       const [chosen, ...dups] = valid;
-      return { status: "PASS", session: { target: chosen.target, snap: chosen.snap }, evidence: { ...ev, selected: chosen.target.id, duplicate: dups.map(d => d.target.id) } };
+      return { status: "PASS", observed, session: { target: chosen.target, snap: chosen.snap }, evidence: { ...ev, selected: chosen.target.id, duplicate: dups.map(d => d.target.id) } };
     }
     if (wrong.length && !notReady.length) {
-      return { status: "FAIL", code: "IDENTITY_MISMATCH", action: "La sesión del perfil es de otro usuario; cerrar sesión e ingresar con el usuario esperado.", session: { target: wrong[0].target, snap: wrong[0].snap }, evidence: { ...ev, userId: wrong[0].snap.userId } };
+      return { status: "FAIL", code: "IDENTITY_MISMATCH", observed, action: "La sesión del perfil es de otro usuario; cerrar sesión e ingresar con el usuario esperado.", session: { target: wrong[0].target, snap: wrong[0].snap }, evidence: { ...ev, userId: wrong[0].snap.userId } };
     }
-    if (notReady.length && env.clock.now() < deadline) {
+    if (notReady.length && wait && env.clock.now() < deadline) {
       await env.clock.sleep(ctx.timeouts.pollMs);
       continue;
     }
@@ -171,8 +178,11 @@ export function evaluateS1(ctx, results) {
   }
 
   // C4-S1 mundo (cualquier sesión, incluso de identidad errónea, aporta evidencia de mundo ajeno)
-  const worldEv = { clients: sessions.map(s => ({ profile: s.profile.name, worldId: s.snap.worldId })) };
-  if (sessions.some(s => s.snap.worldId && s.snap.worldId !== ctx.worldId)) checks.push(fail("C4-S1", "FOREIGN_WORLD", "Un cliente está en otro mundo; sin acciones.", worldEv));
+  const observedAll = results.flatMap(r => (r.sel?.observed ?? []).map(o => ({ profile: r.profile.name, ...o })));
+  const worldEv = { clients: sessions.map(s => ({ profile: s.profile.name, worldId: s.snap.worldId })), observed: observedAll };
+  if (observedAll.some(o => o.worldId && o.worldId !== ctx.worldId) || sessions.some(s => s.snap.worldId && s.snap.worldId !== ctx.worldId)) {
+    checks.push(fail("C4-S1", "FOREIGN_WORLD", "Un cliente está en otro mundo; sin acciones.", worldEv));
+  }
   else if (!verified.length) checks.push(authBlock("C4-S1"));
   else if (verified.some(s => !s.snap.worldId)) checks.push(blocked("C4-S1", "NO_EVIDENCE", "game.world.id ausente.", worldEv));
   else checks.push(pass("C4-S1", worldEv));
@@ -231,20 +241,17 @@ export function s1Skips(reason) {
 }
 
 // Recolecta sesiones de todos los perfiles.
-export async function collectClients(env, ctx, { allowLaunch, allowNavigate }) {
+export async function collectClients(env, ctx, { allowLaunch, allowNavigate, wait = true }) {
   const results = [];
   for (const profile of ctx.profiles) {
     const adopt = await adoptBrowser(env, ctx, profile, { allowLaunch });
-    const sel = adopt.ok ? await selectSession(env, ctx, profile, { allowNavigate }) : null;
+    const sel = adopt.ok ? await selectSession(env, ctx, profile, { allowNavigate, wait }) : null;
     results.push({ profile, adopt, sel });
   }
   return results;
 }
 
-const foreignIn = (ctx, results) => results.some(r => {
-  const w = r.sel?.session?.snap?.worldId;
-  return r.sel?.session?.snap?.ready && w && w !== ctx.worldId;
-});
+export const foreignIn = (ctx, results) => results.some(r => (r.sel?.observed ?? []).some(o => o.worldId && o.worldId !== ctx.worldId));
 
 // prepare: primero lectura pura de todos los perfiles (sin abrir ni navegar). Si algún cliente ya
 // muestra un mundo ajeno → sin acciones (I2). Sólo después se abren/navegan los perfiles sin sesión

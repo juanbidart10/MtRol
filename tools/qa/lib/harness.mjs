@@ -7,7 +7,7 @@ import {
   acquireLock, readRegistry, isActiveRegistry, revalidate, probeJoin, evaluateC1, evaluateC4S0,
   startServer, stopServer, serverRunningCheck, serverSkips, listenerOwners
 } from "./process.mjs";
-import { collectClients, prepareClients, evaluateS1, s1Skips, clientRow, unpause } from "./clients.mjs";
+import { collectClients, prepareClients, foreignIn, evaluateS1, s1Skips, clientRow, unpause } from "./clients.mjs";
 
 export const COMMANDS = ["status", "backup", "start", "stop", "prepare"];
 const ORDER = ["C0", "LOCK", "C3-D", "C4-D", "C5", "BACKUP", "STOP", "START", "C1", "C3-H", "C4-S0", "C2", "C4-S1", "C6", "C7", "C8", "C9", "C10", "UNPAUSE"];
@@ -106,6 +106,15 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
   try {
     const { fresh: current, ok } = await recheck();
     if (!ok) return { report: finish(), ctx };
+    if (command === "prepare") {
+      // I2: los perfiles ya abiertos se leen antes de cualquier arranque; un mundo ajeno detiene todo.
+      const pre = await collectClients(env, ctx, { allowLaunch: false, allowNavigate: false, wait: false });
+      if (foreignIn(ctx, pre)) {
+        checks.push(...evaluateS1(ctx, pre).map(c => ({ ...c, evidence: { ...c.evidence, phase: "pre-start" } })));
+        clients = pre.map(r => clientRow(r.profile, r.sel?.session));
+        return { report: finish(), ctx };
+      }
+    }
     const res = await startServer(env, ctx, current);
     checks.push(...res.checks);
     processes = { ...processes, ...res.processes };
