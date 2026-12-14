@@ -1,0 +1,24 @@
+{
+  "foundryAppDir": "C:\\Program Files\\Foundry Virtual Tabletop\\resources\\app",
+  "nodeExecutable": "C:\\Program Files\\nodejs\\node.exe",
+  "dataPath": "C:\\FoundryRuntime\\MtRolR3",
+  "port": 30001,
+  "origin": "http://localhost:30001",
+  "expected": { "generation": 14, "build": 365, "sha": "<sha completo de develop a certificar>" },
+  "worldId": "<id del mundo sintético>",
+  "syntheticWorldIds": ["<id del mundo sintético>"],
+  "expectedSceneId": "<id de la escena de QA>",
+  "backupRoot": "C:\\FoundryRuntime\\QA\\backups",
+  "reportRoot": "C:\\FoundryRuntime\\QA\\reports",
+  "stateDir": "C:\\FoundryRuntime\\QA\\state",
+  "profilesRoot": "C:\\FoundryRuntime\\ChromeProfiles",
+  "chromeExecutable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "profiles": [
+    { "name": "Gm-A", "profileDir": "C:\\FoundryRuntime\\ChromeProfiles\\Gm-A", "cdpPort": 9222, "expectedUserId": "<userId Gm-A>", "role": "gm" },
+    { "name": "Gm-B", "profileDir": "C:\\FoundryRuntime\\ChromeProfiles\\Gm-B", "cdpPort": 9223, "expectedUserId": "<userId Gm-B>", "role": "gm" },
+    { "name": "P1", "profileDir": "C:\\FoundryRuntime\\ChromeProfiles\\P1", "cdpPort": 9224, "expectedUserId": "<userId P1>", "role": "player" },
+    { "name": "P2", "profileDir": "C:\\FoundryRuntime\\ChromeProfiles\\P2", "cdpPort": 9225, "expectedUserId": "<userId P2>", "role": "player" },
+    { "name": "P3", "profileDir": "C:\\FoundryRuntime\\ChromeProfiles\\P3", "cdpPort": 9226, "expectedUserId": "<userId P3>", "role": "player" }
+  ],
+  "timeouts": { "startTimeoutMs": 120000, "stopTimeoutMs": 60000, "readyTimeoutMs": 60000, "confirmTimeoutMs": 15000 }
+}

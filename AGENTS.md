@@ -28,7 +28,7 @@ Regla general: cada archivo tiene un único dueño. Un archivo o test que no fig
 | A3 | `scripts/ground/`, `scripts/runtime/ground-commands.js` | `ground-*` |
 | A4 | `scripts/trade/`, `scripts/runtime/trade-commands.js`, `scripts/items/item-transfer-data.js` | `trade-*`, `item-transfer-data-g0` |
 | A5 | `scripts/combat/`, `scripts/actions/`, `scripts/effects/`, `scripts/states/`, `scripts/competencies/`, `scripts/progression/` | `combat-*`, `turn-*`, `opposed-*`, `shield-*`, `competenc*`, `competency-*`, `orb-*`, `progression-*`, `special-ability-*` |
-| A6 | `scripts/runtime/` **excepto** `ground-commands.js`, `trade-commands.js` y `equipment-commands.js`; `scripts/core/`; `scripts/utils/` | `tests/helpers/`, `phase6-*`, `runtime-*`, `shared-*` |
+| A6 | `scripts/runtime/` **excepto** `ground-commands.js`, `trade-commands.js` y `equipment-commands.js`; `scripts/core/`; `scripts/utils/`; `tools/qa/` (harness QA, PLAT-01) | `tests/helpers/`, `phase6-*`, `runtime-*`, `shared-*`, `plat01a-*` |
 
 Delegaciones autorizadas por MASTER (registro): Ola 1 R2, A2 tocó `scripts/core/init.js` (+2, registro del comando) y `scripts/core/sockets.js` (+6, ruta `mtrolEquipmentTransition`) con alcance A6 delegado, y la clasificación `equipmentTransitionsInFlight` como `cache` en `tests/phase6-architecture-guardrails.test.mjs` (autorizada por Dirección, D01). `equipment-commands.js` pasa a A2.
 
