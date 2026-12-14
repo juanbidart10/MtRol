@@ -247,8 +247,63 @@ function cdpCall(wsUrl, method, params, timeoutMs = 15000) {
   });
 }
 
+// PLAT-01B §7: sesión CDP persistente (eventos de consola y bindings de visibilidad). Sin dependencias:
+// WebSocket global de Node 22. send() resuelve por id; on() registra oyentes de eventos.
+export function openCdpSession(wsUrl, { timeoutMs = 15000, WebSocketImpl = globalThis.WebSocket } = {}) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocketImpl(wsUrl);
+    const pending = new Map();
+    const listeners = new Map();
+    let nextId = 1;
+    let closed = false;
+    const fail = error => { for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); } pending.clear(); };
+    const session = {
+      send(method, params = {}) {
+        if (closed) return Promise.reject(new Error(`CDP cerrado (${method})`));
+        const id = nextId++;
+        return new Promise((res, rej) => {
+          const timer = setTimeout(() => { pending.delete(id); rej(new Error(`CDP timeout ${method}`)); }, timeoutMs);
+          pending.set(id, { resolve: res, reject: rej, timer, method });
+          ws.send(JSON.stringify({ id, method, params }));
+        });
+      },
+      on(event, fn) { listeners.set(event, [...(listeners.get(event) ?? []), fn]); },
+      async evaluate(expression) {
+        const r = await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+        if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "excepción");
+        return r?.result?.value;
+      },
+      close() { if (closed) return; closed = true; fail(new Error("CDP cerrado")); try { ws.close(); } catch { /* */ } }
+    };
+    const openTimer = setTimeout(() => { session.close(); reject(new Error("CDP timeout open")); }, timeoutMs);
+    ws.addEventListener("open", () => { clearTimeout(openTimer); resolve(session); });
+    ws.addEventListener("message", ev => {
+      let msg;
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      if (msg.id !== undefined) {
+        const p = pending.get(msg.id);
+        if (!p) return;
+        pending.delete(msg.id);
+        clearTimeout(p.timer);
+        if (msg.error) p.reject(new Error(msg.error.message)); else p.resolve(msg.result);
+      } else if (msg.method) {
+        for (const fn of listeners.get(msg.method) ?? []) { try { fn(msg.params ?? {}); } catch { /* oyente defectuoso: no rompe la sesión */ } }
+      }
+    });
+    ws.addEventListener("error", () => { clearTimeout(openTimer); fail(new Error("CDP error")); if (!closed) reject(new Error("CDP error open")); });
+    ws.addEventListener("close", () => { closed = true; fail(new Error("CDP cerrado")); });
+  });
+}
+
 function cdp() {
   const base = port => `http://127.0.0.1:${toInt(port)}`;
+  // Endpoint de navegador del puerto CDP (sólo loopback y el mismo puerto ya adoptado).
+  const browserWs = async port => {
+    const res = await fetch(`${base(port)}/json/version`, { signal: AbortSignal.timeout(5000) });
+    const ws = new URL((await res.json()).webSocketDebuggerUrl);
+    if (!["127.0.0.1", "localhost"].includes(ws.hostname) || Number(ws.port) !== toInt(port)) throw new Error("endpoint CDP de navegador no local");
+    return ws.href;
+  };
   return {
     async listTargets(port) {
       const res = await fetch(`${base(port)}/json/list`, { signal: AbortSignal.timeout(5000) });
@@ -263,7 +318,15 @@ function cdp() {
     async newTarget(port, url) {
       const res = await fetch(`${base(port)}/json/new?${encodeURIComponent(url)}`, { method: "PUT", signal: AbortSignal.timeout(5000) });
       return res.json();
-    }
+    },
+    openSession: ws => openCdpSession(ws),
+    // PLAT-01B (Q3): sólo para la pestaña about:blank propia del harness.
+    async createTarget(port, url) {
+      const r = await cdpCall(await browserWs(port), "Target.createTarget", { url, newWindow: false, background: false });
+      return { id: r.targetId };
+    },
+    activateTarget: async (port, id) => cdpCall(await browserWs(port), "Target.activateTarget", { targetId: id }),
+    closeTarget: async (port, id) => cdpCall(await browserWs(port), "Target.closeTarget", { targetId: id })
   };
 }
 

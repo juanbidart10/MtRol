@@ -78,3 +78,16 @@ test("openCdpSession: respuestas por id, eventos a oyentes, evaluate y cierre", 
   assert.equal(FakeWs.last.closed, true);
   await assert.rejects(s.send("Runtime.enable"), /cerrado/);
 });
+
+test("guardrail: plat01b y el escenario no importan dobles ni código de juego, sin --unpause", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const nodePath = (await import("node:path")).default;
+  const ROOT = nodePath.resolve(import.meta.dirname, "..");
+  for (const f of ["tools/qa/plat01b.mjs", "tools/qa/lib/scenario-movement-r12.mjs"]) {
+    const src = await readFile(nodePath.join(ROOT, f), "utf8");
+    assert.doesNotMatch(src, /test-doubles/, f);
+    assert.doesNotMatch(src, /from\s+["'][./]*scripts\//, `${f}: no importa scripts/`);
+    assert.doesNotMatch(src, /togglePause|UNPAUSE_EXPR/, `${f}: sin despausa`);
+    assert.doesNotMatch(src, /setFlag|\.delete\(|createEmbeddedDocuments|game\.settings\.set/, `${f}: sin escrituras directas`);
+  }
+});
