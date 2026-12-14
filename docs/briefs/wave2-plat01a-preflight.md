@@ -1,7 +1,7 @@
 # Brief + contrato — wave2/plat01-harness · PLAT-01A (preflight y control del entorno QA)
 
 RIESGO: CRÍTICO (entorno de certificación, procesos, respaldos) · OWNER: A6 · RAMA: `wave2/plat01-harness` · BASE: `develop@43f501b`
-REVISIÓN PREVENTIVA CODEX: R1 CHANGES_REQUIRED (9cb427a) → R2 CHANGES_REQUIRED (53bd8c6) → R3 CHANGES_REQUIRED (9257b88) → **R4 este documento**. Implementación sólo con PASS preventivo + autorización de Dirección.
+REVISIÓN PREVENTIVA CODEX: R1 CHANGES_REQUIRED (9cb427a) → R2 CHANGES_REQUIRED (53bd8c6) → R3 CHANGES_REQUIRED (9257b88) → R4 CHANGES_REQUIRED (23184f5) → **R5 este documento**. Implementación sólo con PASS preventivo + autorización de Dirección.
 
 OBJETIVO: un comando deja el entorno QA verificado o dice exactamente qué lo bloquea, sin intervenciones repetitivas.
 
@@ -22,7 +22,7 @@ Config local fuera del repo (`PLAT01A_CONFIG` o `--config`); en el repo sólo `t
 
 ## 3. Procesos, lock y CDP (bloqueante 2, I4, I7)
 - Lock exclusivo por entorno (`stateDir/plat01a.lock`, creación exclusiva con PID+creación+comando; lock huérfano = su PID ya no existe con esa hora de creación) serializa `start`, `prepare`, `stop`, `backup`. `status` no toma lock ni escribe.
-- Registro de proceso propio (`stateDir/foundry.json`): PID, hora de creación del proceso, ejecutable canónico, argumentos (`--dataPath`, `--port`, `--world`), puerto y PID dueño del listener. Revalidación antes de `stop`: los cinco datos deben coincidir con el proceso vivo y el listener de `port` debe ser ese PID; si no → no se detiene nada (`PID_STALE`/`PID_MISMATCH`).
+- Registro de proceso propio (`stateDir/foundry.json`): PID, hora de creación del proceso, ejecutable canónico, argumentos (`--dataPath`, `--port`, `--world`), puerto, PID dueño del listener (vacío si nunca se abrió) y estado (`running`|`incomplete`). La revalidación antes de detener y la salida confirmada son las de la regla única de `stop` (abajo); un registro que no coincide → no se detiene nada (`PID_STALE`/`PID_MISMATCH`).
 - `start`: puerto ocupado por un proceso que no es el registrado → BLOCKED `PORT_BUSY` con PID/ejecutable del dueño. Confirmación de arranque y `START_INCOMPLETE`: ver «Fases de chequeo».
 - `stop` (regla única): revalida PID, hora de creación, ejecutable y argumentos del registro propio; el listener se revalida sólo si el registro lo tuvo (un registro `incomplete` sin listener se cierra igual). Cierre limpio (señal normal / `taskkill` sin `/F`) y espera hasta `stopTimeoutMs`. Éxito = el proceso salió (ya no existe ese PID con esa hora de creación) y no queda listener propio en `port`; si no → BLOCKED `STOP_TIMEOUT`, sin forzar. Registro obsoleto o no coincidente → se reporta, no se actúa.
 - CDP: sólo `127.0.0.1:<cdpPort>` de la config. Se adopta un navegador si el listener es loopback, su proceso es `chromeExecutable` y su `--user-data-dir` canónico es el `profileDir` del perfil. Puerto 9222–9226 con otro dueño o perfil → BLOCKED `CDP_FOREIGN`. Targets: sólo páginas cuyo URL tiene exactamente `origin`.
