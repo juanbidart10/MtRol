@@ -7,7 +7,7 @@
 | Rama | `wave2/plat01b-movement` |
 | Base | `develop@adc9d5c` (baseline 1974/1973/0/1) |
 | Protocolo | V2.1 |
-| Revisión | R1 `b95091d` CHANGES_REQUIRED → **R2 este documento** |
+| Revisión | R1 `b95091d` CHANGES_REQUIRED → R2 `bef5c4a` CHANGES_REQUIRED (P1-2) → **R3 este documento** |
 
 Implementación sólo con PASS preventivo y autorización.
 
@@ -54,9 +54,16 @@ Valores fijos del contrato. No son configurables:
 - `paused === false`;
 - la pestaña de P1 sigue `hidden` (salvo antes de B);
 - el estado esperado del paso: `_source` XY y `movementSpent` según la tabla de §3;
+- **el saldo efectivo de movimiento (R3)**, leído de `mtrol.turnState` en P1 y en el Primary, que deben coincidir:
+  - `baseMovementRemaining + extraMovementRemaining` debe ser **exactamente 2, 1 y 0** antes de M1, M2 y M3, con `extraMovementRemaining === 0` en los tres casos;
+  - el saldo efectivo usa el mismo criterio que el motor (`movementRemaining`, `scripts/combat/turn-state.js:67–78`; `spendMovement` suma ambos saldos);
+  - `movementSpent` solo no alcanza, porque no determina el saldo;
+  - una concesión extra (`grantedMovement` o `extraMovementRemaining > 0`), aunque esté completada y sin operación pendiente, es deriva;
 - que no hay operaciones de movimiento del escenario pendientes: sin receipts `movement.*` del combate en estados no terminales.
 
-Ante cualquier deriva (cambio de turno, ronda, combatiente o escena, Primary, pausa, visibilidad, posición o gasto inesperados): **abortar sin el siguiente efecto**, con FAIL o BLOCKED (§4) y el residual declarado.
+Ante cualquier deriva (cambio de turno, ronda, combatiente o escena, Primary, pausa, visibilidad, posición, gasto o **saldo efectivo** inesperados): **abortar sin el siguiente efecto**, con FAIL o BLOCKED (§4) y el residual declarado.
+
+Ejemplo determinista (R3): tras M2, con origen, turno, identidades y `movementSpent=2` intactos, pero `baseMovementRemaining=0` y `extraMovementRemaining=1` por una concesión ya completada. Resultado: BLOCKED `BINDING_DRIFT` antes de M3, **cero llamadas M3** y residual declarado. Nunca se envía M3 para detectar `MOVE_NOT_REJECTED` después.
 
 ## 3. Escenario
 Sea `g` el tamaño de grilla de la escena y `(x0, y0)` el origen.
@@ -65,9 +72,9 @@ Sea `g` el tamaño de grilla de la escena y `(x0, y0)` el origen.
 | --- | --- | --- | --- |
 | F | ninguno (lectura) | fixture §3.1 | — |
 | B | P1: crear y activar **una** pestaña `about:blank` propia en el perfil P1 verificado (Q3) | P1 `visible` u `hidden` | `/game` de P1 `hidden`, observado con cambios (§5) |
-| M1 | P1: `tokenDoc.update({ x: x0 + g })` | `_source = (x0, y0)`, gasto 0 | `_source = (x0+g, y0)`, gasto 1, 1 receipt nuevo (§5) |
-| M2 | P1: `tokenDoc.update({ x: x0 })` | `_source = (x0+g, y0)`, gasto 1 | `_source = (x0, y0)`, gasto 2, 1 receipt nuevo (§5) |
-| M3 | P1: `tokenDoc.update({ x: x0 + g })` | `_source = (x0, y0)`, gasto 2 | rechazo positivo (§5); `_source = (x0, y0)`; gasto 2; sin receipt nuevo |
+| M1 | P1: `tokenDoc.update({ x: x0 + g })` | `_source = (x0, y0)`, gasto 0, saldo efectivo 2 (base 2, extra 0) | `_source = (x0+g, y0)`, gasto 1, 1 receipt nuevo (§5) |
+| M2 | P1: `tokenDoc.update({ x: x0 })` | `_source = (x0+g, y0)`, gasto 1, saldo efectivo 1 (base 1, extra 0) | `_source = (x0, y0)`, gasto 2, 1 receipt nuevo (§5) |
+| M3 | P1: `tokenDoc.update({ x: x0 + g })` | `_source = (x0, y0)`, gasto 2, saldo efectivo 0 (base 0, extra 0) | rechazo positivo (§5); `_source = (x0, y0)`; gasto 2; sin receipt nuevo |
 | V | ninguno | — | sin receipts del escenario pendientes o `recovery-required`; identidades sin cambio |
 
 ### 3.1 Fixture (precondición manual, Q1)
@@ -80,7 +87,7 @@ Sea `g` el tamaño de grilla de la escena y `(x0, y0)` el origen.
   - el combatiente actual es el de `Runtime A`;
   - P1 es Owner;
   - `_source = (800, originY)`;
-  - `movementSpent === 0` y allowance 2 (flag `mtrol.turnState`);
+  - `movementSpent === 0`, `baseMovementRemaining === 2`, `extraMovementRemaining === 0` y sin `grantedMovement` (flags `mtrol.turnState` y `mtrol.grantedMovement`), igual en P1 y en el Primary;
   - celda `+g` libre y dentro de la escena.
 - Si algo no coincide: BLOCKED `FIXTURE_NOT_READY`, con el campo y la acción exacta.
 
@@ -175,6 +182,7 @@ Exit: 0 READY, 2 BLOCKED, 1 FAIL, 64 uso.
   - lock retenido sin huecos (stop o prepare concurrentes → `LOCKED`);
   - mover GM o config que intenta allowance 3 → `FIXTURE_INVALID`;
   - cambio de turno tras M1 → `BINDING_DRIFT` sin M2;
+  - tras M2, concesión completada con base 0 y extra 1 (gasto 2, sin pendientes) → `BINDING_DRIFT`, cero llamadas M3, residual declarado;
   - dos receipts ajenos sin vínculo → no PASS;
   - lectura antes del procesamiento de M3 → `REJECTION_UNPROVEN` sin reintento;
   - M3 aceptado → `MOVE_NOT_REJECTED`;
