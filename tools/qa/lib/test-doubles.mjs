@@ -364,6 +364,12 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
     cdp.emit(t, "Runtime.consoleAPICalled", { type: "info", args: [{ type: "string", value: "[MTROL][MOVEMENT-TRACE]" }, { type: "string", value: JSON.stringify(record) }] });
   };
   fx.traceOut = traceOut;
+  // Receipt movement.commit extra con traza de la ruta indicada (sondas de duplicado tardío).
+  fx.addLinkedReceipt = (tx, route) => {
+    const common = { initiatingUserId: USERS.p1, userId: USERS.p1, tokenUuid, combatId: mv.combat.id, round: mv.combat.round, turn: mv.combat.turn };
+    traceOut(primaryName(), { ...common, ...route, distance: 1, stage: "MOVEMENT_SOCKET_RECEIVE", transactionId: tx, requestingUserId: USERS.p1 });
+    addReceipt(tx);
+  };
   const primaryName = () => { const ids = [...fx.game.activeGMIds].sort((a, b) => a.localeCompare(b)); return Object.entries(USERS).find(([, id]) => id === ids[0])?.[0]; };
   fx.setP1Visibility = state => { mv.p1Visibility = state; const t = tabOf("P1"); if (t) cdp.emit(t, "Runtime.bindingCalled", { name: "__plat01bVisibility", payload: state }); };
   cdp.onCreateTarget = async t => { if (t.port === p1Port && t.url === "about:blank") { mv.blankOpen = true; if (!mv.noHide) fx.setP1Visibility("hidden"); } };
@@ -419,6 +425,7 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
     const name = profileOf(t.port);
     if (expr.includes("__plat01bScenario")) return snapshot(name);
     if (expr.includes("__plat01bTraceOn")) { const prev = t.id in mv.trace ? { had: true, value: mv.trace[t.id] } : { had: false }; mv.trace[t.id] = true; return prev; }
+    if (expr.includes("__plat01bTraceRestore") && mv.failRestore) throw new Error("restore falló");
     if (expr.includes("__plat01bTraceRestore")) { const p = JSON.parse(/__plat01bTraceRestore = (\{.*?\});/.exec(expr)[1]); if (p.had) mv.trace[t.id] = p.value; else delete mv.trace[t.id]; return true; }
     if (expr.includes("__plat01bVisOn")) { mv.visListener = true; return name === "P1" ? mv.p1Visibility : "visible"; }
     if (expr.includes("__plat01bVisOff")) { mv.visListener = false; return true; }
@@ -428,6 +435,7 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
       mv.moves.push({ profile: name, x });
       const b = mv.behavior[n] ?? {};
       if (b.throwOnCall) throw new Error("transport closed");
+      if (b.advanceMs) clock.t += b.advanceMs;
       if (b.delayMs) { const at = clock.now() + b.delayMs; let done = false; clock.onTick(async now => { if (!done && now >= at) { done = true; process(n, x); } }); }
       else process(n, x);
       if (mv.afterMove) await mv.afterMove(n);
