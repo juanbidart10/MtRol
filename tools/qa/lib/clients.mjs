@@ -241,6 +241,30 @@ export async function collectClients(env, ctx, { allowLaunch, allowNavigate }) {
   return results;
 }
 
+const foreignIn = (ctx, results) => results.some(r => {
+  const w = r.sel?.session?.snap?.worldId;
+  return r.sel?.session?.snap?.ready && w && w !== ctx.worldId;
+});
+
+// prepare: primero lectura pura de todos los perfiles (sin abrir ni navegar). Si algún cliente ya
+// muestra un mundo ajeno → sin acciones (I2). Sólo después se abren/navegan los perfiles sin sesión
+// válida, uno por uno, deteniéndose ante el primer mundo ajeno observado.
+export async function prepareClients(env, ctx) {
+  const results = await collectClients(env, ctx, { allowLaunch: false, allowNavigate: false });
+  if (foreignIn(ctx, results)) return results;
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    if (r.adopt.ok && r.sel?.status === "PASS") continue;
+    if (!r.adopt.ok && r.adopt.code !== "CDP_DOWN") continue; // CDP ajeno: no se toca
+    if (r.sel?.status === "FAIL") continue; // identidad errónea: no se navega
+    const adopt = await adoptBrowser(env, ctx, r.profile, { allowLaunch: true });
+    const sel = adopt.ok ? await selectSession(env, ctx, r.profile, { allowNavigate: true }) : null;
+    results[i] = { profile: r.profile, adopt, sel };
+    if (foreignIn(ctx, results)) break;
+  }
+  return results;
+}
+
 // §7: una única llamada desde el Primary, revalidando antes C4/C7/C8; sin reintento.
 export async function unpause(env, ctx, results, checks) {
   const byId = Object.fromEntries(checks.map(c => [c.id, c]));

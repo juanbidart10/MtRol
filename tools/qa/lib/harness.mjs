@@ -7,7 +7,7 @@ import {
   acquireLock, readRegistry, isActiveRegistry, revalidate, probeJoin, evaluateC1, evaluateC4S0,
   startServer, stopServer, serverRunningCheck, serverSkips, listenerOwners
 } from "./process.mjs";
-import { collectClients, evaluateS1, s1Skips, clientRow, unpause } from "./clients.mjs";
+import { collectClients, prepareClients, evaluateS1, s1Skips, clientRow, unpause } from "./clients.mjs";
 
 export const COMMANDS = ["status", "backup", "start", "stop", "prepare"];
 const ORDER = ["C0", "LOCK", "C3-D", "C4-D", "C5", "BACKUP", "STOP", "START", "C1", "C3-H", "C4-S0", "C2", "C4-S1", "C6", "C7", "C8", "C9", "C10", "UNPAUSE"];
@@ -52,12 +52,24 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
 
   if (!isPass(c4d)) return { report: finish(), ctx }; // C4-D bloquea todo comando con efecto (I2)
 
+  // Bajo lock: releer el registro y revalidar C4-D antes de cualquier efecto (el estado pudo cambiar
+  // entre la lectura previa y la toma del lock).
+  const recheck = async () => {
+    const fresh = await readRegistry(env, ctx);
+    const c4 = await evaluateWorldOnDisk(env, ctx, fresh);
+    c4.evidence = { ...c4.evidence, underLock: true };
+    checks[checks.findIndex(c => c.id === "C4-D")] = c4;
+    return { fresh, ok: isPass(c4) };
+  };
+
   if (command === "backup") {
     const lock = await acquireLock(env, ctx, command);
     checks.push(lock.check);
     if (!lock.release) return { report: finish(), ctx };
     try {
-      const running = await serverRunningCheck(env, ctx, reg);
+      const { fresh, ok } = await recheck();
+      if (!ok) return { report: finish(), ctx };
+      const running = await serverRunningCheck(env, ctx, fresh);
       if (running) checks.push(running);
       else {
         checks.push(await createBackup(env, ctx));
@@ -74,7 +86,9 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
     checks.push(lock.check);
     if (!lock.release) return { report: finish(), ctx };
     try {
-      const res = await stopServer(env, ctx, await readRegistry(env, ctx));
+      const { fresh, ok } = await recheck();
+      if (!ok) return { report: finish(), ctx };
+      const res = await stopServer(env, ctx, fresh);
       checks.push(...res.checks);
       processes = { ...processes, ...res.processes };
     } finally {
@@ -90,7 +104,8 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
   checks.push(lock.check);
   if (!lock.release) return { report: finish(), ctx };
   try {
-    const current = await readRegistry(env, ctx);
+    const { fresh: current, ok } = await recheck();
+    if (!ok) return { report: finish(), ctx };
     const res = await startServer(env, ctx, current);
     checks.push(...res.checks);
     processes = { ...processes, ...res.processes };
@@ -98,7 +113,7 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
 
     // prepare: perfiles + S1. Con mundo ajeno o FAIL previo no se navega.
     if (checks.some(c => c.status === "FAIL")) return { report: finish(), ctx };
-    const results = await collectClients(env, ctx, { allowLaunch: true, allowNavigate: true });
+    const results = await prepareClients(env, ctx);
     const s1 = evaluateS1(ctx, results);
     checks.push(...s1);
     clients = results.map(r => clientRow(r.profile, r.sel?.session));

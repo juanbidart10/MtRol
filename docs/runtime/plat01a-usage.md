@@ -56,7 +56,7 @@ Códigos de salida: 0 READY, 2 BLOCKED, 1 FAIL, 64 error de uso. El informe JSON
 | `START_INCOMPLETE` | START | El arranque no se confirmó. `stop` cierra el proceso propio. |
 | `PID_STALE` / `PID_MISMATCH` | STOP/START | El registro está obsoleto o no coincide. No se detiene nada. |
 | `STOP_TIMEOUT` | STOP | Foundry no salió con el cierre limpio: cerrarlo a mano. |
-| `LOCKED` / `LOCK_UNREADABLE` | LOCK | Hay otra corrida activa, o el lock está dañado (revisar a mano). |
+| `LOCKED` / `LOCK_UNREADABLE` | LOCK | Hay otra corrida activa, o el lock está dañado (revisar a mano). Si quedó `plat01a.lock.recover` sin ninguna corrida activa, borrarlo a mano. |
 | `SERVER_RUNNING` | BACKUP | Ejecutar `stop` antes del respaldo. |
 | `CDP_DOWN` / `CDP_FOREIGN` | C6 | Cerrar el Chrome de ese perfil o el proceso ajeno del puerto CDP. |
 | `AUTH_REQUIRED` / `NO_SESSION` / `SESSION_NOT_READY` | C6/C7 | Iniciar sesión a mano en ese perfil y volver a ejecutar. |
@@ -69,6 +69,9 @@ Códigos de salida: 0 READY, 2 BLOCKED, 1 FAIL, 64 error de uso. El informe JSON
 
 ## 4. Notas de implementación
 - **Chequeos de operación**: además de C0–C10, el informe incluye `LOCK`, `BACKUP`, `START`, `STOP` y `UNPAUSE` con el mismo formato.
+- **Bajo lock** (`backup`, `start`, `stop`, `prepare`): se relee el registro y se revalida C4-D antes de cualquier efecto. La recuperación de un lock huérfano es exclusiva (`plat01a.lock.recover`) y sólo reemplaza el lock si sigue siendo el huérfano observado.
+- **`prepare` e I2**: primero lee todos los perfiles sin abrir ni navegar. Si algún cliente muestra un mundo ajeno, no hay ninguna acción. Después abre o navega, uno por uno, sólo los perfiles sin sesión válida, y se detiene ante el primer mundo ajeno.
+- **`stop` e I4**: si el registro tuvo listener, el listener actual debe ser exactamente ese PID; si no, `PID_MISMATCH` sin actuar.
 - **Mundo**: `world.json` del mundo debe declarar `id === worldId`; si no, `FOREIGN_WORLD`.
 - **Registro de proceso**: tras un `stop` confirmado, el registro queda en `state: "stopped"`. Si el proceso registrado ya no existe, `start` reemplaza el registro obsoleto. Un PID vivo que no coincide nunca se toca.
 - **C3-D**: `hash-object` se calcula en Node, con el mismo formato de blob de Git y sin filtros, sobre los bytes en disco.

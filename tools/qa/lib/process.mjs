@@ -8,36 +8,59 @@ const LOCK = "plat01a.lock";
 const REGISTRY = "foundry.json";
 
 // ---------- lock ----------
+// Creación exclusiva (wx). La recuperación de un lock huérfano es exclusiva: se toma un lock de
+// recuperación (wx), se relee el lock principal y sólo se reemplaza si sigue siendo EXACTAMENTE el
+// huérfano observado. Ante cualquier incertidumbre se bloquea (nunca se borra un lock ajeno vivo).
 export async function acquireLock(env, ctx, command) {
   const file = env.path.join(ctx.stateDir, LOCK);
+  const recoverFile = `${file}.recover`;
   await env.fs.mkdir(ctx.stateDir, { recursive: true });
   const self = await env.proc.getProcess(env.proc.selfPid);
   const body = JSON.stringify({ pid: env.proc.selfPid, createdAt: self?.createdAt ?? null, command, at: new Date(env.clock.now()).toISOString() });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      await env.fs.writeFile(file, body, { flag: "wx" });
-      return { check: pass("LOCK", { lock: file }), release: () => releaseLock(env, file, body) };
-    } catch (error) {
-      if (error?.code !== "EEXIST") throw error;
-    }
-    let holder;
-    try {
-      holder = JSON.parse(String(await env.fs.readFile(file)));
-    } catch {
-      return { check: blocked("LOCK", "LOCK_UNREADABLE", "Revisar manualmente el lock ilegible (no se borra).", { lock: file }) };
-    }
-    const live = await env.proc.getProcess(holder?.pid);
-    if (live && live.createdAt === holder.createdAt) {
-      return { check: blocked("LOCK", "LOCKED", "Otra corrida de plat01a está activa; esperar a que termine.", { holder }) };
-    }
-    // Huérfano: su PID ya no existe con esa hora de creación → se reemplaza.
-    try {
-      await env.fs.unlink(file);
-    } catch (error) {
-      if (!isNotFound(error)) throw error;
-    }
+  const ok = () => ({ check: pass("LOCK", { lock: file }), release: () => releaseLock(env, file, body) });
+  const busy = (evidence, code = "LOCKED", action = "Otra corrida de plat01a está activa; esperar a que termine.") => ({ check: blocked("LOCK", code, action, evidence) });
+
+  if (await tryCreate(env, file, body)) return ok();
+  let observed;
+  try {
+    observed = String(await env.fs.readFile(file));
+  } catch (error) {
+    if (isNotFound(error)) return busy({ lock: file, note: "el lock cambió durante la lectura" });
+    throw error;
   }
-  return { check: blocked("LOCK", "LOCKED", "El lock fue tomado por otra corrida.", { lock: file }) };
+  let holder;
+  try {
+    holder = JSON.parse(observed);
+  } catch {
+    return busy({ lock: file }, "LOCK_UNREADABLE", "Revisar manualmente el lock ilegible (no se borra).");
+  }
+  const live = await env.proc.getProcess(holder?.pid);
+  if (live && live.createdAt === holder.createdAt) return busy({ holder });
+
+  // Huérfano observado: recuperación exclusiva.
+  if (!(await tryCreate(env, recoverFile, body))) {
+    return busy({ lock: file, recover: recoverFile }, "LOCKED", "Otra corrida está recuperando el lock; si no hay ninguna activa, eliminar plat01a.lock.recover manualmente.");
+  }
+  try {
+    let current = null;
+    try { current = String(await env.fs.readFile(file)); } catch (error) { if (!isNotFound(error)) throw error; }
+    if (current !== null && current !== observed) return busy({ lock: file, note: "el lock fue reemplazado por otra corrida" });
+    if (current !== null) await env.fs.unlink(file);
+    if (!(await tryCreate(env, file, body))) return busy({ lock: file, note: "el lock fue tomado por otra corrida" });
+    return { ...ok(), check: pass("LOCK", { lock: file, replacedOrphan: holder }) };
+  } finally {
+    await releaseLock(env, recoverFile, body);
+  }
+}
+
+async function tryCreate(env, file, body) {
+  try {
+    await env.fs.writeFile(file, body, { flag: "wx" });
+    return true;
+  } catch (error) {
+    if (error?.code === "EEXIST") return false;
+    throw error;
+  }
 }
 
 async function releaseLock(env, file, body) {
@@ -220,9 +243,10 @@ export async function stopServer(env, ctx, reg) {
     return { checks: [blocked("STOP", rv.code, rv.code === "PID_STALE" ? "El proceso registrado ya no existe (o el PID fue reutilizado); no se detiene nada." : "El proceso con ese PID no coincide con el registro; no se detiene.", { pid: reg.pid, createdAt: reg.createdAt })], processes: { registered: reg, alive: rv.state === "mismatch", revalidated: false } };
   }
   if (reg.listenerPid) {
+    // El registro tuvo listener: debe seguir siendo exactamente ese PID.
     const owners = listenerOwners(await env.proc.listeners(ctx.port));
-    if (owners.length && !owners.includes(reg.pid)) {
-      return { checks: [blocked("STOP", "PID_MISMATCH", "El listener del puerto es otro proceso; no se detiene.", { pid: reg.pid, owners })], processes: { registered: reg, alive: true, revalidated: false } };
+    if (owners.length !== 1 || owners[0] !== reg.listenerPid || reg.listenerPid !== reg.pid) {
+      return { checks: [blocked("STOP", "PID_MISMATCH", "El listener registrado no coincide con el actual; no se detiene.", { pid: reg.pid, listenerPid: reg.listenerPid, owners })], processes: { registered: reg, alive: true, revalidated: false } };
     }
   }
   await env.proc.terminate(reg.pid);
