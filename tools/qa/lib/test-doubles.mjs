@@ -399,6 +399,7 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
     const remaining = mv.turnState.baseMovementRemaining + mv.turnState.extraMovementRemaining;
     const accept = b.accept ?? remaining >= 1;
     const common = { initiatingUserId: USERS.p1, userId: USERS.p1, tokenUuid, combatId: mv.combat.id, round: mv.combat.round, turn: mv.combat.turn };
+    if (!b.noTrace) traceOut("P1", { ...common, stage: "MOVEMENT_PREUPDATE_ENTER", originX: mv.token.x, originY: mv.token.y, destinationX: x, destinationY: mv.token.y });
     if (!accept) {
       if (!b.noTrace) traceOut("P1", { ...common, stage: "MOVEMENT_VALIDATE_RESULT", allowed: false, distance: 1, available: remaining, reason: "MOVEMENT_INSUFFICIENT" });
       return;
@@ -429,6 +430,7 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
     if (expr.includes("__plat01bTraceRestore") && mv.failRestore) throw new Error("restore falló");
     if (expr.includes("__plat01bTraceRestore")) { const p = JSON.parse(/__plat01bTraceRestore = (\{.*?\});/.exec(expr)[1]); if (p.had) mv.trace[t.id] = p.value; else delete mv.trace[t.id]; return true; }
     if (expr.includes("__plat01bVisOn")) { mv.visListener = true; return name === "P1" ? mv.p1Visibility : "visible"; }
+    if (expr.includes("__plat01bVisState")) return { handler: mv.visListener === true };
     if (expr.includes("__plat01bVisOff")) { mv.visListener = false; return true; }
     if (expr.includes("__plat01bMove")) {
       const x = JSON.parse(/__plat01bMove = (\{.*?\});/.exec(expr)[1]).x;

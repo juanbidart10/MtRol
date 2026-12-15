@@ -33,7 +33,9 @@ function assertNotReadyClean(fx, r, expectedCalls, label) {
   assert.equal(calls(fx), expectedCalls, `${label}: sin efectos tras la anomalía`);
   assert.ok(r.scenario.anomalies.length >= 1, `${label}: anomalía registrada`);
   assert.equal(r.scenario.residual.instrumentationRestored, true, label);
-  assert.equal(r.scenario.residual.blankTabClosed, r.scenario.steps.some(s => s.id === "B" && s.after?.blankTargetId) ? true : r.scenario.residual.blankTabClosed, label);
+  // QA R3: sin tautología. Si el harness creó su about:blank, su cierre debe estar confirmado; si no, null.
+  const created = fx.env.cdp.created.filter(c => c.own).length;
+  assert.equal(r.scenario.residual.blankTabClosed, created ? true : null, label);
   assert.ok("receipts" in r.scenario.residual, label);
 }
 
