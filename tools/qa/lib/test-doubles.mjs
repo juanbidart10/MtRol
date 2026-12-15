@@ -424,7 +424,8 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
     if (!new URL(t.url).pathname.startsWith("/game")) return undefined;
     const name = profileOf(t.port);
     if (expr.includes("__plat01bScenario")) return snapshot(name);
-    if (expr.includes("__plat01bTraceOn")) { const prev = t.id in mv.trace ? { had: true, value: mv.trace[t.id] } : { had: false }; mv.trace[t.id] = true; return prev; }
+    if (expr.includes("__plat01bTraceRead")) return t.id in mv.trace ? { had: true, value: mv.trace[t.id] } : { had: false };
+    if (expr.includes("__plat01bTraceOn")) { if (mv.throwAfterTraceOn) { mv.trace[t.id] = true; throw new Error("sin ACK"); } const prev = t.id in mv.trace ? { had: true, value: mv.trace[t.id] } : { had: false }; mv.trace[t.id] = true; return prev; }
     if (expr.includes("__plat01bTraceRestore") && mv.failRestore) throw new Error("restore falló");
     if (expr.includes("__plat01bTraceRestore")) { const p = JSON.parse(/__plat01bTraceRestore = (\{.*?\});/.exec(expr)[1]); if (p.had) mv.trace[t.id] = p.value; else delete mv.trace[t.id]; return true; }
     if (expr.includes("__plat01bVisOn")) { mv.visListener = true; return name === "P1" ? mv.p1Visibility : "visible"; }
