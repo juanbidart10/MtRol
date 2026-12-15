@@ -361,7 +361,9 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
   const traceOut = (name, record) => {
     const t = tabOf(name);
     if (!t || mv.trace[t.id] !== true) return;
-    cdp.emit(t, "Runtime.consoleAPICalled", { type: "info", args: [{ type: "string", value: "[MTROL][MOVEMENT-TRACE]" }, { type: "string", value: JSON.stringify(record) }] });
+    // Como traceMovement: timestamp ISO del cliente (reloj del doble) salvo que la sonda fije otro.
+    const full = { timestamp: new Date(clock.now()).toISOString(), ...record };
+    cdp.emit(t, "Runtime.consoleAPICalled", { type: "info", args: [{ type: "string", value: "[MTROL][MOVEMENT-TRACE]" }, { type: "string", value: JSON.stringify(full) }] });
   };
   fx.traceOut = traceOut;
   // Receipt movement.commit extra con traza de la ruta indicada (sondas de duplicado tardío).
