@@ -430,6 +430,7 @@ export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
     if (expr.includes("__plat01bTraceRestore") && mv.failRestore) throw new Error("restore falló");
     if (expr.includes("__plat01bTraceRestore")) { const p = JSON.parse(/__plat01bTraceRestore = (\{.*?\});/.exec(expr)[1]); if (p.had) mv.trace[t.id] = p.value; else delete mv.trace[t.id]; return true; }
     if (expr.includes("__plat01bVisOn")) { mv.visListener = true; return name === "P1" ? mv.p1Visibility : "visible"; }
+    if (expr.includes("__plat01bBindingProbe")) { cdp.emit(t, "Runtime.bindingCalled", { name: "__plat01bVisibility", payload: "__plat01bProbe__" }); return true; }
     if (expr.includes("__plat01bVisState")) return { handler: mv.visListener === true };
     if (expr.includes("__plat01bVisOff")) { mv.visListener = false; return true; }
     if (expr.includes("__plat01bMove")) {

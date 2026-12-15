@@ -28,8 +28,19 @@ function at(fx, point, inject) {
   fx.mv.afterMove = async k => { if (prev) await prev(k); if (k === n) inject(fx); };
   return n + 1;
 }
-function assertNotReadyClean(fx, r, expectedCalls, label) {
+// Calidad (QA R3): el resultado se juzga por el código funcional esperado y por resultados observables;
+// una excepción inesperada del harness (NO_EVIDENCE / TypeError) nunca cuenta como cobertura.
+function assertNoUnexpectedException(r, label) {
+  assert.ok(r && typeof r === "object" && r.scenario && Array.isArray(r.checks), `${label}: informe completo`);
+  const text = JSON.stringify(r);
+  assert.doesNotMatch(text, /TypeError|ReferenceError|Excepción inesperada/, `${label}: sin excepción inesperada`);
+  assert.ok(!r.blockers.some(b => b.code === "NO_EVIDENCE" && b.check === "SCENARIO"), `${label}: sin NO_EVIDENCE de escenario`);
+}
+function assertNotReadyClean(fx, r, expectedCalls, label, codes) {
+  assertNoUnexpectedException(r, label);
   assert.notEqual(r.verdict, "READY", label);
+  if (codes) assert.ok(codes.includes(r.checks.find(c => c.id === "SCENARIO")?.code), `${label}: código ${r.checks.find(c => c.id === "SCENARIO")?.code} ∉ ${codes}`);
+  assert.ok(Array.isArray(r.scenario.anomalies), `${label}: registro de anomalías presente`);
   assert.equal(calls(fx), expectedCalls, `${label}: sin efectos tras la anomalía`);
   assert.ok(r.scenario.anomalies.length >= 1, `${label}: anomalía registrada`);
   assert.equal(r.scenario.residual.instrumentationRestored, true, label);
@@ -55,7 +66,7 @@ for (const [kind, inject] of Object.entries(DRIFTS)) {
       const fx = await setup();
       const expected = at(fx, point, inject);
       const r = await go(fx);
-      assertNotReadyClean(fx, r, expected, `${kind}@${point}`);
+      assertNotReadyClean(fx, r, expected, `${kind}@${point}`, ["BINDING_DRIFT"]);
       if (kind.startsWith("mundo")) assert.equal(r.verdict, "FAIL");
     });
   }
@@ -80,6 +91,15 @@ const RECEIPTS = {
   "duplicado vinculado": (m, fx) => fx.addLinkedReceipt("movement:dupX", { originX: 800, originY: 800, destinationX: 900, destinationY: 800 }),
   "receipt ajeno sin vínculo": m => { m.receipts["movement:alien"] = { transactionId: "movement:alien", command: "movement.commit", status: "completed" }; }
 };
+// Códigos funcionales aceptados por tipo (en M1 el cambio cae dentro de la ventana del propio paso).
+const RECEIPT_CODES = {
+  "admitido desaparece": ["RECEIPT_MISMATCH", "MOVE_NOT_CONVERGED"],
+  "admitido → failed": ["RECEIPT_MISMATCH"],
+  "admitido cambia de comando": ["RECEIPT_MISMATCH"],
+  "admitido → recovery-required": ["RECEIPT_MISMATCH", "RECOVERY_REQUIRED"],
+  "duplicado vinculado": ["RECEIPT_MISMATCH", "MOVE_NOT_REJECTED"],
+  "receipt ajeno sin vínculo": ["RECEIPT_MISMATCH", "MOVE_NOT_REJECTED"]
+};
 for (const [kind, mutate] of Object.entries(RECEIPTS)) {
   for (const point of ["M1", "M2", "M3"]) {
     test(`matriz receipts: ${kind} @${point} (lectura vieja previa) → no READY`, async () => {
@@ -87,7 +107,7 @@ for (const [kind, mutate] of Object.entries(RECEIPTS)) {
       // Primero se devuelve la instantánea previa del Primary y recién después se aplica el cambio.
       const expected = at(fx, point, f => once(f.mv, "gm-a", s => { mutate(f.mv, f); return s; }));
       const r = await go(fx);
-      assertNotReadyClean(fx, r, expected, `${kind}@${point}`);
+      assertNotReadyClean(fx, r, expected, `${kind}@${point}`, RECEIPT_CODES[kind]);
     });
   }
 }
@@ -106,6 +126,7 @@ for (const [kind, inject] of Object.entries(CLEANUPS)) {
     const fx = await setup();
     inject(fx);
     const r = await go(fx);
+    assertNoUnexpectedException(r, kind);
     assert.notEqual(r.verdict, "READY", kind);
     if (kind !== "TRACE_ON sin ACK") assert.ok(r.blockers.some(b => b.check === "CLEANUP"), kind);
     else { assert.equal(calls(fx), 0); assert.deepEqual(fx.mv.trace, {}); }
@@ -119,6 +140,8 @@ test("matriz limpieza: duplicado o desaparición durante closeTarget → RESIDUA
     const prev = fx.env.cdp.onCloseTarget;
     fx.env.cdp.onCloseTarget = async (...a) => { await prev(...a); mutate(fx.mv); };
     const r = await go(fx);
+    assertNoUnexpectedException(r, "limpieza→residual");
+    assert.equal(r.checks.find(c => c.id === "SCENARIO").status, "PASS", "los pasos pasaron: el bloqueo viene sólo del residual");
     assert.notEqual(r.verdict, "READY");
     assert.ok(r.blockers.some(b => b.check === "RESIDUAL"));
   }

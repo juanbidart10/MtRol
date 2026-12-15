@@ -107,3 +107,48 @@ test("5: lectura final del Primary ilegible → BLOCKED con residual desconocido
   assert.equal(r.scenario.residual.receipts.status, "UNREADABLE");
   assert.ok(r.blockers.some(b => b.check === "RESIDUAL"));
 });
+
+test("R4 P1-03: removeBinding responde sin retirar el binding → sondeo lo detecta, no READY", async () => {
+  const fx = await setup();
+  const c = fx.env.cdp;
+  const origOpen = c.openSession.bind(c);
+  c.openSession = async ws => {
+    const sess = await origOpen(ws);
+    const send = sess.send;
+    sess.send = async (method, params) => (method === "Runtime.removeBinding" ? {} : send(method, params));
+    return sess;
+  };
+  const r = await go(fx);
+  assert.notEqual(r.verdict, "READY");
+  assert.equal(r.scenario.residual.instrumentationRestored, false);
+  assert.ok(r.scenario.residual.instrumentationErrors.some(e => e.what.startsWith("binding@")));
+});
+
+test("R4 P1-03: traza preexistente (true) en P1 se preserva tras la corrida", async () => {
+  const fx = await setup();
+  const p1Tab = [...fx.env.cdp.tabs.get(9224)].find(t => t.url.endsWith("/game"));
+  fx.mv.trace[p1Tab.id] = true;
+  const r = await go(fx);
+  assert.equal(r.verdict, "READY", JSON.stringify(r.blockers));
+  assert.equal(fx.mv.trace[p1Tab.id], true);
+  assert.equal(Object.keys(fx.mv.trace).length, 1, "la traza del Primary vuelve a su ausencia previa");
+});
+
+test("R4 P1-04: M3 con traza vinculada de una ejecución anterior (antes de la llamada) no cuenta", async () => {
+  const fx = await setup();
+  const c = fx.env.cdp;
+  const orig = c.handler;
+  c.handler = async (t, expr) => {
+    if (expr.includes("__plat01bMove") && fx.mv.moves.length === 2) { fx.mv.moves.push({ profile: "P1", x: 900 }); return { called: true, updated: false }; }
+    return orig(t, expr);
+  };
+  // Rechazo completo emitido ANTES de la llamada M3 (histórico respecto del paso).
+  fx.mv.afterMove = async n => {
+    if (n !== 1) return;
+    const ctx = { userId: fx.mv.owners[0], initiatingUserId: fx.mv.owners[0], tokenUuid: fx.tokenUuid, combatId: fx.mv.combat.id, round: fx.mv.combat.round, turn: fx.mv.combat.turn };
+    fx.traceOut("P1", { ...ctx, stage: "MOVEMENT_PREUPDATE_ENTER", originX: 800, originY: 800, destinationX: 900, destinationY: 800 });
+    fx.traceOut("P1", { ...ctx, stage: "MOVEMENT_VALIDATE_RESULT", allowed: false, reason: "MOVEMENT_INSUFFICIENT", distance: 1 });
+  };
+  const r = await go(fx);
+  assert.equal(r.checks.find(x => x.id === "SCENARIO").code, "REJECTION_UNPROVEN");
+});
