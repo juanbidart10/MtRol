@@ -77,7 +77,9 @@ test("matriz deriva desde F (P3 escena/rol, P2 ilegible) → cero efectos, sin a
     const fx = await setup();
     inject(fx);
     const r = await go(fx);
-    assert.notEqual(r.verdict, "READY");
+    assertNoUnexpectedException(r, "deriva desde F");
+    assert.equal(r.checks.find(c => c.id === "SCENARIO").code, "BINDING_DRIFT");
+    assert.equal(r.scenario.steps.find(st => st.id === "F").status, "BLOCKED");
     assert.equal(calls(fx), 0);
     assert.equal(fx.env.cdp.created.filter(c => c.own).length, 0);
   }
@@ -128,8 +130,17 @@ for (const [kind, inject] of Object.entries(CLEANUPS)) {
     const r = await go(fx);
     assertNoUnexpectedException(r, kind);
     assert.notEqual(r.verdict, "READY", kind);
-    if (kind !== "TRACE_ON sin ACK") assert.ok(r.blockers.some(b => b.check === "CLEANUP"), kind);
-    else { assert.equal(calls(fx), 0); assert.deepEqual(fx.mv.trace, {}); }
+    if (kind !== "TRACE_ON sin ACK") {
+      assert.ok(r.blockers.some(b => b.check === "CLEANUP" && b.code === "CLEANUP_UNCONFIRMED"), kind);
+      assert.equal(r.checks.find(c => c.id === "SCENARIO").status, "PASS", `${kind}: el bloqueo viene sólo de la limpieza`);
+      const res = r.scenario.residual;
+      if (kind.startsWith("closeTarget") || kind.startsWith("listTargets")) assert.equal(res.blankTabClosed, false, kind);
+      else assert.equal(res.instrumentationRestored, false, kind);
+    } else {
+      assert.equal(r.checks.find(c => c.id === "SCENARIO").code, "TRACE_MISSING");
+      assert.equal(calls(fx), 0);
+      assert.deepEqual(fx.mv.trace, {});
+    }
     assert.ok(Array.isArray(r.scenario.residual.recovery) || kind === "TRACE_ON sin ACK", `${kind}: acción de recuperación registrada`);
   });
 }

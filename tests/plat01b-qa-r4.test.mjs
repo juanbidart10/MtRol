@@ -52,7 +52,8 @@ function runSnapshot(runtime) {
   const combat = { id: "C1", scene: { id: "S1" }, active: true, round: 1, turn: 0, combatant: { id: "CB1" }, combatants: [], flags: { mtrol: runtime === undefined ? {} : { runtime } } };
   const ctx = { document: { visibilityState: "hidden" }, canvas: { scene: { id: "S1" } },
     game: { ready: true, users: [], user: { id: "U", isGM: false }, world: { id: "W" }, paused: false, scenes: { get: () => null }, actors: [], combat } };
-  return vm.runInNewContext(scenarioSnapshotExpr({ sceneId: "S1", moverUserId: "U" }), ctx);
+  // JSON: normaliza objetos del contexto vm (otro realm) para comparar valores, no prototipos.
+  return JSON.parse(JSON.stringify(vm.runInNewContext(scenarioSnapshotExpr({ sceneId: "S1", moverUserId: "U" }), ctx)));
 }
 test("P1-02: la expresión real distingue receipts ilegibles (null) de inventario vacío", () => {
   assert.equal(runSnapshot({ receipts: null }).combat.receipts, null, "runtime.receipts=null → ilegible");

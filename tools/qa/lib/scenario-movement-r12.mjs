@@ -97,7 +97,22 @@ export function scenarioSnapshotExpr({ sceneId, moverUserId }) {
       out.combat = { id: c.id ?? null, sceneId: c.scene?.id ?? null, active: c.active === true, round: Number(c.round), turn: Number(c.turn),
         currentCombatantId: c.combatant?.id ?? null, combatantCount: combatants.length, combatantId: cb?.id ?? null,
         turnState: cb ? (cb.flags?.mtrol?.turnState ?? null) : null, grantedMovement: cb ? (cb.flags?.mtrol?.grantedMovement ?? null) : null,
-        receipts: Object.values(c.flags?.mtrol?.runtime?.receipts ?? {}).map(r => ({ transactionId: r?.transactionId ?? null, command: r?.command ?? null, status: r?.status ?? null })) };
+        receipts: (() => {
+          // Ilegible (null) ≠ vacío ([]): sin runtime o sin receipts aún = vacío; fuente presente pero no objeto,
+          // o entradas sin transactionId legible = ilegible. Se valida ANTES de normalizar.
+          const rt = c.flags?.mtrol?.runtime;
+          if (rt == null) return [];
+          if (typeof rt !== "object") return null;
+          const src = rt.receipts;
+          if (src === undefined) return [];
+          if (!src || typeof src !== "object" || Array.isArray(src)) return null;
+          const out = [];
+          for (const r of Object.values(src)) {
+            if (!r || typeof r !== "object" || typeof r.transactionId !== "string" || !r.transactionId) return null;
+            out.push({ transactionId: r.transactionId, command: r.command ?? null, status: r.status ?? null });
+          }
+          return out;
+        })() };
     } else out.combat = null;
     return out;
   } catch (e) { return { ...out, ready: false, error: String(e) }; }
@@ -119,6 +134,7 @@ export const TRACE_READ_EXPR = `(() => { const __plat01bTraceRead = true;
   const d = globalThis.CONFIG?.debug;
   return d && Object.prototype.hasOwnProperty.call(d, "mtrolMovementTrace") ? { had: true, value: d.mtrolMovementTrace } : { had: false };
 })()`;
+const validTraceState = v => !!v && typeof v === "object" && (v.had === false ? Object.keys(v).length === 1 : v.had === true && "value" in v);
 export const TRACE_ON_EXPR = `(() => { const __plat01bTraceOn = true;
   globalThis.CONFIG.debug ??= {};
   const prev = Object.prototype.hasOwnProperty.call(CONFIG.debug, "mtrolMovementTrace") ? { had: true, value: CONFIG.debug.mtrolMovementTrace } : { had: false };
@@ -174,9 +190,10 @@ class Instruments {
     await s.send("Runtime.enable");
     // La restauración se registra con el valor previo leído ANTES de mutar: un TRACE_ON sin ACK igual se revierte.
     const prev = await s.evaluate(TRACE_READ_EXPR);
+    if (!validTraceState(prev)) throw new Error(`lectura previa de traza ilegible en ${profile}; no se muta`);
     // Verificación por estado (no por la respuesta): el valor leído después debe ser exactamente el previo.
     this.restores.push({ what: `trace@${profile}`, run: () => s.evaluate(traceRestoreExpr(prev)),
-      verify: async () => { const now = await s.evaluate(TRACE_READ_EXPR); return JSON.stringify(now ?? null) === JSON.stringify(prev ?? null) ? null : { expected: prev, observed: now ?? null }; } });
+      verify: async () => { const now = await s.evaluate(TRACE_READ_EXPR); return validTraceState(now) && JSON.stringify(now) === JSON.stringify(prev) ? null : { expected: prev, observed: now ?? null }; } });
     await s.evaluate(TRACE_ON_EXPR);
   }
   async attachVisibility(profile, ws) {
@@ -192,7 +209,8 @@ class Instruments {
     this.restores.push({ what: `binding@${profile}`, run: () => s.send("Runtime.removeBinding", { name: VIS_BINDING }),
       verify: async () => {
         const before = this.probes;
-        await s.evaluate(BINDING_PROBE_EXPR);
+        const ran = await s.evaluate(BINDING_PROBE_EXPR);
+        if (ran !== true) return { observed: "sondeo sin evidencia de ejecución" };
         await this.env.clock.sleep(this.probeWaitMs);
         return this.probes === before ? null : { observed: "binding activo tras removeBinding" };
       } });
@@ -200,6 +218,12 @@ class Instruments {
     this.restores.push({ what: `visibility@${profile}`, run: () => s.evaluate(VIS_OFF_EXPR),
       verify: async () => { const st = await s.evaluate(VIS_STATE_EXPR); return st && st.handler === false ? null : { observed: st ?? null }; } });
     const initial = await s.evaluate(VIS_ON_EXPR);
+    // Control positivo: el sondeo debe ejecutarse y producir una notificación; si no, el sondeo posterior
+    // (binding retirado) no probaría nada.
+    const before = this.probes;
+    const ran = await s.evaluate(BINDING_PROBE_EXPR);
+    await this.env.clock.sleep(this.probeWaitMs);
+    if (ran !== true || this.probes === before) throw new Error("binding de visibilidad sin evidencia de funcionamiento");
     this.visibility.push({ seq: ++this.seq, at: new Date(this.env.clock.now()).toISOString(), state: String(initial), initial: true });
     return initial;
   }
@@ -372,11 +396,20 @@ function assertClients(run, snaps, step) {
   }
 }
 // Cada transactionId admitido sigue presente como movement.commit completed en el Primary.
-function assertAdmittedIntact(run, receipts, step) {
+// Validación central de toda lista de receipts leída del Primary (antes de usarla): legible, IDs string únicos y
+// sin operaciones movement.* abiertas ya observadas. allowOpen: IDs nuevos del paso en curso (ventana M1–M3).
+export function validateReceiptList(run, receipts, step, { allowOpen = () => false } = {}) {
   if (!Array.isArray(receipts)) abort("RECEIPT_MISMATCH", "Receipts del Primary ilegibles; no se distingue de vacío.", { step }, "BLOCKED");
+  if (receipts.some(r => !r || typeof r.transactionId !== "string" || !r.transactionId)) abort("RECEIPT_MISMATCH", "Receipt sin transactionId legible.", { step }, "BLOCKED");
   const ids = receipts.map(r => r.transactionId);
   const dupIds = ids.filter((id, i) => ids.indexOf(id) !== i);
   if (dupIds.length) abort("RECEIPT_MISMATCH", "transactionId repetido en receipts del Primary.", { step, duplicated: [...new Set(dupIds)] }, "BLOCKED");
+  const open = movementReceipts(receipts).filter(r => !TERMINAL.has(r.status) && !allowOpen(r));
+  if (open.some(r => r.status === "recovery-required")) abort("RECOVERY_REQUIRED", "Hay receipts movement.* en recovery-required; recuperar manualmente.", { step, receipts: open });
+  if (open.length) abort("SCENARIO_PENDING", "Hay operaciones de movimiento abiertas; sin efectos.", { step, receipts: open });
+}
+function assertAdmittedIntact(run, receipts, step, opts) {
+  validateReceiptList(run, receipts, step, opts);
   const byId = new Map((receipts ?? []).map(r => [r.transactionId, r]));
   const broken = [...run.txIds].map(id => ({ transactionId: id, now: byId.get(id) ?? null })).filter(x => !x.now || x.now.command !== "movement.commit" || x.now.status !== "completed");
   if (broken.length) abort("RECEIPT_MISMATCH", "Un receipt admitido desapareció o cambió de comando/estado.", { step, broken }, "BLOCKED");
@@ -384,18 +417,25 @@ function assertAdmittedIntact(run, receipts, step) {
 // Identidad, mundo y visibilidad en cada lectura de la ventana de observación.
 function assertWindow(run, snaps, step) {
   assertClients(run, snaps, step);
-  assertAdmittedIntact(run, receiptsOf(snaps[run.primary.profile]), step);
+  assertAdmittedIntact(run, receiptsOf(snaps[run.primary.profile]), step,
+    { allowOpen: r => !run.baselineIds.has(r.transactionId) && !run.txIds.has(r.transactionId) });
   const lost = run.instruments.visibleSince(run.hiddenMark);
   const vis = snaps[run.mover.profile]?.visibilityState;
   if (lost.length || vis !== "hidden") abort("BACKGROUND_LOST", "La pestaña /game de P1 dejó de estar hidden durante el paso.", { step, visibilityState: vis ?? null, transitions: lost });
 }
 
 // Traza vinculada (§5.2): mismo transactionId + P1 + token + combate/ronda/turno + trayecto + distancia 1.
-function linkedTrace(run, tx, from, to, traces) {
+// Datos ausentes nunca se convierten en 0; evidencia con timestamp anterior al inicio de la llamada no cuenta.
+const TS_TOLERANCE_MS = 1000;
+const isInt = v => typeof v === "number" && Number.isInteger(v);
+const tsOf = r => { const t = typeof r?.timestamp === "string" ? Date.parse(r.timestamp) : NaN; return Number.isFinite(t) ? t : null; };
+const freshSince = (r, since) => { const t = tsOf(r); return t !== null && since != null && t >= since - TS_TOLERANCE_MS; };
+const boundCtx = (run, r) => r.tokenUuid === run.tokenUuid && r.combatId === run.binding.combatId &&
+  isInt(r.round) && r.round === run.binding.round && isInt(r.turn) && r.turn === run.binding.turn;
+function linkedTrace(run, tx, from, to, traces, since) {
   const b = run.binding;
-  return traces.filter(({ record: r }) => r.transactionId === tx &&
-    (r.initiatingUserId ?? r.userId ?? r.requestingUserId) === b.userId && r.tokenUuid === run.tokenUuid &&
-    r.combatId === b.combatId && Number(r.round) === b.round && Number(r.turn) === b.turn &&
+  return traces.filter(({ record: r }) => r.transactionId === tx && freshSince(r, since) &&
+    (r.initiatingUserId ?? r.userId ?? r.requestingUserId) === b.userId && boundCtx(run, r) &&
     Number(r.originX) === from.x && Number(r.originY) === from.y && Number(r.destinationX) === to.x && Number(r.destinationY) === to.y &&
     Number(r.distance) === 1);
 }
@@ -412,6 +452,7 @@ async function moveStep(env, run, def, rec) {
   const mark = instruments.mark();
   const from = { x: def.before.x, y: cfg.originY }, to = { x: def.toX, y: cfg.originY };
   const deadline = env.clock.now() + cfg.stepTimeoutMs; // el plazo incluye la llamada
+  run.stepStart = env.clock.now();
   run.calls.push(def.id);
   let callResult;
   try {
@@ -431,7 +472,7 @@ async function moveStep(env, run, def, rec) {
     rec.trace = traceRows(traces);
     rec.clients = clientRows(snaps);
     assertWindow(run, snaps, def.id);
-    const linked = d.filter(r => linkedTrace(run, r.transactionId, from, to, traces).length);
+    const linked = d.filter(r => linkedTrace(run, r.transactionId, from, to, traces, run.stepStart).length);
     if (d.length > 1) {
       const dup = linked.length > 1;
       abort("RECEIPT_MISMATCH", dup ? "Receipts duplicados vinculados al mismo movimiento (MOV-02)." : "Receipts nuevos sin vínculo con el movimiento de P1; no cuentan como éxito.",
@@ -453,12 +494,12 @@ async function moveStep(env, run, def, rec) {
   const at = Object.entries(snaps).map(([p, s]) => ({ p, ok: s?.token?.sourceX === to.x && s?.token?.sourceY === to.y, spent: ts(s)?.movementSpent ?? null }));
   const ev = { step: def.id, receiptsDelta: d, clients: clientRows(snaps), elapsedMs: env.clock.now() - (deadline - cfg.stepTimeoutMs), stepTimeoutMs: cfg.stepTimeoutMs };
   if (d.length === 1 && d[0].status === "completed" && d[0].command === "movement.commit") {
-    if (at.every(c => c.ok && c.spent === def.after.spent) && linkedTrace(run, d[0].transactionId, from, to, traces).length) {
+    if (at.every(c => c.ok && c.spent === def.after.spent) && linkedTrace(run, d[0].transactionId, from, to, traces, run.stepStart).length) {
       abort("MOVE_NOT_CONVERGED", "El paso se completó fuera de stepTimeoutMs (la llamada cuenta en el plazo).", ev);
     }
     if (at.some(c => c.ok) && at.some(c => !c.ok)) abort("MOVE_DIVERGENT", "Los clientes no convergen en la misma posición persistida (MOV-03).", ev);
     if (at.some(c => c.spent !== def.after.spent)) abort("MOVE_DIVERGENT", "movementSpent persistido difiere del esperado.", ev);
-    if (!linkedTrace(run, d[0].transactionId, from, to, traces).length) abort("TRACE_MISSING", "Sin traza vinculada al transactionId del receipt.", { ...ev, trace: traceRows(traces) });
+    if (!linkedTrace(run, d[0].transactionId, from, to, traces, run.stepStart).length) abort("TRACE_MISSING", "Sin traza vinculada al transactionId del receipt.", { ...ev, trace: traceRows(traces) });
     if (run.txIds.has(d[0].transactionId)) abort("RECEIPT_MISMATCH", "El receipt repite el transactionId de otro paso.", ev);
   }
   if (d.length === 1 && !TERMINAL.has(d[0].status)) abort("SCENARIO_PENDING", "El receipt del paso no terminó en stepTimeoutMs.", ev);
@@ -476,6 +517,7 @@ async function rejectStep(env, run, def, rec) {
   const baseIds = new Set([...run.baselineIds, ...run.txIds]);
   const mark = instruments.mark();
   let deadline = env.clock.now() + cfg.stepTimeoutMs; // el plazo para probar el rechazo incluye la llamada
+  run.stepStart = env.clock.now();
   run.calls.push(def.id);
   try {
     rec.call = (await env.cdp.evaluate(run.mover.ws, moveExpr({ sceneId: b.sceneId, tokenId: b.tokenId, x: def.toX }))) ?? null;
@@ -483,15 +525,21 @@ async function rejectStep(env, run, def, rec) {
   } catch (error) {
     abort("REJECTION_UNPROVEN", "Resultado ambiguo de la llamada (sin reintento, I9).", { step: def.id, error: String(error?.message ?? error) });
   }
-  // Rechazo de ESTA ejecución: en P1, PREUPDATE con el trayecto esperado y luego VALIDATE_RESULT rechazado,
-  // ambos vinculados a usuario, token, combate, ronda y turno fijados.
-  const bound = r => (r.userId ?? r.initiatingUserId) === b.userId && r.tokenUuid === run.tokenUuid &&
-    r.combatId === b.combatId && Number(r.round) === b.round && Number(r.turn) === b.turn;
-  const isRejection = t => {
-    const r = t.record;
-    if (t.profile !== run.mover.profile || r.stage !== "MOVEMENT_VALIDATE_RESULT" || r.allowed !== false || r.reason !== "MOVEMENT_INSUFFICIENT" || !bound(r) || Number(r.distance) !== 1) return false;
-    return instruments.tracesSince(mark).some(p => p.seq < t.seq && p.profile === run.mover.profile && p.record.stage === "MOVEMENT_PREUPDATE_ENTER" && bound(p.record) &&
-      Number(p.record.originX) === def.before.x && Number(p.record.originY) === cfg.originY && Number(p.record.destinationX) === def.toX && Number(p.record.destinationY) === cfg.originY);
+  // Rechazo de ESTA ejecución, sin ambigüedad: después de la llamada hay en P1 exactamente un PREUPDATE y
+  // exactamente un VALIDATE_RESULT del token/usuario; el PREUPDATE tiene el trayecto esperado, el VALIDATE es un
+  // rechazo MOVEMENT_INSUFFICIENT de distancia 1, ambos con combate/ronda/turno enteros vinculados, timestamps
+  // legibles no anteriores a la llamada y en orden.
+  const mine = r => (r.userId ?? r.initiatingUserId) === b.userId && r.tokenUuid === run.tokenUuid;
+  const proveRejection = () => {
+    const ts = instruments.tracesSince(mark).filter(t => t.profile === run.mover.profile && mine(t.record));
+    const pres = ts.filter(t => t.record.stage === "MOVEMENT_PREUPDATE_ENTER");
+    const vals = ts.filter(t => t.record.stage === "MOVEMENT_VALIDATE_RESULT");
+    if (pres.length !== 1 || vals.length !== 1) return false;
+    const [p] = pres, [v] = vals, pr = p.record, vr = v.record;
+    return p.seq < v.seq && boundCtx(run, pr) && boundCtx(run, vr) &&
+      pr.originX === def.before.x && pr.originY === cfg.originY && pr.destinationX === def.toX && pr.destinationY === cfg.originY &&
+      vr.allowed === false && vr.reason === "MOVEMENT_INSUFFICIENT" && vr.distance === 1 &&
+      freshSince(pr, run.stepStart) && freshSince(vr, run.stepStart) && tsOf(pr) <= tsOf(vr);
   };
   let rejectedAt = null;
   while (true) {
@@ -505,7 +553,7 @@ async function rejectStep(env, run, def, rec) {
     const moved = Object.values(snaps).some(s => s?.token?.sourceX !== def.before.x || s?.token?.sourceY !== cfg.originY || ts(s)?.movementSpent !== def.before.spent);
     const newMovement = movementReceipts(d);
     if (newMovement.length || moved) abort("MOVE_NOT_REJECTED", "El tercer movimiento no fue rechazado (receipt nuevo o estado cambiado).", { step: def.id, receiptsDelta: d, clients: clientRows(snaps) });
-    if (rejectedAt == null && instruments.tracesSince(mark).some(isRejection) && env.clock.now() <= deadline) {
+    if (rejectedAt == null && proveRejection() && env.clock.now() <= deadline) {
       rejectedAt = env.clock.now();
       deadline = rejectedAt + cfg.stepTimeoutMs; // ventana de observación desde el rechazo
     }
@@ -568,7 +616,15 @@ export async function runMovementR12(env, { config, authorized }) {
   if (!lock.release) { base = { checks: [c0, lock.check] }; return { report: finish() }; }
   try {
     const p0 = env.clock.now();
-    const { report: prep } = await runCommand(env, { command: "prepare", config, authorized, heldLock: { ...lock, heldBy: SCENARIO_ID } });
+    let prep;
+    try {
+      ({ report: prep } = await runCommand(env, { command: "prepare", config, authorized, heldLock: { ...lock, heldBy: SCENARIO_ID } }));
+    } catch (error) {
+      // Excepción en Fase 0: el informe se conserva; el escenario no comenzó y el residual es desconocido.
+      metrics.phase0Ms = env.clock.now() - p0;
+      base = { checks: [c0, lock.check, { ...check("PHASE0", "FAIL", { code: "NO_EVIDENCE", action: "prepare falló con una excepción; revisar el entorno y re-ejecutar.", evidence: { error: String(error?.stack ?? error) } }), gates: [SCENARIO_ID] }] };
+      return { report: finish() };
+    }
     metrics.phase0Ms = env.clock.now() - p0;
     base = prep;
     if (prep.verdict !== "READY") return { report: finish() }; // bloqueos de PLAT-01A, sin escenario
@@ -618,7 +674,7 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
     run.tokenUuid = snaps[run.mover.profile].token.uuid;
     scenario.binding = run.binding;
     const base = receiptsOf(snaps[run.primary.profile]);
-    if (!Array.isArray(base)) abort("RECEIPT_MISMATCH", "Receipts del Primary ilegibles en F: sin baseline no hay escenario.", { step: "F" }, "BLOCKED");
+    validateReceiptList(run, base, "F"); // baseline legible, único y sin operaciones abiertas
     run.baselineIds = new Set(base.map(r => r.transactionId));
     rf.before = { receipts: movementReceipts(base).length };
     end();
@@ -725,9 +781,12 @@ export function readyGate(run, scenario) {
     scen && unknown && missing && dups && unknown.length === 0 && missing.length === 0 && dups.length === 0 &&
     scen.length === run.txIds.size && new Set(sIds).size === sIds.length && [...run.txIds].every(id => sIds.includes(id)) &&
     scen.every(x => x.command === "movement.commit" && x.status === "completed");
-  const okState = r.tokenX === run.cfg.originX && r.tokenY === run.cfg.originY && r.movementSpent === ALLOWANCE;
+  // Estado final en las 5 lecturas (no sólo el Primary): token en el origen y gasto 2 en todos.
+  const rows = Array.isArray(r.clients) ? r.clients : [];
+  const okState = r.tokenX === run.cfg.originX && r.tokenY === run.cfg.originY && r.movementSpent === ALLOWANCE &&
+    rows.length === PROFILE_COUNT && rows.every(c => c.sourceX === run.cfg.originX && c.sourceY === run.cfg.originY && c.movementSpent === ALLOWANCE);
   if (!okReceipts) add("RESIDUAL", "RECEIPT_MISMATCH", "Los receipts finales no coinciden exactamente con los admitidos (o son ilegibles); revisar el residual.", { admitted: [...run.txIds], receipts: att ?? null, baselineAvailable: r.baselineAvailable });
-  else if (!okState) add("RESIDUAL", "BINDING_DRIFT", "El estado final no coincide con el escenario certificado; revisar el residual.", { tokenX: r.tokenX, tokenY: r.tokenY, movementSpent: r.movementSpent });
+  else if (!okState) add("RESIDUAL", "BINDING_DRIFT", "El estado final no coincide con el escenario certificado; revisar el residual.", { tokenX: r.tokenX, tokenY: r.tokenY, movementSpent: r.movementSpent, clients: rows });
   return out;
 }
 
@@ -767,6 +826,7 @@ async function cleanup(env, run, scenario, instruments) {
     const all = run.clients ? await readAll(env, run) : { [reader.profile]: await readClient(env, reader, run.snapExpr) };
     const s = all[reader.profile];
     r.provenance = { ok: true };
+    r.clients = clientRows(all);
     if (run.binding && run.clients) {
       try { assertClients(run, all, "RESIDUAL"); } catch (error) {
         r.provenance = error instanceof StepAbort ? { ok: false, code: error.code, evidence: error.evidence } : { ok: false, code: "NO_EVIDENCE", evidence: { error: String(error) } };
