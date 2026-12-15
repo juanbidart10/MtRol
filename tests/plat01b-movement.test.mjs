@@ -130,7 +130,9 @@ test("cambio de turno tras M1 → BINDING_DRIFT sin M2", async () => {
   const r = await go(fx);
   assert.equal(r.verdict, "BLOCKED");
   assert.equal(scen(r).code, "BINDING_DRIFT");
-  assert.equal(step(r, "M2").status, "BLOCKED");
+  // R3: la deriva se detecta ya en la ventana de observación de M1 (antes que en la revalidación de M2).
+  assert.equal(step(r, "M1").status, "BLOCKED");
+  assert.equal(step(r, "M2"), undefined, "M2 nunca empieza");
   assert.equal(moveCalls(fx), 1);
   assertCleanResidual(fx, r);
 });

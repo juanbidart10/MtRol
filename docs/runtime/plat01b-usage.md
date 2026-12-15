@@ -32,6 +32,10 @@ Extiende `plat01a/2` (checks de la Fase 0 + check `SCENARIO`) con `scenario` (`b
 
 `metrics.humanInterventions` lista sólo los bloqueos que exigen una acción humana (fixture, sesión, pausa, recovery, limpieza…); `metrics.blockingCodes` lista todos los códigos. Si la `about:blank` no se cierra o la instrumentación no se restaura, el veredicto no es READY (check `CLEANUP`, BLOCKED `CLEANUP_UNCONFIRMED`).
 
+Condiciones de READY (centralizadas en `readyGate`): los 6 pasos en PASS sin anomalías registradas (`scenario.anomalies`), cierre efectivo de la `about:blank` confirmado (target ausente, sin respuesta negativa ni excepción), instrumentación restaurada, baseline disponible y residual consistente: exactamente los receipts admitidos, `movement.commit` y `completed`, token en el origen y gasto 2 (check `RESIDUAL`). Toda lectura posterior al vínculo pasa por la misma compuerta 5/5 (usuario, rol, mundo, escena vista, Primary, pausa, combate y receipts admitidos): una deriva observada aborta aunque luego revierta.
+
+`residual.receipts` distingue `BASELINE_UNAVAILABLE` (aborto antes de F), `ATTRIBUTED_EMPTY_BASELINE`, `historical`, `scenario` (admitidos) y `unknown`. `residual.recovery` lista las acciones manuales si la limpieza no se confirmó.
+
 La config debe tener las 5 identidades (Gm-A, Gm-B, P1, P2, P3); con menos, FAIL `FIXTURE_INVALID`. El plazo `stepTimeoutMs` de cada paso incluye la llamada; en M3 la ventana de observación de `stepTimeoutMs` empieza en el rechazo.
 
 Códigos FAIL: `FIXTURE_INVALID`, `MOVE_DIVERGENT`, `MOVE_NOT_REJECTED`, `RECOVERY_REQUIRED`, `RECEIPT_MISMATCH` con duplicado vinculado (MOV-02) y `BINDING_DRIFT` por mundo ajeno. El resto (`FIXTURE_NOT_READY`, `BINDING_DRIFT`, `PRIMARY_CHANGED`, `PAUSED`, `BACKGROUND_*`, `MOVE_NOT_CONVERGED`, `TRACE_MISSING`, `REJECTION_UNPROVEN`, `SCENARIO_PENDING`, `LOCKED`, `RECEIPT_MISMATCH` sin vínculo) es BLOCKED: evidencia no concluyente o acción humana.

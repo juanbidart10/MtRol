@@ -178,7 +178,7 @@ export class FakeCdp {
         if (s.closed) throw new Error("CDP cerrado");
         s.sent.push({ method, params });
         if (method === "Runtime.addBinding") s.bindings.add(params.name);
-        if (method === "Runtime.removeBinding") s.bindings.delete(params.name);
+        if (method === "Runtime.removeBinding") { if (this.failRemoveBinding) throw new Error("removeBinding falló"); s.bindings.delete(params.name); }
         if (method === "Runtime.evaluate") return { result: { value: await this.evaluate(ws, params.expression) } };
         return {};
       },
