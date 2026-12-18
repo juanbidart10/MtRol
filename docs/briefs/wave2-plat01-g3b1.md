@@ -1,7 +1,7 @@
 # Brief — Ola 2: PLAT-01 → certificación G3B.1
 
 ESTADO: preparado, **sin GO** (no iniciar desarrollo). BASE: `develop@196159e` (baseline Ola 1, 1880/1879/0/1).
-ORDEN: T1 PLAT-01 (prerrequisito) → T2 certificación G3B.1 (objetivo principal). Máx. 2 agentes simultáneos (Protocol V2).
+ORDEN: T1 PLAT-01 y T2 certificación G3B.1 son independientes. T2 usa PLAT-01A para operar el entorno; PLAT-01B no es prerrequisito (DEC-R2-02, concedida por Dirección el 2026-12-18). T2 sigue siendo el objetivo principal. Máx. 2 agentes simultáneos (Protocol V2).
 
 ## T1 — PLAT-01 Harness permanente de certificación multijugador
 RIESGO: CRÍTICO (toca entorno de certificación y evidencias) · OWNER: A6 · RAMA: `wave2/plat01-harness`
@@ -18,8 +18,9 @@ RIESGO: CRÍTICO (persistencia, recovery, autoridad) · OWNER: A3 (+A6 sólo si 
 OBJETIVO: certificar en runtime el G3B.1 ya implementado (v1.4.3, 23/23 tests): **no reimplementar**.
 ALCANCE: drop GM y jugador; PENDING invisible para jugadores; persistencia tras reload; ACK perdido y reintento; contención Ground/Trade (ledger compartido); matriz F0–F15; relevos de Primary GM (contrato R9) y recovery durable; políticas D04 (rechazo de equipados y sintéticos, conservación de cantidades). Excluido: pickup, stacks/Q parcial (G3B.2), G3B.3.
 INVARIANTES: ADR 0001 (frontera de autoridad, Ground R8 `persistAtBoundary`), conservación de cantidad, una sola autoridad transaccional, sin duplicados.
-CRITERIOS DE ACEPTACIÓN: matriz F0–F15 PASS vía PLAT-01 con evidencias; defectos sólo con RED/GREEN; garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor.
+CRITERIOS DE ACEPTACIÓN: matriz F0–F15 con todos sus subcasos, en el entorno aislado operado por PLAT-01A bajo turno exclusivo documentado, mediante `docs/runtime/g3b1-runtime-certification.md` con QA preventiva Codex; veredicto agregado PASS sólo con cobertura completa; PARTIAL/BLOCKED no habilitan bloques dependientes sin decisión explícita de Dirección; aceptar riesgo no convierte BLOCKED en PASS; defectos sólo con RED/GREEN; garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor.
 TESTS: suite completa + corridas PLAT-01; regresión de `ground-*`.
 
 ## Gates
-Contrato PLAT-01 con revisión preventiva Codex → implementación → QA Codex Gate 1/Gate 2 → GO Dirección para T2 → certificación → integración sólo con autorización.
+T1: contrato PLAT-01 con revisión preventiva Codex → implementación → QA Codex Gate 1/Gate 2 → integración sólo con autorización.
+T2: delta aprobado → procedimiento versionado → QA preventiva → backup + TEE → GO runtime → certificación → integración sólo con autorización.
