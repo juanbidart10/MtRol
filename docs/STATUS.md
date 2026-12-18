@@ -20,7 +20,8 @@ Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere d
 - Implementación: R1 `9ab6f0c` → R5 `57e0452`. QA de Codex: Gate 1 PASS; Gate 2 Windows PASS (Foundry 14.365, `mtrol-dnd-runtime`, 5/5 identidades, Primary Gm-A, `prepare --unpause` y `stop` confirmados).
 - Merge en `develop`: `d325e25` (PR #9).
 - Excepción acotada en C3-H: `.codex-spell-v9-validation/` no lo sirve Foundry.
-- Siguiente: PLAT-01B / certificación G3B.1. Requiere GO.
+- Siguiente: G3B1-CERT-01 (propuesto) y PLAT-01B R6 (propuesto), independientes; ambos requieren GO.
+- G3B1-CERT-01: procedimiento `docs/runtime/g3b1-runtime-certification.md` en preparación (objetivo PROCEDURE_READY_FOR_QA, pendiente de QA Codex). Sin ejecución runtime.
 
 ## Ola 1 — cerrada (2026-12-09)
 | PR | HEAD certificado | Merge en `develop` |

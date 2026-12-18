@@ -6,7 +6,7 @@ Aprobado por Dirección Técnica el 2026-12-06 (D06). Cada ola requiere GO expl�
 | --- | --- | --- | --- | --- |
 | 0 | Fundación y baseline | 1 | Suite 0 fail, CI, `develop`, protección de `main`, docs centrales | Cerrada (QA PASS Codex, `develop@7c88237`) |
 | 1 | CORE-01 delay de críticos + D&D interno | 2, 3 | Cadena crítica validada en Foundry con 2 cuentas sin duplicados; D&D interno sin pérdidas | **Cerrada** 2026-12-09 (`develop@196159e`, CI 48416234005; DSN-VIS-01 pendiente aceptado) |
-| 2 | Certificación de Ground destructivo G3B.1 | 3, 4 | G3B.1 ya implementado (v1.4.3, 23/23 PASS): no reimplementar. Certificar runtime GM/jugador, persistencia tras reload, ACK perdido, contención Ground/Trade, matriz F0-F15, cambios de Primary GM y recovery durable. Garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor | Brief preparado (`docs/briefs/wave2-plat01-g3b1.md`): PLAT-01 primero. Requiere GO |
+| 2 | Certificación de Ground destructivo G3B.1 | 3, 4 | G3B.1 ya implementado (v1.4.3, 23/23 PASS): no reimplementar. Certificar runtime GM/jugador, persistencia tras reload, ACK perdido, contención Ground/Trade, matriz F0-F15, cambios de Primary GM y recovery durable. Garantía declarada: fencing local + recovery durable, sin CAS ni fencing servidor | Brief preparado (`docs/briefs/wave2-plat01-g3b1.md`): independiente de PLAT-01B (DEC-R2-02). Requiere GO |
 | 3 | Pickup, stacks, inventario y transferencias | 4, 5, 6 | Conservación de cantidades en todos los caminos (G3B.2, pickup, transferencias) | Pendiente |
 | 4 | Comercio, combate y habilidades | 6, 7 | Flujos de trade y combate certificados | Pendiente |
 | 5 | UI/UX, herramientas GM, rendimiento y modernización | 8, 9 | Perfiles de rendimiento, checklist de seguridad, archivos gigantes partidos | Pendiente |
@@ -20,7 +20,7 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | ID | Mejora | Ola | Depende de |
 | --- | --- | --- | --- |
 | AR02 | Fronteras de escritura y autoridad obligatorias (extender ADR 0001 a todas las rutas autoritativas) | 2–4, incremental por dominio | Integración de R7 |
-| AR05 | Harness multijugador automatizado (= PLAT-01) | 2 | PLAT-01A (preflight/control del entorno) integrado 2026-12-14 (`d325e25`); PLAT-01B pendiente de GO |
+| AR05 | Harness multijugador automatizado (= PLAT-01) | 2 | PLAT-01A (preflight/control del entorno) integrado 2026-12-14 (`d325e25`); PLAT-01B en su propio ciclo (no prerrequisito de G3B.1) |
 | AR04 | Máquinas de estados explícitas (PendingAction, recibos, cierre MP, Ground); incluye cerrar TURN-P2-01 y PRES-P2-01 con un reconciliador de turno/presentación | 3–4 | AR02 |
 | AR08 | Versionado de esquemas y migraciones | 3 | — |
 | AR03 | Catálogo oficial, compendios y contenido por datos | 4 | AR08 |
@@ -32,7 +32,7 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 ## Tareas de plataforma posteriores
 | ID | Tarea | Ola | Notas |
 | --- | --- | --- | --- |
-| PLAT-01 | Harness permanente de certificación multijugador sobre el entorno aislado existente: mundo automático, selección de SHA, backup/restore, arranque controlado, sesiones reutilizables, usuarios CDP identificados, fixtures, fault injection, relevos de Primary, invariantes, evidencias automáticas | 2 (antes de certificar G3B.1) | Sin credenciales en el repo, sin reconstruir el entorno, sin tocar mundos originales. Brief CRÍTICO con revisión preventiva |
+| PLAT-01 | Harness permanente de certificación multijugador sobre el entorno aislado existente: mundo automático, selección de SHA, backup/restore, arranque controlado, sesiones reutilizables, usuarios CDP identificados, fixtures, fault injection, relevos de Primary, invariantes, evidencias automáticas | 2 (independiente de la certificación G3B.1) | Sin credenciales en el repo, sin reconstruir el entorno, sin tocar mundos originales. Brief CRÍTICO con revisión preventiva |
 | PLAT-02 | Registro de métricas por revisión (tiempos, iteraciones, defectos, retrabajo, tokens si la herramienta los da) | continuo | Línea base en STATUS |
 | PLAT-03 | Guardrail de ownership: test que compara archivos tocados por rama contra el brief/AGENTS.md | 2 | Reutiliza tests de guardrails |
 | PLAT-04 | Guardrail de documentación: STATUS con SHAs existentes, handoffs con bloque incremental válido | 2 | Estático, bajo riesgo |
