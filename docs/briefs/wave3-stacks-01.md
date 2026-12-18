@@ -1,0 +1,148 @@
+# Brief — wave3/stacks-01 (STACKS-01: pilas y cantidades parciales)
+
+RIESGO: CRÍTICO (inventario + conservación + transacciones + Trade + Ground; S2 reescribe la conservación de Ground) · OWNER: S1 A2 (lidera) + A4 (Trade); S2 A3 · RAMAS: `wave3/stacks-01-s1`, `wave3/stacks-01-s2` (fase separada) · BASE: `develop@ee7ed4d`
+REVISIÓN PREVENTIVA CODEX: requerida (decisiones arquitectónicas: clave de compatibilidad, crédito por marca atómica, oráculo de conservación generalizado)
+
+## Objetivo
+Agrupar en pilas los objetos compatibles (consumibles, materiales, recursos y objetos comunes), conservar la identidad individual de armas y armaduras, y operar cantidades parciales (dividir, transferir, consumir, ajustar; en S2, soltar y recoger del escenario) conservando la cantidad total ante concurrencia, reintentos, errores, cambios de autoridad e interrupciones.
+
+## Fases
+- **S1 (inventario):** clave de compatibilidad, auto-merge al acreditar (pickup, Trade), división con selector de cantidad, fusión manual de entradas compatibles, consumo → 0 elimina, ajuste GM auditado, transferencia parcial entre personajes reutilizando Trade.
+- **S2 (Ground, G3B.2):** drop parcial y pickup parcial. **Fase separada**: depende de PICKUP-01 y de S1 y necesita su propia matriz. La propuesta de alcance (opción A del plan) la ubica en 1.5.1; la decisión de alcance es de Dirección.
+
+Fuera de alcance (ambas): cofres, contenedores, mercaderes NPC, botín avanzado, migración o eliminación de datos de Item Piles, límites funcionales de pila, merge automático de Ground en el escenario.
+
+## Estado real (develop@ee7ed4d)
+- Modelo de Item libre (`template.json:7–12`: `objeto`, `item`, `competencia` sin esquema). Campos de objeto en uso (`templates/items/objeto-sheet.html`): `cantidad`, `peso`, `valor`, `material`, `tipoObjeto` (`arma`, `armadura`, `escudo`, `consumible`, `material`, `general`, `llave`, `moneda`; `inventory-view-model.js:59–68`), `danio`, `defensa`, `defensaBase`, `equipable`, `slot` (slot corporal declarado), `consumible.{operacion,recurso,valor}`, `descripcion`; además `equipado`, `equipadaCombate`.
+- Durabilidad: el desgaste de escudos reduce `system.defensa` respecto de `defensaBase` (`shield-wear-engine.js:142`). `durability-engine.js` está vacío. **No existe un campo de mejoras** en el modelo actual (ver ST-H4).
+- Cantidad: `analyzeItemQuantity` (`item-invariants.js:125–200`) acepta números finitos ≥ 0 y cadenas numéricas, incluidos decimales; ausencia = 1.
+- `scripts/items/inventory-engine.js` vacío (0 bytes).
+- Consumo: `consumeOneUnit` (`consumable-service.js:117–166`) resta 1 y elimina al llegar a 0 (`destroyEquippedItem`); respeta reservas vía `assertTradeQuantityAvailable` (`trade-reservation-boundary.js:42–50`).
+- Trade parcial existente: plan con `sourceQuantity`/`remainingQuantity` (`trade-transfer-service.js:159–240`), crédito primero con marca `flags.mtrol.tradeTransfer` y búsqueda por marca (`:149–157`, `:403–445`), débito por update absoluto o delete autorizado (`:446–482`). El destino **siempre crea un Item nuevo** y `transferableItemData` **borra todos los `flags` y `system.slot`** (`:71–88`; ST-H1).
+- Ground G3B.1 rechaza Q≠1 (`ground-commands.js:197–207`); el esquema ya admite `quantity` entero ≥ 1 acotado por el snapshot (`ground-schema.js:184–200`, `:253–256`).
+
+## Decisiones técnicas MASTER (para revisión preventiva)
+- **D-STK-1 Clave de compatibilidad** (`stackKey(item)`): fingerprint estable (`createReceiptFingerprint` sobre `stableValue`) de:
+  - `type` (`objeto`/`item` se normalizan a `objeto`) y `system.tipoObjeto`;
+  - `name` e `img` (necesarios, no suficientes);
+  - origen: `_stats.compendiumSource ?? flags.core.sourceId ?? null`;
+  - propiedades, durabilidad y futuros campos: **todo `system`** salvo `cantidad`, `equipado`, `equipadaCombate` (lista de exclusión cerrada; un campo nuevo del modelo entra en la clave por defecto: falla «seguro», no agrupa de más);
+  - efectos: `effects` normalizados (sin `_id`, `_stats`; `origin` auto-referente → `"self"`), ordenados por fingerprint;
+  - flags: todos salvo las marcas transitorias del sistema (`flags.mtrol.groundPickup`, `tradeTransfer`, `stackCredits`, `stackSplit`, `stackDebits`, `groundDebits`) y `flags.core.sourceId` (ya contado como origen). Flags de módulos de terceros cuentan (incluidos los de Item Piles, que nunca se escriben).
+- **D-STK-2 No apilables:** `tipoObjeto ∈ {arma, armadura, escudo}`, competencias, y todo objeto con `equipable === true` o `slot` no vacío (el motor de equipamiento referencia el Item entero por id en `system.equipamiento`, `item-invariants.js:391–436`; apilar equipables rompería el equipamiento individual). Objetos con `cantidad` no entera, en cadena, ≤ 0 o > máximo técnico: no apilables hasta normalizarse (sin coerción automática; MIG-150).
+- **D-STK-3 Límite técnico:** `MTROL_STACK_QUANTITY_MAX = 999_999` (entero seguro, producto con `peso` finito, legible en la hoja). No es un límite funcional: si un merge lo excedería, el crédito crea una entrada nueva compatible en lugar de rechazar.
+- **D-STK-4 Crédito por marca atómica:** todo incremento de una pila existente es una sola actualización del documento con valor absoluto + marca `flags.mtrol.stackCredits.<operationId> = q`. Todo decremento parcial: valor absoluto + `flags.mtrol.stackDebits.<operationId> = q`. Toda creación: `_id` determinista elegido antes del efecto (`keepId: true`) + marca. La relectura decide: marca presente = aplicado; ausente y valor = «antes» = no aplicado (reenvío idéntico); otro = `RECOVERY_REQUIRED`. Las marcas se compactan (se eliminan) cuando el receipt de la operación queda `completed` y compactado.
+- **D-STK-5 Reserva previa:** toda operación reserva en el ledger compartido la cantidad que mueve en el Item fuente y la cantidad «antes» del Item destino (merge), para que consumo, Trade, drop o pickup concurrentes fallen por capacidad en lugar de cambiar la pila a mitad de operación.
+
+## Invariantes
+- ST-INV-1 (conservación por clave): para cada `stackKey`, la suma de `cantidad` en todos los Actors + `quantity` de los Ground ACTIVE + reclamos en vuelo `D` es constante, salvo los cambios explícitos y auditados (consumo, ajuste GM, creación/eliminación por GM fuera de estas operaciones).
+- ST-INV-2: armas, armaduras, escudos y equipables nunca se fusionan ni se dividen; siempre Q=1 por documento en las operaciones de pila.
+- ST-INV-3: `cantidad` 0 nunca se persiste en una pila: se elimina la entrada (consumo, ajuste, división, transferencia total).
+- ST-INV-4: ninguna operación cambia otro campo que `cantidad` y sus marcas (fusión: el destino conserva su `_id` y datos; la fuente se elimina).
+- ST-INV-5: idempotencia por `operationId`; un reintento nunca duplica ni pierde unidades.
+- ST-INV-6: la disponibilidad respeta el ledger: `available = real − reservado` (todas las operaciones usan `assertTradeQuantityAvailable` o la reserva del ledger).
+- ST-INV-7: sólo el Primary escribe (ADR 0001); scope hasta la escritura efectiva.
+- ST-INV-8 (S2): `P + V + D = N` del drop generalizado a `Q ≤ N` (fuente parcial) y su inverso para pickup parcial (ver S2).
+
+## Contrato S1
+
+### Módulos
+- `scripts/items/stack-compatibility.js` (nuevo, puro): `stackKey(itemOrData)`, `isStackable(itemOrData)` → `{ stackable, reasonCode }`, `findCompatibleStack(actor, data, { excludeIds })`, `resolveStackCredit(actor, data, quantity)` → `{ mode: "create" } | { mode: "merge", targetItemId, quantityBefore }` (respeta D-STK-3), `MTROL_STACK_QUANTITY_MAX`.
+- `scripts/items/inventory-engine.js` (hoy vacío): planes puros de dividir, fusionar y ajustar; verificación por relectura.
+- `scripts/runtime/inventory-commands.js` (nuevo, patrón de `equipment-commands.js`): comandos autoritativos con TC en el scope del Actor (`transactionRuntime`).
+
+### Comandos (Primary; jugador con OWNER o GM salvo indicación)
+| Comando | Payload | Efectos y orden | Errores |
+| --- | --- | --- | --- |
+| `inventory.stack-split` | `{ actorUuid, itemId, quantity }` (1 ≤ q < N) | reserva q en la fuente → create (id determinista, `cantidad: q`, marca `stackSplit`) → update fuente `N−q` absoluto + marca `stackDebits` → commit | `STACK_NOT_STACKABLE`, `STACK_QUANTITY_INVALID`, `TRADE_QUANTITY_RESERVED`, `STACK_STATE_CHANGED` |
+| `inventory.stack-merge` | `{ actorUuid, sourceItemId, targetItemId }` | claves iguales; reserva fuente (todo) y destino (antes) → update destino `antes+qs` + marca `stackCredits` → delete fuente vía `withReservationOwnerDeleteAuthorization` → commit. Si superaría D-STK-3: `STACK_LIMIT_EXCEEDED` sin efectos | `STACK_INCOMPATIBLE`, ídem |
+| `inventory.stack-adjust` | `{ actorUuid, itemId, quantity, reason }` (GM; q ≥ 0; `reason` no vacío) | reserva de comprobación (q ≥ reservado por otros) → update absoluto o delete si q=0 → auditoría GM | `INVENTORY_GM_REQUIRED`, `STACK_BELOW_RESERVED` |
+
+- Consumo: se conserva `consumable-service.js` (resta 1, elimina en 0) con dos ajustes: ruta autoritativa sólo en el Primary (ST-H2) y decremento con marca `stackDebits` (D-STK-4) para que el replay tras recarga no consuma dos veces (hoy la idempotencia es una caché en memoria, `consumable-service.js:252–282`).
+- Auto-merge al recoger: PICKUP-01 llama `resolveStackCredit` por inyección (`dependencies.resolveInventoryCredit`); el contrato de crédito merge está en `wave3-pickup-01.md` («Modo merge»). La integración es un cambio de una línea en las dependencias por defecto de `ground-pickup-service.js` (A3), hecha por MASTER en la composición.
+
+### Transferencia parcial (Trade, A4)
+- Se reutiliza el plan y el coordinador de Trade (`TradeTransferCoordinator`); no se crea un motor de transferencia nuevo. Cambios:
+  1. `transferableItemData` (`trade-transfer-service.js:71–88`) pasa a derivarse de `reconstructItemTransferData` (`item-transfer-data.js:26–65`) con cantidad parcial: preserva `flags` (sin las marcas transitorias) y `system.slot` (ST-H1).
+  2. Crédito: `resolveStackCredit` en el Actor destino. `merge` → update absoluto + marca `stackCredits.<executionId>:<entryKey>`; `create` → flujo actual. Checkpoint `credit:<entryKey>` registra modo, `targetItemId`, `quantityBefore`.
+  3. `transferredItem`/`verifyPlanState`/`rollbackMutations` reconocen el merge: rollback de un merge = update absoluto a `quantityBefore` sólo si la marca está presente y `cantidad === quantityBefore + q`; si no, `TRADE_STATE_AMBIGUOUS` (nunca resta a ciegas).
+  4. La reserva Trade del destino (merge) usa el ledger compartido con `domain: "trade"` (mismo dominio, nuevo `operationId` por entrada).
+- Selector de cantidad: la UI de oferta de Trade ya admite cantidad (validación `trade-transfer-service.js:186–212`); S1 sólo verifica que el selector exista para entradas apilables y que entradas no apilables queden fijas en 1.
+
+### UI (A2)
+- Hoja/inventario: acción «Dividir» con selector de cantidad (1…N−1); arrastrar una entrada sobre otra compatible → `inventory.stack-merge`; GM: «Ajustar cantidad» con motivo. Sin lógica de dominio en la hoja: la hoja arma intenciones.
+- Las entradas no apilables no muestran «Dividir».
+
+### Auditoría
+`inventory.stack-adjust` y toda ruta GM publican `ChatMessage` susurrado a GMs con `flags.mtrol.inventoryAudit = { kind: "inventory.stack-adjust", actorUuid, itemId, before, after, reason, userId, transactionId, at }` (mismo formato que PICKUP-01), idempotente por `transactionId`.
+
+## Contrato S2 (fase separada; G3B.2)
+- **Drop parcial:** payload de `ground.drop` agrega `quantity` (entero 1…N). Q=N: camino G3B.1 sin cambios (delete). Q<N: el débito es update absoluto `N−Q` + marca `groundDebits.<tx>` (en lugar de delete; `withReservationOwnerDeleteAuthorization` no aplica). Ground con `quantity: Q` y snapshot completo (el esquema acota `quantity ≤ snapshot.cantidad`). Inspección de la fuente: `EXACT` (N, sin marca), `DEBITED` (N−Q con marca), otro → ambiguo/RR. La matriz F0–F15 se re-deriva con `P = N` / `P = N−Q`.
+- **Pickup parcial:** payload de `ground.pickup` agrega `quantity` (1…G). Un pickup en vuelo por Ground (`PICKUP_PENDING` serializa); una segunda solicitud recibe `GROUND_PICKUP_BUSY` (reintentable, sin efectos). q=G: camino PICKUP-01. q<G: crédito q (create con `reconstructItemTransferData(snapshot, { quantity: q })` o merge) → `completePartialPickup` (`PICKUP_PENDING→ACTIVE`, `quantity: G−q`, evidencia `{ transactionId, quantityBefore: G, quantityAfter: G−q }`) → commit. Recovery del paso de Ground: `quantity === G−q` con evidencia de la tx = aplicado; `quantity === G` = reenviar; otro = RR.
+- **Oráculo de conservación generalizado:** drop: `P + V + D = N` con `P` = cantidad física restante de la fuente, `V` = cantidad del Ground ACTIVE+visible, `D` = reclamo en vuelo (Q tras débito probado y antes de activar). Pickup: `Wg + E + D = G0` con `Wg` = `quantity` del Ground ACTIVE recogible, `E` = unidades acreditadas con marca de la tx, `D` = q mientras `PICKUP_PENDING` sin crédito probado. Global: ST-INV-1 por clave sobre un mundo de prueba con N Actors y M Ground, verificado después de cada paso inyectado.
+- **Selector de cantidad** en el drop (diálogo al soltar una pila) y en el pickup (tarjeta del Ground).
+- Archivos S2 (A3): `ground-commands.js`, `ground-pickup-service.js`, `ground-lifecycle-service.js` (`completePartialPickup`), `ground-drop-adapter.js`, `ground-pickup-adapter.js`, tests `ground-partial-*`.
+
+## Dependencias
+- S1: LEDGER-AUTH-01 integrado (reservas de dividir/fusionar/Trade escriben `tradeRuntime`); ST-H1 dentro de S1 (A4); consumo Primary-only (ST-H2) dentro de S1 (A2).
+- S1 ↔ PICKUP-01: sin archivos compartidos; la conexión es la inyección `resolveInventoryCredit` (composición MASTER).
+- S2: PICKUP-01 integrado + S1 integrado + re-certificación runtime de drop (G3B.2) y pickup.
+- MIG-150: normalización de `cantidad` legacy (decimal/cadena) y decisión sobre marcas residuales; impacto de esquema: ninguno en S1 (sólo flags nuevos); S2 no cambia `GROUND_SCHEMA_VERSION` (el campo `quantity` ya existe).
+
+## Ownership (lista cerrada)
+| Archivo | Fase | Agente |
+| --- | --- | --- |
+| `scripts/items/stack-compatibility.js` (nuevo) | S1 | A2 |
+| `scripts/items/inventory-engine.js` | S1 | A2 |
+| `scripts/runtime/inventory-commands.js` (nuevo) | S1 | A2 |
+| `scripts/items/consumable-service.js` | S1 | A2 |
+| `scripts/sheets/actors/personaje-inventory-controller.js`, `templates/actors/*inventory*`, `styles/sheets/*inventory*` | S1 | A2 |
+| `scripts/trade/trade-transfer-service.js` | S1 | A4 |
+| `scripts/core/init.js`, `scripts/core/sockets.js` (registro y ruta de `inventory.*`) | S1 | A6 delegado a A2 (registrar) |
+| `tests/inventory-stack-*.test.mjs` | S1 | A2 |
+| `tests/trade-stack-*.test.mjs` | S1 | A4 |
+| archivos Ground listados en «Contrato S2» + `tests/ground-partial-*.test.mjs` | S2 | A3 |
+| `tests/phase6-socket-command-adoption.test.mjs`, guardrails | S1/S2 | MASTER (pedido por handoff) |
+
+A2 y A4 trabajan en paralelo en S1 sin archivos comunes; `stack-compatibility.js` (A2) se commitea primero como contrato y A4 lo importa.
+
+## Riesgos y escenarios adversariales
+1. Clave demasiado estricta (no agrupa objetos «iguales» con flags de módulos distintos) — preferible a agrupar de más; reportar casos en runtime.
+2. Clave demasiado laxa: un campo de propiedad fuera de `system`/`flags`/`effects` que no entre en la clave. Mitigación: lista de **exclusión**, no de inclusión; test de mutación que cambia cada campo de un fixture y espera clave distinta.
+3. Consumo concurrente con merge/split en la misma pila: el ledger (D-STK-5) hace fallar al segundo; sin LEDGER-AUTH-01, un Primary caducado podría persistir la reserva (P1 heredado).
+4. GM no Primary consumiendo localmente (ST-H2) concurrente con un merge del Primary: actualización perdida. Se corrige en S1.
+5. Trade con merge y rollback tras cambio externo de la pila destino: `TRADE_STATE_AMBIGUOUS`, nunca resta a ciegas.
+6. Recarga entre create y debit de un split: staging con N+q físico; la reserva q evita uso; recovery forward.
+7. Relevo de Primary en cada frontera; ACK perdido; mismo `operationId` con payload distinto (fingerprint).
+8. Cantidades legacy (2.5, "3"): no apilables, no se tocan.
+9. Item Piles: ningún flag `item-piles` se escribe; sus flags cuentan en la clave sin interpretarse.
+
+## Criterios de aceptación
+1. Test de mutación de la clave: cambiar cualquier campo de `system` (salvo los excluidos), `effects`, `flags` (salvo marcas), `name`, `img`, tipo u origen cambia la clave; cambiar `cantidad`/`equipado`/`equipadaCombate`/marcas no la cambia.
+2. Armas/armaduras/escudos/equipables: `isStackable` falso; split/merge rechazados sin efectos.
+3. Split, merge, adjust, consumo y Trade parcial: ST-INV-1 verificado tras cada paso con inyección de fallo en cada escritura (rechazada vs aplicada con ACK perdido) y recarga.
+4. Consumo de la última unidad elimina la entrada; replay tras recarga no consume otra unidad.
+5. Ajuste GM: rechazado para jugador; motivo obligatorio; auditoría única por `transactionId`.
+6. Trade: destino con pila compatible recibe merge; sin pila, create; flags y `slot` preservados (ST-H1); suites `trade-*` sin regresión.
+7. S2: matriz F0–F15 y P0–P16 re-derivadas para Q<N, en verde; G3B.1 (Q=N) idéntico.
+8. Suite completa sin regresiones; guardrails con conteo exacto.
+
+## Tests (RED primero)
+- S1: `tests/inventory-stack-key.test.mjs` (clave + mutación), `tests/inventory-stack-commands.test.mjs` (split/merge/adjust/idempotencia/relevo/ACK perdido), `tests/inventory-stack-consume.test.mjs` (marca de débito, replay, Primary-only), `tests/trade-stack-transfer.test.mjs` (merge/create, rollback, preservación de datos), oráculo global `tests/inventory-stack-conservation.test.mjs`.
+- S2: `tests/ground-partial-drop.test.mjs`, `tests/ground-partial-pickup.test.mjs`, `tests/ground-partial-conservation.test.mjs` (oráculo con N Actors × M Ground y fallos en cada checkpoint).
+- L2: `trade-*`, `equipment-*`, `inventory-*`, `item-*`, `ground-*`, `authority-*`.
+- Runtime: S1 — dividir, fusionar, consumir hasta 0, ajustar como GM, Trade parcial con merge entre dos jugadores, recarga del Primary durante un Trade parcial. S2 — drop y pickup parciales con dos jugadores concurrentes y corte de proceso.
+
+## Estimación
+S1: 3,5 dA (A2 2 dA + A4 1,5 dA) + 2 rondas + runtime. S2: 3,5 dA + 2–3 rondas + runtime. Confianza B.
+
+## Preguntas abiertas a Dirección
+Ninguna de las cuatro pendientes aplica a STACKS-01 (la ubicación de S2 en 1.5.0 o 1.5.1 es la decisión de alcance del plan §7, no una pregunta funcional).
+
+## Hallazgos
+| ID | Sev. | Tipo | Evidencia | Impacto | Módulos | Corrección | Esfuerzo | ¿Bloquea? |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ST-H1 | P2 | M | `trade-transfer-service.js:71–88`: `transferableItemData` borra `data.flags` completo y fija `system.slot = ""` (además no reinicia `equipadaCombate`) | Todo Trade pierde flags de módulos y de MtRol y el slot corporal declarado de armas/armaduras: pérdida de datos funcionales; con STACKS, las unidades recibidas no vuelven a ser compatibles con su pila de origen | trade | Derivar de `reconstructItemTransferData` (preserva flags, remapea efectos, inactiva equipado/equipadaCombate); `verifyPlanState` (`:301`) deja de exigir `slot` vacío y pasa a exigir no equipado | 0,5 dA (A4, dentro de S1) | Sí, a STACKS-01 S1 (transferencia parcial y preservación) |
+| ST-H2 | P2 | M | `consumable-service.js:178–180` sólo exige `game.user.isGM`; `useConsumable` ejecuta la ruta autoritativa localmente para cualquier GM (`:284–300`); idempotencia en memoria (`:252–282`) | Un GM no Primary escribe cantidades fuera del contrato ADR 0001; concurrente con una operación del Primary sobre la misma pila → actualización perdida; tras recarga el replay no se reconoce | items (consumibles), STACKS | Ruta autoritativa sólo en el Primary (despacho local si el GM es Primary, socket si no) + marca `stackDebits` | 0,5 dA (A2, dentro de S1) | Sí, a STACKS-01 S1 (conservación bajo cambio de autoridad) |
+| ST-H3 | P3 | M | `item-invariants.js:53–96`, `:181–199`: `cantidad` decimal o cadena numérica se acepta como válida | Pilas con cantidades fraccionarias o en texto; ambigüedad en división/merge | items, MIG-150 | S1 las declara no apilables; MIG-150 normaliza con informe | 0,2 dA | No |
+| ST-H4 | P3 | P | No hay campo de mejoras en el modelo (`template.json`, `objeto-sheet.html`); `durability-engine.js` vacío | El criterio «mejoras» de la definición aprobada no tiene dato propio hoy | items | La clave cubre cualquier campo futuro de `system`/`flags` por exclusión; registrar para el diseño de mejoras | 0 dA | No |
