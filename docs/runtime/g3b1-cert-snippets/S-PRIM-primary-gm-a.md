@@ -1,6 +1,6 @@
 # S-PRIM — Instrumentación del Primary (GM-A)
 
-Procedimiento: `docs/runtime/g3b1-runtime-certification.md` (G3B1-CERT-01). Versión de snippets: `g3b1-snippets/2` (procedimiento v1.1).
+Procedimiento: `docs/runtime/g3b1-runtime-certification.md` (G3B1-CERT-01). Versión de snippets: `g3b1-snippets/3` (procedimiento v1.2).
 **Estado: pendiente de revisión específica de Codex. No ejecutar** hasta QA específica favorable + GO runtime (§4 del procedimiento).
 
 Cliente autorizado: **solo GM-A, mientras sea el Primary efectivo** (DEC-R2-03, alcance por cliente; R2.2 §6.1). Pegar el bloque completo en la consola de DevTools de GM-A. Pegarlo **no** instala nada: solo crea `globalThis.G3B1P`. La instrumentación empieza con `G3B1P.begin(...)`.
@@ -75,11 +75,11 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
 ## 4. Código
 
 ```js
-// G3B1-CERT-01 · S-PRIM · Instrumentación del Primary (GM-A) · g3b1-snippets/2
+// G3B1-CERT-01 · S-PRIM · Instrumentación del Primary (GM-A) · g3b1-snippets/3
 // Revisión específica de Codex obligatoria antes de cualquier ejecución (R2.1 B.2; R2.2 §6.6).
 (() => {
   "use strict";
-  const VERSION = "g3b1-snippets/2";
+  const VERSION = "g3b1-snippets/3";
   if (globalThis.G3B1P) throw new Error("G3B1P ya existe: exportar, restaurar y recargar la pestaña antes de reinstalar.");
   if (!game.user?.isGM) throw new Error("S-PRIM sólo se instala en GM-A.");
 
@@ -142,6 +142,18 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
     return e;
   }
   const primaryId = () => game.mtrol?.integration?.getPrimaryGMId?.() ?? null;
+  const isId = v => typeof v === "string" && v.length > 0;
+  const isHex64 = v => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+  const without = (o, k) => Object.fromEntries(Object.entries(o ?? {}).filter(([key]) => key !== k));
+  const canon = v => JSON.stringify(stable(v ?? null));
+  // B-P1-02: misma huella que el Primary usa para el receipt del drop (ground-commands.js:468; receipt-store.js:33–39).
+  let rsModule = null;
+  const fingerprintOf = async v => {
+    rsModule ??= import(new URL("/systems/mtrol/scripts/runtime/receipt-store.js", location.origin).href);
+    return (await rsModule).createReceiptFingerprint(v);
+  };
+  const CAPTURE_KIND = "G3B1_INTENT_CAPTURE";
+  const REPLAY_ORIGIN = Object.freeze({ "F12-b": "F12-b", "X2": "X2", "F14": "F14", "F12-c": "F12-b" });   // = S-P1
 
   // ---- lectores puros sobre prev / arg (sin efectos) ----
   const receiptOf = (rt, tx) => Object.values(rt?.receipts ?? {}).find(r => r?.transactionId === tx) ?? null;
@@ -230,7 +242,10 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       if (name !== "Item" || !Array.isArray(ids) || ids.length !== 1 || ids[0] !== S.itemId) return null;
       return { target: "delete", entity: `item:${S.sourceItemUuid}`,
         transition: { prev: host.items?.has?.(S.itemId) ? "PRESENT" : "ABSENT", arg: "DELETE" },
-        project: { kind: "delete", actorId: S.actorId, itemId: S.itemId, status: "ABSENT_PROVEN" },   // = G3B1R.digestFor (B-P1-04)
+        // = G3B1R.digestFor (B-P1-04, v1.2): tx y huella preparada del receipt del tx; si faltan, ningún digest de GM-B coincide.
+        project: { kind: "delete", tx: S.tx, actorId: S.actorId, itemId: S.itemId,
+          expectedSourceFingerprint: receiptOf(game.scenes.get(S.sceneId)?.getFlag("mtrol", "groundCommandReceipts"), S.tx)
+            ?.prepared?.expectedSourceFingerprint ?? null, status: "ABSENT_PROVEN" },
         ownerDeleteToken: Boolean(options?.mtrolReservationOwnerDeleteToken) };
     }
     if (kind === "fromUuid") {
@@ -365,7 +380,12 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       const tx = data.transactionId ?? data.payload?.transactionId ?? null;
       if (data.requestId) S.requests.set(data.requestId, { tx, sender: senderUserId ?? null });
       rec({ type: "SOCKET_IN", action: data.action, requestId: data.requestId ?? null, tx, sender: senderUserId ?? null,
-        sourceItemUuid: data.payload?.sourceItemUuid ?? null, position: data.payload?.position ?? null });
+        requestingUserId: data.requestingUserId ?? null, sourceItemUuid: data.payload?.sourceItemUuid ?? null,
+        position: data.payload?.position ?? null, payload: data.payload ?? null });
+      // B-P1-02: huella del payload recibido (misma función que el receipt), para acreditar el replay.
+      const requestId = data.requestId ?? null, payload = copy(data.payload ?? null);
+      void fingerprintOf(payload).then(d => rec({ type: "SOCKET_IN_DIGEST", requestId, tx, sender: senderUserId ?? null, payloadDigest: d }),
+        error => rec({ type: "SOCKET_IN_DIGEST", requestId, tx, sender: senderUserId ?? null, payloadDigest: null, error: String(error?.message ?? error) }));
       if (S.x3 && data.payload?.sourceItemUuid === S.sourceItemUuid) x3Register(tx, data.requestId ?? null, senderUserId ?? null);
     };
     game.socket.on("system.mtrol", listener);
@@ -449,7 +469,7 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       const checks = { receiptExists: !!receipt, completed: receipt?.status === "completed", responseOk: d.ok === true,
         sameGround: !!receiptGroundId && receiptGroundId === d.resultGroundId
           && (receipt?.prepared?.groundId ?? receiptGroundId) === receiptGroundId,
-        digestMatch: readerDigest === expected };
+        readerDigestValid: isHex64(readerDigest), digestMatch: isHex64(readerDigest) && readerDigest === expected };
       const ok = Object.values(checks).every(Boolean);
       return rec({ type: ok ? "RESPONSE_DROPPED_CONFIRMED" : "RESPONSE_DROP_UNCONFIRMED", requestId, tx: d.tx, checks,
         receiptGroundId, responseGroundId: d.resultGroundId, expectedDigest: expected, readerDigest, reader, readerSeq,
@@ -458,6 +478,11 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
     confirmReread(callId, { digest: readerDigest, reader, readerSeq }) {
       const c = S.confirmations.get(callId);
       if (!c) throw new Error(`Sin llamada en espera: ${callId}`);
+      if (!isHex64(readerDigest)) {                                    // v1.2: digest nulo o inválido = incertidumbre → BLOCKED
+        rec({ type: "REREAD_REFUSED", callId, readerDigest: readerDigest ?? null, reader, readerSeq, verdictHint: "BLOCKED" });
+        c.resolve({ confirmed: false, reason: "READER_DIGEST_NULL" });
+        return false;
+      }
       if (readerDigest !== c.expectedDigest) {
         return rec({ type: "REREAD_MISMATCH", callId, expectedDigest: c.expectedDigest, readerDigest, reader, readerSeq });
       }
@@ -476,11 +501,42 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
         awaitingReread: [...S.confirmations.keys()], responseDrop: S.responseDrop, primaryId: primaryId(),
         x3: S.x3 ? { contenders: [...S.x3.contenders].map(([tx, c]) => ({ tx, ...c })), unexpected: [...S.x3.unexpected] } : null });
     },
-    export() {
-      const out = JSON.stringify({ v: VERSION, kind: "S-PRIM", exportedAt: new Date().toISOString(),
-        status: this.status(), log: S.log }, null, 2);
-      rec({ type: "EXPORT", entries: S.log.length });
-      return out;
+    // B-P1-02: procedencia del replay en el Primary. capture = captura literal del acta (S-P1 INTENT_CAPTURED);
+    // requestId = el del SOCKET_IN del reenvío; caseId = caso del reenvío (F12-b, F12-c, X2, F14).
+    async verifyReplay({ capture, requestId, caseId }) {
+      const f = [];
+      const chk = (ok, code) => { if (!ok) f.push(code); };
+      const inE = S.log.find(e => e.type === "SOCKET_IN" && e.requestId === requestId) ?? null;
+      const dE = S.log.find(e => e.type === "SOCKET_IN_DIGEST" && e.requestId === requestId) ?? null;
+      if (!(capture?.kind === CAPTURE_KIND && capture?.v === VERSION)) f.push("CAPTURE_MISSING_OR_SHAPE");
+      else {
+        chk((await digest(without(capture, "bindingDigest"))) === capture.bindingDigest, "CAPTURE_BINDING_DIGEST");
+        chk((await fingerprintOf(capture.intent)) === capture.payloadDigest, "PAYLOAD_DIGEST");
+        chk(capture.runId === S.runId, "RUN_MISMATCH");
+        chk(capture.sceneId === S.sceneId && capture.intent?.sceneId === S.sceneId, "SCENE_MISMATCH");
+        chk(capture.intent?.sourceActorUuid === S.sourceActorUuid && capture.intent?.sourceItemUuid === S.sourceItemUuid, "SOURCE_MISMATCH");
+        chk(REPLAY_ORIGIN[caseId] !== undefined && capture.caseId === REPLAY_ORIGIN[caseId], "CASE_NOT_REPLAYABLE_OR_ORIGIN_MISMATCH");
+        chk(!!inE && inE.action === "mtrolGroundDrop" && inE.tx === capture.transactionId, "SOCKET_IN_TX");
+        chk(!!inE && isId(inE.sender) && inE.sender === capture.userId && inE.requestingUserId === capture.userId, "SENDER_MISMATCH");
+        chk(isId(dE?.payloadDigest), "SOCKET_IN_DIGEST_MISSING");
+        if (caseId === "F12-c") {                                      // sólo F12-c: misma carga salvo una posición distinta
+          chk(dE?.payloadDigest !== capture.payloadDigest
+            && canon(without(inE?.payload, "position")) === canon(without(capture.intent, "position")), "F12C_NOT_POSITION_ONLY");
+        } else chk(dE?.payloadDigest === capture.payloadDigest, "PAYLOAD_NOT_IDENTICAL");
+        const flag = game.scenes.get(S.sceneId)?.getFlag("mtrol", "groundCommandReceipts") ?? null;
+        const forTx = Object.values(flag?.receipts ?? {}).filter(r => r?.transactionId === capture.transactionId);
+        chk(forTx.length === 1 && forTx[0].fingerprint === capture.payloadDigest, "RECEIPT_NOT_FROM_CAPTURE");
+      }
+      const ok = f.length === 0;
+      return rec({ type: ok ? "REPLAY_PROVEN" : "REPLAY_UNPROVEN", requestId, caseId, tx: capture?.transactionId ?? null,
+        bindingDigest: capture?.bindingDigest ?? null, failures: f, verdictHint: ok ? null : "BLOCKED_REPLAY_PROVENANCE" });
+    },
+    async export() {
+      const body = copy({ v: VERSION, kind: "S-PRIM", runId: S.runId, caseId: S.caseId, exportedAt: new Date().toISOString(),
+        status: this.status(), log: S.log });
+      const exportDigest = await digest(body);
+      rec({ type: "EXPORT", entries: S.log.length, exportDigest });
+      return JSON.stringify({ ...body, exportDigest }, null, 2);
     },
     restore() {
       const hostsOk = S.hosts.size ? hostsCurrent() : true;            // Q-2: identidad frente a la instancia vigente
@@ -507,7 +563,8 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
 1. `G3B1P.begin({runId, caseId, sceneId, actorId, itemId[, expectTx]})` → registro `BEGIN` con `primaryId === selfId`.
 2. `G3B1P.arm("<preset>")` → registro `HOSTS_CURRENT` + `ARM` (sin identidad de hosts no arma). Para `F12-a`: `G3B1P.armResponseDrop({tx})`. Para `X3`: `begin({…, contenders})` y ningún `arm`.
 3. Inducción por el emisor del caso (UI o S-P1).
-4. APPLY_THEN_THROW: al ver `AWAITING_INDEPENDENT_REREAD`, leer en GM-B con `G3B1R.digestFor(...)` (para `delete`, solo sirve un resultado `status: "ABSENT_PROVEN"`; cualquier otro estado no trae digest y obliga a `abortUnconfirmed`); si coincide, `G3B1P.confirmReread(callId, {digest, reader: "GM-B", readerSeq})`; si no hay coincidencia demostrable, `G3B1P.abortUnconfirmed(callId, motivo)` → el caso queda BLOCKED y la operación sigue sin excepción inyectada.
+4. APPLY_THEN_THROW: al ver `AWAITING_INDEPENDENT_REREAD`, leer en GM-B con `G3B1R.digestFor(...)` (para `delete`, solo sirve un resultado `status: "ABSENT_PROVEN"`, con receipt del tx y huella preparada coincidentes; cualquier otro estado trae `digest: null` y obliga a `abortUnconfirmed`; un `confirmReread` con digest nulo o inválido se rechaza solo: `REREAD_REFUSED`, BLOCKED); si coincide, `G3B1P.confirmReread(callId, {digest, reader: "GM-B", readerSeq})`; si no hay coincidencia demostrable, `G3B1P.abortUnconfirmed(callId, motivo)` → el caso queda BLOCKED y la operación sigue sin excepción inyectada.
 5. En BOUNDARY y FINAL: `G3B1P.hostsCurrent()` debe devolver `true` (si no, BLOCKED). `F12-a`: `confirmDurable` solo confirma con `checks` todos verdaderos (receipt existente, `completed`, respuesta `ok`, mismo `groundId`, digest).
-6. **Antes de cerrar o recargar GM-A**: `copy(G3B1P.export())` (utilidad `copy` de la consola de DevTools) y pegar en el acta.
+5 bis. **Replay (F12-b, F12-c, X2, F14; B-P1-02, v1.2):** al ver el `SOCKET_IN` del reenvío de P1, `await G3B1P.verifyReplay({capture, requestId, caseId})` con `capture` = la captura literal del acta (`INTENT_CAPTURED` de S-P1). Exige `REPLAY_PROVEN`: captura íntegra (`bindingDigest`), `payloadDigest` recalculado igual, misma corrida, Scene y fuente, caso de origen permitido, `SOCKET_IN` del mismo tx enviado por el **mismo usuario** de la captura (`sender` y `requestingUserId`), `SOCKET_IN_DIGEST` del payload recibido **idéntico** a `payloadDigest` (en F12-c: distinto, con todo igual salvo `position`) y un único receipt del tx cuya huella (`receipt.fingerprint`, `ground-commands.js:468`) es `payloadDigest` (el receipt nació de la captura). Cualquier fallo → `REPLAY_UNPROVEN` (`BLOCKED_REPLAY_PROVENANCE`). F12-c se observa con la **misma** instalación de S-PRIM de F12-b (la fuente ya no existe y `begin` exige el Item), pasando `caseId: "F12-c"`.
+6. **Antes de cerrar o recargar GM-A**: `copy(await G3B1P.export())` (utilidad `copy` de la consola de DevTools) y pegar en el acta.
 7. Si GM-A sobrevive: `G3B1P.restore()` debe devolver `true` (identidad verificada); si devuelve `false`, recargar GM-A. Si GM-A se cierra o recarga, la destrucción de la pestaña es la restauración (R2.1 B.2).
