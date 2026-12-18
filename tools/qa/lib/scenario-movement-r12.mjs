@@ -1403,7 +1403,7 @@ export function verifyRun(evidence, { runId: expectedRunId = null } = {}) {
   const expectSpent = { M1: [0, 1], M2: [1, 2] };
   for (const id of ["M1", "M2"]) {
     const m = moves[id];
-    need(id.toLowerCase(), m && typeof m.transactionId === "string" && m.transactionId && m.linked === 1 && m.converged === (cfg?.profiles ?? PROFILE_COUNT) && m.beforeDeadline === true &&
+    need(id.toLowerCase(), m && typeof m.transactionId === "string" && m.transactionId && m.linked === 1 && m.converged === PROFILE_COUNT && m.beforeDeadline === true &&
       m.spentBefore === expectSpent[id][0] && m.spentAfter === expectSpent[id][1] && m.command === "movement.commit" && m.status === "completed",
       id, "NO_EVIDENCE", `${id} sin transactionId con traza vinculada, convergencia 5/5 antes del plazo y gasto ${expectSpent[id].join("→")}`);
   }
@@ -1418,7 +1418,7 @@ export function verifyRun(evidence, { runId: expectedRunId = null } = {}) {
     "limpieza no confirmada (binding EXECUTED_REMOVED, VIS_OFF, traza, 3 sesiones REQUESTED_CLOSE_CONFIRMED, about:blank ausente)");
   const res = one("RESIDUAL", "RESIDUAL");
   const rows = Array.isArray(res?.clients) ? res.clients : null;
-  need("residual", res && res.provenance?.ok === true && rows && rows.length === (cfg?.profiles ?? PROFILE_COUNT) && cfg &&
+  need("residual", res && res.provenance?.ok === true && rows && rows.length === PROFILE_COUNT && cfg &&
     res.tokenX === cfg.originX && res.tokenY === cfg.originY && res.movementSpent === cfg.allowance &&
     rows.every(c => c.sourceX === cfg.originX && c.sourceY === cfg.originY && c.movementSpent === cfg.allowance), "RESIDUAL", "BINDING_DRIFT", "residual sin procedencia 5/5 o fuera del estado final (origen, gasto 2)");
   const att = res?.receipts;
@@ -1498,11 +1498,28 @@ function verifyEquivalence(evidence, { cfg, moves, m3, cut, cl, res, f, expected
     const late = obs.filter(x => !(fin(budget) && fin(x?.requestedAt) && fin(x?.closedAt) && x.closedAt - x.requestedAt >= 0 && x.closedAt - x.requestedAt <= budget));
     if (late.length) reject("cleanup", "CLEANUP", "CLEANUP_UNCONFIRMED", "CLOSE_LATE", `cierre confirmado fuera de confirmTimeoutMs o sin tiempos legibles (${late.map(x => x?.name).join(", ")})`);
   }
+  // R8 (A-P1-02): PROFILE_COUNT fijo del contrato (Gm-A Primary, Gm-B, P1, P2, P3). La evidencia no puede declarar
+  // otra cardinalidad: 4/4 coherente en todas las filas no es 5/5.
+  if (cfg?.profiles !== PROFILE_COUNT) reject("config", "RUN", "NO_EVIDENCE", "PROFILE_COUNT_MISMATCH",
+    `RUN_CONFIG.profiles = ${cfg?.profiles} distinto del fijo ${PROFILE_COUNT} (Gm-A Primary, Gm-B, P1, P2, P3)`);
+  const wantF = Array.isArray(f?.clients) ? f.clients.map(c => c?.profile) : [];
+  const vVal = rows.find(e => e.kind === "V" && e.step === "V")?.value;
+  const gotV = Array.isArray(vVal?.clients) ? vVal.clients.map(c => c?.profile) : [];
+  if (!(gotV.length === PROFILE_COUNT && new Set(gotV).size === PROFILE_COUNT && gotV.every(str) && wantF.length === PROFILE_COUNT && wantF.every(p => gotV.includes(p))))
+    reject("v", "V", "NO_EVIDENCE", "V_PROFILES_MISMATCH", `V sin los ${PROFILE_COUNT} perfiles esperados distintos (los de F)`);
+  // R8 (A-P1-02): M1 parte del origen de la corrida en horizontal; M2 es exactamente su trayectoria inversa (mismo
+  // token/target P1). La distancia 1 la mide el motor: gasto +1 por paso y VALIDATE distance 1 sobre la ruta de M1 en M3.
+  const pt = q => !!q && Number.isInteger(q.x) && Number.isInteger(q.y);
+  const r1 = moves.M1?.route, r2 = moves.M2?.route;
+  const r1Ok = !!cfg && pt(r1?.from) && pt(r1?.to) && r1.from.x === cfg.originX && r1.from.y === cfg.originY && r1.to.y === cfg.originY && r1.to.x !== cfg.originX;
+  if (moves.M1 && !r1Ok) reject("m1", "M1", "NO_EVIDENCE", "M1_ROUTE_MISMATCH", "ruta de M1 no parte del origen de la corrida en horizontal");
+  if (moves.M2 && !(pt(r1?.from) && pt(r1?.to) && pt(r2?.from) && pt(r2?.to) && r2.from.x === r1.to.x && r2.from.y === r1.to.y && r2.to.x === r1.from.x && r2.to.y === r1.from.y))
+    reject("m2", "M2", "NO_EVIDENCE", "M2_ROUTE_NOT_INVERSE", "ruta de M2 distinta de la inversa exacta de M1 (from = M1.to, to = M1.from)");
   // Cobertura 5/5: los cinco perfiles esperados (F) distintos, y exactamente los mismos en RESIDUAL.
   if (res) {
     const want = Array.isArray(f?.clients) ? f.clients.map(c => c?.profile) : [];
     const got = Array.isArray(res.clients) ? res.clients.map(c => c?.profile) : [];
-    const n = cfg?.profiles ?? PROFILE_COUNT;
+    const n = PROFILE_COUNT; // R8: fijo del contrato, nunca derivado de la evidencia
     const ok = want.length === n && new Set(want).size === n && want.every(str) && got.length === n && new Set(got).size === n && want.every(p => got.includes(p)) &&
       (!idsOk || (want.includes(mover.profile) && want.includes(primary.profile)));
     if (!ok) reject("residual", "RESIDUAL", "BINDING_DRIFT", "RESIDUAL_PROFILES_MISMATCH", "RESIDUAL sin los cinco perfiles esperados distintos (duplicados o ajenos)");
@@ -1515,6 +1532,25 @@ function verifyEquivalence(evidence, { cfg, moves, m3, cut, cl, res, f, expected
   const b = m3.barrier ?? {};
   const barrierOk = ["P1", "Primary"].every(k => fin(budget) && fin(b[k]?.dispatchAt) && fin(b[k]?.arrivedAt) && b[k].arrivedAt - b[k].dispatchAt >= 0 && b[k].arrivedAt - b[k].dispatchAt <= budget);
   if (!barrierOk) reject("m3", "M3", "REJECTION_UNPROVEN", "BARRIER_LATE", "marcador de cierre de flujo sin despacho/llegada legibles o llegado fuera de confirmTimeoutMs");
+  // R8 (A-P1-02): seq únicos y coherentes. El contador de instrumentos es único (visibilidad, trazas, marcadores):
+  // hiddenMark (B) < marca de M3 < filas de cada flujo < su marcador; marcadores distintos entre sí y de toda fila.
+  const winRows = Array.isArray(m3.window) ? m3.window : [];
+  const winSeqs = winRows.map(r => r?.seq);
+  const hidden = rows.find(e => e.kind === "B_HIDDEN" && e.step === "B")?.value?.hiddenMark;
+  const seqCoh = Number.isInteger(hidden) && Number.isInteger(m3.mark) && hidden < m3.mark && ["P1", "Primary"].every(k => Number.isInteger(mk[k]) && mk[k] > m3.mark &&
+    !winSeqs.includes(mk[k]) && winRows.every(r => r?.stream !== k || (Number.isInteger(r.seq) && r.seq < mk[k]))) && mk.P1 !== mk.Primary && !winSeqs.includes(m3.mark);
+  if (!seqCoh) reject("m3", "M3", "REJECTION_UNPROVEN", "M3_SEQ_INCOHERENT",
+    "seq de marcadores de M3 repetidos, reutilizados por otra fila o fuera de orden (hiddenMark < marca < filas del flujo < marcador)");
+  // R8 (A-P1-02): tiempos ligados al intervalo efectivo de M3: despacho P1 tras la ventana completa (M3_CALL.at +
+  // stepTimeoutMs), despacho Primary tras P1, llegadas no anteriores al despacho ni posteriores al registro de M3_REJECTION
+  // (≤ VIS_CUTOFF), y orden de llegada coherente con el orden de seq de los marcadores.
+  const atOf = kind => Date.parse(rows.find(e => e.kind === kind && e.step === "M3")?.at);
+  const callAt = atOf("M3_CALL"), rejAt = atOf("M3_REJECTION"), cutAt = Date.parse(cut?.at), stepMs = Number(cfg?.stepTimeoutMs);
+  const dP = b.P1?.dispatchAt, dQ = b.Primary?.dispatchAt, aP = b.P1?.arrivedAt, aQ = b.Primary?.arrivedAt;
+  const timeOk = [callAt, rejAt, cutAt, stepMs, dP, dQ, aP, aQ].every(fin) && dP >= callAt + stepMs && dQ >= dP && aP >= dP && aQ >= dQ &&
+    Math.max(aP, aQ) <= rejAt && rejAt <= cutAt && (mk.P1 < mk.Primary ? aP <= aQ : aQ <= aP);
+  if (!timeOk) reject("m3", "M3", "REJECTION_UNPROVEN", "M3_TIME_OUTSIDE_INTERVAL",
+    "despacho/llegada de los marcadores fuera del intervalo efectivo de M3 [M3_CALL.at + stepTimeoutMs, M3_REJECTION.at] o incoherentes con su seq");
   // Cardinalidad re-derivada desde la ventana conservada (no desde los contadores derivados).
   const win = Array.isArray(m3.window) ? m3.window : [];
   if (!win.length) { reject("m3", "M3", "REJECTION_UNPROVEN", "M3_WINDOW_EMPTY", "ventana de M3 vacía: el rechazo no se puede re-derivar"); return; }
