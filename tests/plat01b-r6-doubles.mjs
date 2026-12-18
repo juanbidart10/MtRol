@@ -17,9 +17,10 @@ const typedError = (kind, message) => Object.assign(new Error(message), { kind }
 //   close[idx]: "unconfirmed" (idx = orden de apertura: 0 traza P1, 1 traza Primary, 2 visibilidad P1)
 //   barrier[P1|Primary]: "normal" | "drop" | "foreign"; onBarrier(stream, tab) antes de emitir el marcador
 //   onProbe(purpose, rec) antes de ejecutar un sondeo; visRead: "normal" | "reject"; removeNoop: removeBinding sin efecto
+//   R7: closeLag[idx] = ms entre requestedAt y closedAt (el reloj avanza); closeArgs por sesión (argumento de close())
 export function installR6Cdp(fx) {
   const { cdp, clock } = fx.env;
-  const r6 = fx.r6 = { sessions: [], probe: {}, close: {}, barrier: {}, probes: [], barriers: [], visReads: 0, removeNoop: false, visRead: "normal", onBarrier: null, onProbe: null, ctx: new Map(), nextCtx: 100, current: null };
+  const r6 = fx.r6 = { sessions: [], probe: {}, close: {}, barrier: {}, probes: [], barriers: [], visReads: 0, removeNoop: false, visRead: "normal", onBarrier: null, onProbe: null, closeLag: {}, ctx: new Map(), nextCtx: 100, current: null };
   const ctxOf = tab => { if (!r6.ctx.has(tab.id)) r6.ctx.set(tab.id, r6.nextCtx++); return r6.ctx.get(tab.id); };
   const onceTick = f => { let done = false; clock.onTick(async () => { if (!done) { done = true; f(); } }); };
   const baseOpen = cdp.openSession.bind(cdp);
@@ -57,12 +58,14 @@ export function installR6Cdp(fx) {
           return v;
         } finally { r6.current = null; }
       },
-      close() {
+      close(opts) {
         rec.closeCalls++;
+        rec.closeArgs ??= opts === undefined ? null : { ...opts };
         rec.closeP ??= (async () => {
           if (!st.closed) {
             st.requested = true;
             st.requestedAt = clock.now();
+            if (r6.closeLag[rec.idx]) clock.t += r6.closeLag[rec.idx];
             for (const f of rec.pendingOnClose.splice(0)) f(); // eventos en vuelo antes del evento close
             if (r6.close[rec.idx] === "unconfirmed") { st.kind = "CLOSE_UNCONFIRMED"; raw.closed = true; }
             else { Object.assign(st, { closed: true, closedAt: clock.now(), code: 1000, reason: "", wasClean: true, kind: "REQUESTED_CLOSE_CONFIRMED" }); raw.closed = true; }
