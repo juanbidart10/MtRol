@@ -1,0 +1,72 @@
+<div class="mtrol-action-hud" data-theme="{{theme}}">
+  <div class="mtrol-action-hud__tooltip" role="tooltip" hidden></div>
+
+  <header class="mtrol-action-hud__bar">
+    <span class="mtrol-action-hud__handle" title="Arrastrar HUD"><i class="fas fa-grip-vertical" aria-hidden="true"></i></span>
+    {{#if hasActor}}
+      <span class="mtrol-action-hud__actor" title="{{themeLabel}}">{{actorName}}</span>
+      <nav class="mtrol-action-hud__banks" aria-label="Bancos">
+        <button type="button" class="mtrol-action-hud__bank-step" data-action="prevBank" title="Banco anterior"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+        {{#each banks}}
+          <button type="button" class="mtrol-action-hud__bank {{#if active}}is-active{{/if}}" data-action="selectBank" data-bank-index="{{index}}" aria-pressed="{{active}}" title="{{label}}">{{number}}</button>
+        {{/each}}
+        <button type="button" class="mtrol-action-hud__bank-step" data-action="nextBank" title="Banco siguiente"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+      </nav>
+      {{#each banks}}{{#if active}}<span class="mtrol-action-hud__bank-label">{{label}}</span>{{/if}}{{/each}}
+      <button type="button" class="mtrol-action-hud__tool {{#if configMode}}is-active{{/if}}" data-action="toggleConfig" title="Configurar HUD"><i class="fas fa-cog" aria-hidden="true"></i></button>
+    {{else}}
+      <span class="mtrol-action-hud__actor is-empty">Seleccioná un personaje propio</span>
+    {{/if}}
+    <button type="button" class="mtrol-action-hud__tool" data-action="hideHud" title="Ocultar HUD (Alt+H)"><i class="fas fa-eye-slash" aria-hidden="true"></i></button>
+  </header>
+
+  {{#if hasActor}}
+  <ol class="mtrol-action-hud__slots">
+    {{#each slots}}
+      <li class="mtrol-action-hud__slot {{#if empty}}is-empty{{else}}is-{{category}} {{#if inert}}is-inert{{/if}} {{#unless available}}is-unavailable{{/unless}}{{/if}}"
+          data-slot-index="{{index}}" data-empty="{{empty}}" {{#unless empty}}draggable="true"{{/unless}}>
+        <button type="button" class="mtrol-action-hud__slot-button" data-action="activateSlot"
+                aria-label="{{#if empty}}Ranura {{keyLabel}} vacía{{else}}{{name}} ({{typeLabel}}){{/if}}"
+                {{#if inert}}aria-disabled="true"{{/if}}>
+          {{#unless empty}}<img src="{{img}}" alt="" draggable="false">{{/unless}}
+          <span class="mtrol-action-hud__key">{{keyLabel}}</span>
+          {{#if inert}}<span class="mtrol-action-hud__badge" title="{{reason}}"><i class="fas fa-lock" aria-hidden="true"></i></span>{{/if}}
+        </button>
+        {{#if @root.configMode}}{{#unless empty}}
+          <button type="button" class="mtrol-action-hud__slot-clear" data-action="clearSlot" title="Vaciar ranura"><i class="fas fa-times" aria-hidden="true"></i></button>
+        {{/unless}}{{/if}}
+      </li>
+    {{/each}}
+  </ol>
+
+  {{#if configMode}}
+  <section class="mtrol-action-hud__config">
+    <div class="mtrol-action-hud__config-row">
+      {{#each banks}}
+        <label>Banco {{number}} <input type="text" maxlength="24" value="{{label}}" data-bank-label="{{index}}"></label>
+      {{/each}}
+      <label>Tema
+        <select data-hud-theme>
+          {{#each themeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </label>
+    </div>
+    <p class="mtrol-action-hud__config-hint">Arrastrá una acción a una ranura. Arrastrá entre ranuras para moverlas; clic derecho o × para vaciar.</p>
+    <div class="mtrol-action-hud__palette">
+      {{#each palette}}
+        <div class="mtrol-action-hud__palette-group" data-group="{{id}}">
+          <h4>{{label}}</h4>
+          <ul>
+            {{#each entries}}
+              <li class="mtrol-action-hud__palette-entry {{#if inert}}is-inert{{/if}}" draggable="true" data-hud-drag="{{dragData}}" title="{{label}}">
+                <img src="{{img}}" alt="" draggable="false"><span>{{label}}</span>
+              </li>
+            {{/each}}
+          </ul>
+        </div>
+      {{/each}}
+    </div>
+  </section>
+  {{/if}}
+  {{/if}}
+</div>

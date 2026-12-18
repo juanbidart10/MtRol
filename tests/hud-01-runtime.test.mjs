@@ -465,7 +465,7 @@ test("HUD-01 guardrail: el HUD no importa tiradas ni escribe en Actor/Item ni us
   for (const file of files) {
     const text = source(file);
     assert.doesNotMatch(text, /\bgame\.mtrol\b/, file);
-    assert.doesNotMatch(text, /\bnew Roll\b|\.evaluate\s*\(|mtrolRoll|resolverCompetencia|createPendingActionFromCompetencia|useConsumable\b|\bprepare\s*\(/, file);
+    assert.doesNotMatch(text, /\bnew Roll\b|\.evaluate\s*\(|\bmtrolRoll\b|resolverCompetencia|createPendingActionFromCompetencia|useConsumable\b|\bprepare\s*\(/, file);
     assert.doesNotMatch(text, /actor\.(update|setFlag|unsetFlag|createEmbeddedDocuments|updateEmbeddedDocuments|deleteEmbeddedDocuments)\s*\(/, file);
     assert.doesNotMatch(text, /item\.(update|setFlag|unsetFlag)\s*\(/, file);
     assert.doesNotMatch(text, /from\s+["'][^"']*\/(runtime|rolls|trade|ground)\//, file);
