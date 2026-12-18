@@ -1,7 +1,7 @@
 // PLAT-01B — regresiones QA R3 (review 6343909384): variantes de Codex como L0.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMovementFixture, USERS } from "../tools/qa/lib/test-doubles.mjs";
+import { buildMovementFixture, USERS } from "./plat01b-r6-doubles.mjs";
 import { runCommand } from "../tools/qa/lib/harness.mjs";
 import { runMovementR12 } from "../tools/qa/lib/scenario-movement-r12.mjs";
 

@@ -1,7 +1,7 @@
 // PLAT-01B — L0 del escenario movement-r12 (contrato R3 §8) con dobles de CDP, token, turnState, receipts y traza.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMovementFixture, USERS } from "../tools/qa/lib/test-doubles.mjs";
+import { buildMovementFixture, USERS } from "./plat01b-r6-doubles.mjs";
 import { runCommand } from "../tools/qa/lib/harness.mjs";
 import { runMovementR12, validateScenarioConfig } from "../tools/qa/lib/scenario-movement-r12.mjs";
 

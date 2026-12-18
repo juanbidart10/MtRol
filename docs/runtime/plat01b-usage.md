@@ -40,5 +40,21 @@ La config debe tener las 5 identidades (Gm-A, Gm-B, P1, P2, P3); con menos, FAIL
 
 Códigos FAIL: `FIXTURE_INVALID`, `MOVE_DIVERGENT`, `MOVE_NOT_REJECTED`, `RECOVERY_REQUIRED`, `RECEIPT_MISMATCH` con duplicado vinculado (MOV-02) y `BINDING_DRIFT` por mundo ajeno. El resto (`FIXTURE_NOT_READY`, `BINDING_DRIFT`, `PRIMARY_CHANGED`, `PAUSED`, `BACKGROUND_*`, `MOVE_NOT_CONVERGED`, `TRACE_MISSING`, `REJECTION_UNPROVEN`, `SCENARIO_PENDING`, `LOCKED`, `RECEIPT_MISMATCH` sin vínculo) es BLOCKED: evidencia no concluyente o acción humana.
 
-## 4. Fuera de alcance (v1)
+## 4. Cambios R6 (R2.1 Frente A enmendado por R2.2)
+
+**Envoltorio de informe en dos niveles.** Todo informe lleva `failure` (`{phase, error, original}` o `null`), `effectsStarted` y `obligations`. Fases del escenario: `PRECONFIG`, `C0`, `LOCK`, `LOCK_IDENTITY`, `PHASE0`, `SCENARIO`, `CLEANUP`, `LOCK_DIAGNOSIS`, `REPORT`; una excepción en cualquiera produce un informe mínimo (`minimalReport`, función pura) y nunca READY. Fases de la CLI: `CLI_CONFIG`, `CLI_JSON_PATH`, `CLI_RUN`, `CLI_SERIALIZE`. Exit: 64 uso, 2 BLOCKED, 1 FAIL o excepción, 0 sólo READY. Si falla la escritura de `--json`, el informe se emite por stdout con exit 1 y se conservan `effectsStarted`/`obligations`.
+
+**Limpieza CDP tri-estado.** `openCdpSession` expone `closeState` (`requested`, `requestedAt`, `closed`, `closedAt`, `code`, `reason`, `wasClean`, `kind`), con `kind` ∈ `REQUESTED_CLOSE_CONFIRMED`, `PREMATURE_DISCONNECT`, `CLOSE_UNCONFIRMED`, `OPEN_FAILED`. `close()` es idempotente, nunca rechaza y resuelve con el evento de cierre o al vencer la confirmación (5 s). Errores tipados: `PROTOCOL`, `TIMEOUT`, `CLOSED`, `TRANSPORT`. `residual.binding` vale `EXECUTED_REMOVED`, `FAILED` o `INCONCLUSIVE`: el retiro del binding se prueba con sondeos `nonceA` (alta), `nonceC` (control, debe llegar antes de la respuesta), `removeBinding` y `nonceR` (no debe llegar), y la ventana `I_BIND` termina en el cierre confirmado de la sesión de visibilidad. Sólo `EXECUTED_REMOVED` con las tres sesiones en `REQUESTED_CLOSE_CONFIRMED` permite READY. Alcance declarado: `scenario.cdpScope = "three-instrumented-sessions"` (no cubre otras sesiones CDP).
+
+**VIS_CUTOFF ≠ I_BIND.** `scenario.visCutoff` se fija tras la ventana de M3, los dos marcadores y la lectura final con el oyente activo; eventos de visibilidad posteriores se registran en `residual.visibilityAfterCutoff` y no invalidan la corrida por sí solos.
+
+**M3 por marcador de flujo.** El rechazo provisional abre una ventana de `stepTimeoutMs`; luego se inyecta un marcador único `[PLAT01B][BARRIER]` por flujo (P1 y Primary) y se recalcula una sola vez sobre `[marca, marcador]`. Un `PREUPDATE`/`VALIDATE` extra, una traza de etapa de commit o reserva, o una traza malformada dan BLOCKED `REJECTION_UNPROVEN`; si un marcador no llega, la evidencia indica el flujo faltante. Movimiento, gasto o receipt observados siguen dando FAIL `MOVE_NOT_REJECTED`.
+
+**Propiedad del lock.** Tras tomar el lock se prueba la propiedad (pid propio, comando `movement-r12`, `at` dentro de la corrida, `createdAt` no nulo e igual). Sin prueba: BLOCKED `LOCK_OWNERSHIP_UNPROVEN`, sin `prepare` ni liberación, y `residual.lock = POSSIBLY_OWN_RESIDUAL`. Con prueba, se libera una sola vez y se diagnostica: `RELEASED` (sólo con `ENOENT`), `RESIDUAL_SELF` → `CLEANUP_UNCONFIRMED`, `HELD_BY_OTHER` → BLOCKED `LOCK_HELD_BY_SUCCESSOR` (un FAIL previo se conserva), `UNREADABLE` → `LOCK_STATE_UNREADABLE`.
+
+**Verificador de evidencia.** Cada lectura y efecto queda en `scenario.evidence` (entradas inmutables `{runId, seq, step, phase, kind, target, session, at, readable, value}`). `verifyRun(evidence)` es puro y es la autoridad final de READY (`scenario.verification`): una contradicción posterior (p. ej. receipt de ruta desconocida vinculada) invalida M1/M2 y produce FAIL en el check `VERIFY`.
+
+**Simulacro de huérfano (A.5).** La recuperación de un lock huérfano tras `exit(1)` está cubierta por pruebas con dobles (`scenario.lock.orphanRecovered`); el simulacro real es procedimiento de Gate 2 y no se ejecuta en Gate 1.
+
+## 5. Fuera de alcance (v1)
 Colisión (Q4), relevo de Primary, fault injection, restore, `--setup` y otros escenarios.

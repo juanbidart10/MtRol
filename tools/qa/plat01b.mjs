@@ -5,7 +5,7 @@
 import { pathToFileURL } from "node:url";
 import nodePath from "node:path";
 import { AUTHORIZED_FILE, REPO_ROOT } from "./plat01a.mjs";
-import { runMovementR12, SCENARIO_ID } from "./lib/scenario-movement-r12.mjs";
+import { runMovementR12, minimalReport, SCENARIO_ID } from "./lib/scenario-movement-r12.mjs";
 import { evaluateConfig } from "./lib/config.mjs";
 import { EXIT, exitCodeFor } from "./lib/report.mjs";
 import { pathOps } from "./lib/paths.mjs";
@@ -30,6 +30,21 @@ export function parseArgs(argv) {
 
 const readJson = async (env, p) => JSON.parse(String(await env.fs.readFile(p)));
 
+// R6 (R2.1 A.2 nivel 2): ante una excepción, stdout recibe siempre un plat01b/1 mínimo parseable (verdict FAIL,
+// failure.phase CLI_CONFIG | CLI_JSON_PATH | CLI_RUN | CLI_SERIALIZE, error original), exit 1 y nunca --json.
+function emitFailure(io, phase, error, extra = {}) {
+  let text;
+  try { text = JSON.stringify(minimalReport({ phase, error, ...extra }), null, 2); } catch {
+    text = JSON.stringify({ schema: "plat01b/1", command: SCENARIO_ID, verdict: "FAIL", failure: { phase, error: { message: "error ilegible" }, original: true }, effectsStarted: null, obligations: [], scenario: { residual: { scenarioStarted: null, unknown: true } } });
+  }
+  try { io.stdout(text + "\n"); } catch { /* sin salida posible */ }
+  try { io.stderr(`plat01b ${SCENARIO_ID}: FAIL — ${phase}: ${String(error?.message ?? error)}\n`); } catch { /* */ }
+  return EXIT.FAIL;
+}
+const NOT_STARTED = { effectsStarted: [], obligations: [], scenarioStarted: false };
+const RUN_UNKNOWN = { effectsStarted: null, scenarioStarted: null,
+  obligations: ["La corrida terminó con una excepción fuera del informe del escenario: revisar a mano el lock (`plat01a status`), receipts movement.*, saldo y posición 5/5, la about:blank propia del perfil P1 y recargar /game de P1 y del Primary."] };
+
 // io: { env, stdout, stderr, envVars, authorizedFile? }. Misma confinación de config (I1) y --json que PLAT-01A.
 export async function main(argv, io) {
   const { env } = io;
@@ -37,31 +52,53 @@ export async function main(argv, io) {
   if (args.error) { io.stderr(`${args.error}\n${USAGE}\n`); return EXIT.USAGE; }
   const configPath = args.config ?? io.envVars?.PLAT01A_CONFIG;
   if (!configPath) { io.stderr(`falta la config: --config <ruta> o PLAT01A_CONFIG\n${USAGE}\n`); return EXIT.USAGE; }
-  const ops = pathOps(env);
-  const configCanon = await ops.canonical(configPath);
-  if (ops.inside(configCanon.path, env.repoRoot)) { io.stderr("la config local debe estar fuera del repo (I1)\n"); return EXIT.USAGE; }
-  let config = null, authorized = null;
-  try { config = await readJson(env, configCanon.path); } catch (error) { io.stderr(`config ilegible: ${error.message}\n`); }
-  try { authorized = await readJson(env, io.authorizedFile ?? AUTHORIZED_FILE); } catch (error) { io.stderr(`plat01a.authorized.json ilegible: ${error.message}\n`); }
-
+  let phase = "CLI_CONFIG";
   let jsonTarget = null;
-  if (args.json) {
-    const pre = await evaluateConfig(env, config, authorized);
-    if (!pre.ctx) io.stderr("--json omitido: C0 FAIL (no se puede confinar el informe)\n");
-    else {
-      const ctx = pre.ctx;
-      const target = (await ops.canonical(args.json)).path;
-      const forbidden = [env.repoRoot, ctx.dataPath, ctx.backupRoot, ctx.stateDir, ...Object.values(ctx.authorizedWorldDirs ?? {})];
-      if (!ops.inside(target, ctx.reportRoot, { strict: true }) || forbidden.some(d => d && ops.inside(target, d))) {
-        io.stderr(`--json debe estar dentro de reportRoot (${ctx.reportRoot})\n`);
-        return EXIT.USAGE;
+  let report;
+  try {
+    const ops = pathOps(env);
+    const configCanon = await ops.canonical(configPath);
+    if (ops.inside(configCanon.path, env.repoRoot)) { io.stderr("la config local debe estar fuera del repo (I1)\n"); return EXIT.USAGE; }
+    let config = null, authorized = null;
+    try { config = await readJson(env, configCanon.path); } catch (error) { io.stderr(`config ilegible: ${error.message}\n`); }
+    try { authorized = await readJson(env, io.authorizedFile ?? AUTHORIZED_FILE); } catch (error) { io.stderr(`plat01a.authorized.json ilegible: ${error.message}\n`); }
+
+    if (args.json) {
+      phase = "CLI_JSON_PATH";
+      const pre = await evaluateConfig(env, config, authorized);
+      if (!pre.ctx) io.stderr("--json omitido: C0 FAIL (no se puede confinar el informe)\n");
+      else {
+        const ctx = pre.ctx;
+        const target = (await ops.canonical(args.json)).path;
+        const forbidden = [env.repoRoot, ctx.dataPath, ctx.backupRoot, ctx.stateDir, ...Object.values(ctx.authorizedWorldDirs ?? {})];
+        if (!ops.inside(target, ctx.reportRoot, { strict: true }) || forbidden.some(d => d && ops.inside(target, d))) {
+          io.stderr(`--json debe estar dentro de reportRoot (${ctx.reportRoot})\n`);
+          return EXIT.USAGE;
+        }
+        jsonTarget = { path: target, reportRoot: ctx.reportRoot };
       }
-      jsonTarget = { path: target, reportRoot: ctx.reportRoot };
     }
+    phase = "CLI_RUN";
+    ({ report } = await runMovementR12(env, { config, authorized }));
+  } catch (error) {
+    return emitFailure(io, phase, error, phase === "CLI_RUN" ? RUN_UNKNOWN : NOT_STARTED);
   }
 
-  const { report } = await runMovementR12(env, { config, authorized });
-  const text = JSON.stringify(report, null, 2);
+  let text;
+  try {
+    text = JSON.stringify(report, null, 2);
+    if (typeof text !== "string") throw new Error("el informe no es serializable");
+  } catch (error) {
+    // Se conservan efectos, obligaciones y scenarioStarted del informe original (sólo valores primitivos).
+    const extra = { effectsStarted: null, obligations: RUN_UNKNOWN.obligations, scenarioStarted: null };
+    try {
+      if (Array.isArray(report?.effectsStarted)) extra.effectsStarted = report.effectsStarted.map(String);
+      if (Array.isArray(report?.obligations)) extra.obligations = [...report.obligations.map(String), ...RUN_UNKNOWN.obligations];
+      if (typeof report?.scenario?.residual?.scenarioStarted === "boolean") extra.scenarioStarted = report.scenario.residual.scenarioStarted;
+      extra.startedAt = typeof report?.startedAt === "string" ? report.startedAt : null;
+    } catch { /* se emite lo que haya */ }
+    return emitFailure(io, "CLI_SERIALIZE", error, extra);
+  }
   io.stdout(text + "\n");
   if (jsonTarget) {
     try {
@@ -71,8 +108,10 @@ export async function main(argv, io) {
       io.stderr(`no se escribió --json (${error.code ?? error.message}); no se sobrescribe\n`);
     }
   }
-  const summary = report.blockers.map(b => `${b.check}:${b.code}${b.profile ? `@${b.profile}` : ""}`).join(", ");
-  io.stderr(`plat01b ${SCENARIO_ID}: ${report.verdict}${summary ? ` — ${summary}` : ""} (${report.metrics.totalMs} ms)\n`);
+  try {
+    const summary = report.blockers.map(b => `${b.check}:${b.code}${b.profile ? `@${b.profile}` : ""}`).join(", ");
+    io.stderr(`plat01b ${SCENARIO_ID}: ${report.verdict}${summary ? ` — ${summary}` : ""} (${report.metrics.totalMs} ms)\n`);
+  } catch { /* el resumen es opcional; el informe ya salió por stdout */ }
   return exitCodeFor(report.verdict);
 }
 

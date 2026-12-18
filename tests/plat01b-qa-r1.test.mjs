@@ -1,7 +1,7 @@
 // PLAT-01B — regresiones QA implementación R1 (review 6335466458): sondas de Codex como L0.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMovementFixture } from "../tools/qa/lib/test-doubles.mjs";
+import { buildMovementFixture } from "./plat01b-r6-doubles.mjs";
 import { runCommand } from "../tools/qa/lib/harness.mjs";
 import { runMovementR12 } from "../tools/qa/lib/scenario-movement-r12.mjs";
 

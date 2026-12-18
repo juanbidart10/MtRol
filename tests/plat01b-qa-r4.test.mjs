@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { buildMovementFixture, USERS } from "../tools/qa/lib/test-doubles.mjs";
+import { buildMovementFixture, USERS } from "./plat01b-r6-doubles.mjs";
 import { runCommand } from "../tools/qa/lib/harness.mjs";
 import { runMovementR12, scenarioSnapshotExpr } from "../tools/qa/lib/scenario-movement-r12.mjs";
 import { main } from "../tools/qa/plat01b.mjs";

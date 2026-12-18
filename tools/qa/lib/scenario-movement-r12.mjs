@@ -5,6 +5,7 @@ import { evaluateConfig } from "./config.mjs";
 import { acquireLock } from "./process.mjs";
 import { runCommand } from "./harness.mjs";
 import { collectClients, adoptBrowser } from "./clients.mjs";
+import { randomUUID } from "node:crypto";
 
 export const SCHEMA = "plat01b/1";
 export const SCENARIO_ID = "movement-r12";
@@ -18,13 +19,24 @@ const VIS_BINDING = "__plat01bVisibility";
 const SCENARIO_KEYS = ["originY", "stepTimeoutMs"];
 const TERMINAL = new Set(["completed", "failed"]);
 const STEP_IDS = ["F", "B", "M1", "M2", "M3", "V"];
+// R6 (R2.1 A.1/A.4, R2.2 A1): marcador de cierre por flujo, prefijo de nonce del sondeo y alcance CDP declarado.
+export const BARRIER_TAG = "[PLAT01B][BARRIER]";
+export const PROBE_PREFIX = "__plat01bProbe__";
+export const CDP_SCOPE = "three-instrumented-sessions";
+const LOCK_FILE = "plat01a.lock";
+// Confirmación interna de close() en openCdpSession (A-S1); el escenario agrega un plazo de respaldo propio.
+const SESSION_CONFIRM_MS = 5000;
+// Etapas de traza que implican reserva o commit de un intento (contradicen un rechazo en M3).
+const COMMIT_STAGE = /^MOVEMENT_(RESERVATION_CREATED|SOCKET_SEND|SOCKET_RECEIVE|TX_BEGIN|SPEND_|TURNSTATE_WRITE_|RECEIPT_)/;
+const FAILURE_ACTION = "Excepción del harness: el informe conserva fase, error original, efectos iniciados y obligaciones; revisar el residual antes de repetir.";
 
 // Estado de cada código (§4/§5): FAIL = defecto o fixture inválido; BLOCKED = no concluyente o requiere persona.
 const FAIL_CODES = new Set(["FIXTURE_INVALID", "MOVE_DIVERGENT", "MOVE_NOT_REJECTED", "RECOVERY_REQUIRED"]);
 // Códigos cuya resolución exige una acción humana (métricas §6.6). El resto de los bloqueos son evidencia
 // no concluyente o defectos y se reportan en metrics.blockingCodes, no como intervenciones.
 const HUMAN_CODES = new Set(["FIXTURE_NOT_READY", "FIXTURE_INVALID", "AUTH_REQUIRED", "PAUSED", "LOCK_UNREADABLE", "RECOVERY_REQUIRED",
-  "CLEANUP_UNCONFIRMED", "SCENE_MISMATCH", "PRIMARY_INACTIVE", "CDP_FOREIGN", "CDP_DOWN", "IDENTITY_MISMATCH", "SERVER_RUNNING", "NO_SESSION"]);
+  "CLEANUP_UNCONFIRMED", "SCENE_MISMATCH", "PRIMARY_INACTIVE", "CDP_FOREIGN", "CDP_DOWN", "IDENTITY_MISMATCH", "SERVER_RUNNING", "NO_SESSION",
+  "LOCK_OWNERSHIP_UNPROVEN", "LOCK_STATE_UNREADABLE"]);
 const PROFILE_COUNT = 5;
 
 class StepAbort extends Error {
@@ -151,96 +163,305 @@ export const VIS_ON_EXPR = `(() => { const __plat01bVisOn = true;
   document.addEventListener("visibilitychange", h);
   return document.visibilityState;
 })()`;
-const BINDING_PROBE = "__plat01bProbe__";
-export const BINDING_PROBE_EXPR = `(() => { const __plat01bBindingProbe = true;
-  try { if (typeof globalThis.${VIS_BINDING} === "function") globalThis.${VIS_BINDING}("${BINDING_PROBE}"); } catch {}
-  return true;
+// R6 (R2.1 A.1 paso 5): sondeo estructurado. Reemplaza al BINDING_PROBE_EXPR de R5, que devolvía true aunque la
+// función faltara o lanzara. Devuelve {fnPresent, invoked, threw, nonce}; el evento bindingCalled lleva el nonce.
+export const bindingProbeExpr = nonce => `(() => { const __plat01bBindingProbe = ${JSON.stringify(String(nonce))};
+  const out = { fnPresent: false, invoked: false, threw: null, nonce: __plat01bBindingProbe };
+  try {
+    out.fnPresent = typeof globalThis.${VIS_BINDING} === "function";
+    if (out.fnPresent) { globalThis.${VIS_BINDING}(__plat01bBindingProbe); out.invoked = true; }
+  } catch (e) { out.threw = String((e && e.message) || e); }
+  return out;
 })()`;
 export const VIS_STATE_EXPR = `(() => { const __plat01bVisState = true; return { handler: typeof globalThis.__plat01bVisHandler === "function" }; })()`;
+// Lectura final de VIS_CUTOFF (R2.2 A1.3.3): estado y oyente todavía activo, por S1.
+export const VIS_READ_EXPR = `(() => { const __plat01bVisRead = true; return { visibilityState: document.visibilityState, handler: typeof globalThis.__plat01bVisHandler === "function" }; })()`;
+// Marcador único de cierre de un flujo de traza (A.4): se emite en la propia sesión del flujo.
+export const barrierExpr = ({ runId, stream, nonce }) => `(() => { const __plat01bBarrier = ${JSON.stringify({ runId: String(runId), stream: String(stream), nonce: String(nonce) })};
+  console.info("${BARRIER_TAG}", __plat01bBarrier.runId, __plat01bBarrier.stream, __plat01bBarrier.nonce);
+  return true;
+})()`;
 export const VIS_OFF_EXPR = `(() => { const __plat01bVisOff = true;
   if (globalThis.__plat01bVisHandler) document.removeEventListener("visibilitychange", globalThis.__plat01bVisHandler);
   delete globalThis.__plat01bVisHandler;
   return true;
 })()`;
 
-// ---------- Instrumentación local (I5′): traza + consola + visibilidad, restaurada en finally ----------
+// ---------- Utilidades de evidencia (R2.1 A.4): copias profundas congeladas, sin referencias vivas ----------
+const safeIso = env => { try { return new Date(env.clock.now()).toISOString(); } catch { return null; } };
+function deepFreeze(v) {
+  if (v && typeof v === "object" && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v)) deepFreeze(v[k]); }
+  return v;
+}
+const frozenCopy = v => (v === undefined ? null : deepFreeze(structuredClone(v)));
+// Copia JSON de un valor devuelto por CDP (returnByValue): undefined se conserva como undefined.
+const plain = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+export function describeError(error) {
+  const field = f => { try { const x = error?.[f]; return x == null ? null : String(x); } catch { return null; } };
+  let message = field("message");
+  if (message == null) { try { message = String(error); } catch { message = "error ilegible"; } }
+  return { name: field("name"), message, code: field("code"), kind: field("kind"), stack: field("stack") };
+}
+const errInfo = e => { const d = describeError(e); return { kind: d.kind, code: d.code, message: d.message }; };
+const failureOf = (phase, error) => ({ phase, error: describeError(error), original: true });
+
+// Registro de evidencia inmutable: {runId, seq, step, phase, kind, target:{profile,targetId}, session:{id,contextId}, at, readable, value}.
+function makeEvidence(env, runId, list) {
+  let seq = 0;
+  const record = (kind, { step = null, phase = null, target = null, session = null, readable = true, value = null } = {}) => {
+    const entry = deepFreeze({ runId, seq: ++seq, step, phase: phase ?? step, kind,
+      target: { profile: target?.profile ?? null, targetId: target?.targetId ?? null },
+      session: { id: session?.id ?? null, contextId: session?.contextId ?? null },
+      at: safeIso(env), readable: readable === true, value: frozenCopy(value) });
+    list.push(entry);
+    return entry;
+  };
+  return { list, record };
+}
+
+const isPremature = st => !!st && st.closed === true && st.requested !== true;
+const probeOk = (res, nonce) => !!res && typeof res === "object" && res.fnPresent === true && res.invoked === true && res.threw == null && res.nonce === nonce;
+
+// Cierre confirmado (A-S1): sólo REQUESTED_CLOSE_CONFIRMED cuenta como cierre. close() debe devolver una promesa que
+// resuelve con closeState; sin ella, o sin resolución dentro del plazo de respaldo, CLOSE_UNCONFIRMED.
+async function closeConfirmed(env, s, backstopMs, pollMs) {
+  const current = () => { try { return plain(s?.closeState) ?? {}; } catch { return {}; } };
+  if (!s) return { kind: "OPEN_FAILED" };
+  let p;
+  try { p = s.close(); } catch (error) { return { ...current(), kind: isPremature(current()) ? "PREMATURE_DISCONNECT" : "CLOSE_UNCONFIRMED", error: errInfo(error) }; }
+  if (!p || typeof p.then !== "function") {
+    const st = current();
+    return { ...st, kind: isPremature(st) ? "PREMATURE_DISCONNECT" : "CLOSE_UNCONFIRMED", note: "close() sin promesa de confirmación (contrato A-S1 ausente)" };
+  }
+  let st = null, done = false;
+  Promise.resolve(p).then(v => { st = v; done = true; }, () => { done = true; });
+  for (let i = 0; i < 5 && !done; i++) await null;
+  const deadline = env.clock.now() + backstopMs;
+  while (!done && env.clock.now() < deadline) await env.clock.sleep(pollMs);
+  if (!done || !st || typeof st !== "object" || typeof st.kind !== "string") return { ...current(), kind: "CLOSE_UNCONFIRMED", note: "sin confirmación dentro del plazo" };
+  const out = plain(st);
+  if (out.kind === "REQUESTED_CLOSE_CONFIRMED" && !(out.closed === true && out.requested === true)) return { ...out, kind: "CLOSE_UNCONFIRMED", note: "closeState incoherente" };
+  return out;
+}
+
+// ---------- Instrumentación local (I5′, R6 A.1): traza + consola + visibilidad, retirada verificada ----------
+// Una sola sesión CDP por target y propósito: traza P1, traza Primary y visibilidad P1 (S1). Sin S2.
 class Instruments {
-  constructor(env) {
+  constructor(env, runId) {
     this.env = env;
+    this.runId = runId;
     this.traces = [];
+    this.malformed = [];
+    this.markers = [];
     this.visibility = [];
+    this.probeEvents = [];
     this.sessions = [];
-    this.restores = [];
+    this.restores = new Map();
     this.errors = [];
     this.seq = 0;
-    this.probes = 0;
     this.probeWaitMs = 500;
+    this.pollMs = 500;
+    this.vis = null;
+    this.ctxId = null;
+    this.ctxFrame = null;
+    this.ctxChanges = [];
+    this.probes = {};
+    this.cutoffSeq = null;
   }
   mark() { return this.seq; }
-  async attachTrace(profile, ws) {
-    const s = await this.env.cdp.openSession(ws);
-    this.sessions.push(s);
+  lost() { return this.sessions.filter(r => r.s && isPremature(r.s.closeState)); }
+  // La sesión se registra antes de abrirse: un OPEN_FAILED queda identificado y da CLEANUP_UNCONFIRMED.
+  async openTracked(name, profile, role, stream, targetId, ws) {
+    const rec = { name, profile, role, stream, targetId, s: null, closeState: null };
+    this.sessions.push(rec);
+    try { rec.s = await this.env.cdp.openSession(ws); } catch (error) {
+      let st = null;
+      try { st = plain(error?.closeState) ?? null; } catch { st = null; }
+      rec.closeState = { ...(st ?? {}), kind: "OPEN_FAILED", error: errInfo(error) };
+      throw error;
+    }
+    return rec;
+  }
+  async attachTrace(profile, ws, stream, targetId) {
+    const rec = await this.openTracked(`trace@${profile}`, profile, "trace", stream, targetId, ws);
+    const s = rec.s;
     s.on("Runtime.consoleAPICalled", p => {
-      const args = p?.args ?? [];
-      if (args[0]?.value !== TRACE_TAG) return;
+      const args = Array.isArray(p?.args) ? p.args : null;
+      if (!args || !args.length) return;
+      const tag = args[0]?.value;
+      if (tag === BARRIER_TAG) { this.markers.push({ stream, seq: ++this.seq, runId: args[1]?.value ?? null, markerStream: args[2]?.value ?? null, nonce: args[3]?.value ?? null }); return; }
+      if (tag !== TRACE_TAG) return;
       let record;
-      try { record = JSON.parse(String(args[1]?.value)); } catch { return; }
-      this.traces.push({ seq: ++this.seq, profile, at: this.env.clock.now(), record });
+      try { record = JSON.parse(String(args[1]?.value)); } catch { record = undefined; }
+      // Traza ilegible: no se descarta en silencio; en M3 cuenta como ambigüedad dentro de la ventana.
+      if (!record || typeof record !== "object" || Array.isArray(record)) { this.malformed.push({ seq: ++this.seq, profile, stream, at: this.env.clock.now() }); return; }
+      this.traces.push({ seq: ++this.seq, profile, stream, session: rec.name, at: this.env.clock.now(), record });
     });
     await s.send("Runtime.enable");
     // La restauración se registra con el valor previo leído ANTES de mutar: un TRACE_ON sin ACK igual se revierte.
     const prev = await s.evaluate(TRACE_READ_EXPR);
     if (!validTraceState(prev)) throw new Error(`lectura previa de traza ilegible en ${profile}; no se muta`);
     // Verificación por estado (no por la respuesta): el valor leído después debe ser exactamente el previo.
-    this.restores.push({ what: `trace@${profile}`, run: () => s.evaluate(traceRestoreExpr(prev)),
+    this.restores.set(rec.name, { what: rec.name, run: () => s.evaluate(traceRestoreExpr(prev)),
       verify: async () => { const now = await s.evaluate(TRACE_READ_EXPR); return validTraceState(now) && JSON.stringify(now) === JSON.stringify(prev) ? null : { expected: prev, observed: now ?? null }; } });
     await s.evaluate(TRACE_ON_EXPR);
   }
-  async attachVisibility(profile, ws) {
-    const s = await this.env.cdp.openSession(ws);
-    this.sessions.push(s);
+  async attachVisibility(profile, ws, targetId) {
+    const rec = await this.openTracked(`visibility@${profile}`, profile, "visibility", null, targetId, ws);
+    this.vis = rec;
+    const s = rec.s;
+    // Suscripciones ANTES de Runtime.enable (A.1 alta 1); contexto por defecto tomado de executionContextCreated.
+    s.on("Runtime.executionContextCreated", p => {
+      const c = p?.context;
+      if (!c || c.auxData?.isDefault !== true) return;
+      const frame = c.auxData?.frameId ?? null;
+      // Contexto por defecto del marco principal (el primero informado); otro marco (iframe) no es un cambio.
+      if (this.ctxId == null) { this.ctxId = c.id; this.ctxFrame = frame; }
+      else if (frame === this.ctxFrame && c.id !== this.ctxId) this.ctxChanges.push({ seq: ++this.seq, created: c.id });
+    });
+    s.on("Runtime.executionContextDestroyed", p => { if (this.ctxId != null && p?.executionContextId === this.ctxId) this.ctxChanges.push({ seq: ++this.seq, destroyed: this.ctxId }); });
+    s.on("Runtime.executionContextsCleared", () => { if (this.ctxId != null) this.ctxChanges.push({ seq: ++this.seq, cleared: true }); });
     s.on("Runtime.bindingCalled", p => {
       if (p?.name !== VIS_BINDING) return;
-      if (p.payload === BINDING_PROBE) { this.probes++; return; }
-      this.visibility.push({ seq: ++this.seq, at: new Date(this.env.clock.now()).toISOString(), state: String(p.payload) });
+      const payload = String(p.payload);
+      if (payload.startsWith(PROBE_PREFIX)) {
+        let closeRequested = null;
+        try { closeRequested = s.closeState?.requested === true; } catch { closeRequested = null; }
+        this.probeEvents.push({ payload, seq: ++this.seq, ctx: p.executionContextId ?? null, closeRequested });
+        return;
+      }
+      this.visibility.push({ seq: ++this.seq, at: new Date(this.env.clock.now()).toISOString(), state: payload, ...(this.cutoffSeq != null ? { afterCutoff: true } : {}) });
     });
+    s.on("Runtime.consoleAPICalled", () => { /* S1 no certifica eventos de consola (la barrera es del mismo tipo: bindingCalled) */ });
     await s.send("Runtime.enable");
-    // Binding propio: se confirma retirado sondeándolo; una notificación posterior prueba que sigue activo.
-    this.restores.push({ what: `binding@${profile}`, run: () => s.send("Runtime.removeBinding", { name: VIS_BINDING }),
-      verify: async () => {
-        const before = this.probes;
-        const ran = await s.evaluate(BINDING_PROBE_EXPR);
-        if (ran !== true) return { observed: "sondeo sin evidencia de ejecución" };
-        await this.env.clock.sleep(this.probeWaitMs);
-        return this.probes === before ? null : { observed: "binding activo tras removeBinding" };
-      } });
+    if (this.ctxId == null) throw new Error("S1 sin contexto de ejecución por defecto (executionContextCreated)");
+    // Restauración registrada antes de cada alta: removeBinding antes de addBinding; VIS_OFF antes de VIS_ON.
+    this.restores.set("binding", { what: `binding@${profile}` });
     await s.send("Runtime.addBinding", { name: VIS_BINDING });
-    this.restores.push({ what: `visibility@${profile}`, run: () => s.evaluate(VIS_OFF_EXPR),
+    const pa = await this.probe("A");
+    this.probes.A = pa;
+    if (!(probeOk(pa.result, pa.nonce) && pa.event && pa.orderedBeforeResponse && pa.event.ctx === this.ctxId)) {
+      throw new Error("binding de visibilidad sin evidencia de funcionamiento (control de alta nonceA)");
+    }
+    this.restores.set("visibility", { what: `visibility@${profile}`, run: () => s.evaluate(VIS_OFF_EXPR),
       verify: async () => { const st = await s.evaluate(VIS_STATE_EXPR); return st && st.handler === false ? null : { observed: st ?? null }; } });
     const initial = await s.evaluate(VIS_ON_EXPR);
-    // Control positivo: el sondeo debe ejecutarse y producir una notificación; si no, el sondeo posterior
-    // (binding retirado) no probaría nada.
-    const before = this.probes;
-    const ran = await s.evaluate(BINDING_PROBE_EXPR);
-    await this.env.clock.sleep(this.probeWaitMs);
-    if (ran !== true || this.probes === before) throw new Error("binding de visibilidad sin evidencia de funcionamiento");
     this.visibility.push({ seq: ++this.seq, at: new Date(this.env.clock.now()).toISOString(), state: String(initial), initial: true });
     return initial;
   }
-  visibleSince(mark) { return this.visibility.filter(v => v.seq > mark && v.state !== "hidden"); }
+  // Sondeo con nonce propio en S1. El evento hallado al reanudar tras la respuesta llegó antes que ella en la
+  // misma conexión (orderedBeforeResponse); uno hallado sólo tras la espera llegó después.
+  async probe(purpose) {
+    const nonce = `${PROBE_PREFIX}:${this.runId}:${purpose}`;
+    const out = { purpose, nonce, result: null, error: null, event: null, orderedBeforeResponse: false, ctxAtResponse: null };
+    const s = this.vis?.s;
+    if (!s) { out.error = { kind: "CLOSED", code: null, message: "S1 no disponible" }; return out; }
+    try { out.result = plain(await s.evaluate(bindingProbeExpr(nonce))) ?? null; } catch (error) { out.error = errInfo(error); }
+    const ev = this.probeEvents.find(e => e.payload === nonce);
+    if (ev) { out.event = { ...ev }; out.orderedBeforeResponse = !out.error; }
+    out.ctxAtResponse = this.ctxId;
+    await this.env.clock.sleep(this.probeWaitMs);
+    if (!out.event) { const late = this.probeEvents.find(e => e.payload === nonce); if (late) out.event = { ...late }; }
+    return out;
+  }
+  visibleSince(mark) { return this.visibility.filter(v => v.seq > mark && v.state !== "hidden" && !v.afterCutoff); }
   tracesSince(mark) { return this.traces.filter(t => t.seq > mark); }
-  async restore() {
-    let ok = true;
-    for (const r of this.restores.splice(0).reverse()) {
-      try { await r.run(); } catch (error) { ok = false; this.errors.push({ what: r.what, error: String(error?.message ?? error) }); }
-      if (!r.verify) continue;
-      try {
-        const bad = await r.verify();
-        if (bad) { ok = false; this.errors.push({ what: r.what, error: "estado no restaurado", ...bad }); }
-      } catch (error) { ok = false; this.errors.push({ what: r.what, error: `verificación ilegible: ${String(error?.message ?? error)}` }); }
+  traceSessions() { return this.sessions.filter(r => r.role === "trace" && r.s); }
+  // Cierre de cada flujo de traza por su marcador único (sin reintento), dentro de confirmTimeoutMs.
+  async closeStreams(confirmTimeoutMs) {
+    const want = {};
+    for (const rec of this.traceSessions()) {
+      const nonce = `${this.runId}:barrier:${rec.stream}`;
+      want[rec.stream] = nonce;
+      try { await rec.s.evaluate(barrierExpr({ runId: this.runId, stream: rec.stream, nonce })); } catch { /* el plazo decide */ }
     }
-    for (const s of this.sessions.splice(0)) { try { s.close(); } catch { /* */ } }
+    const find = stream => this.markers.find(m => m.stream === stream && m.runId === this.runId && m.markerStream === stream && m.nonce === want[stream]) ?? null;
+    const deadline = this.env.clock.now() + confirmTimeoutMs;
+    while (true) {
+      const found = { P1: find("P1"), Primary: find("Primary") };
+      const missing = ["P1", "Primary"].filter(k => !found[k]);
+      if (!missing.length || this.env.clock.now() >= deadline) return { found, missing };
+      await this.env.clock.sleep(this.pollMs);
+    }
+  }
+  // VIS_CUTOFF (R2.2 A1.3.3): tras ambos marcadores, lectura final por S1 con el oyente todavía activo.
+  async visCutoff(hiddenMark, markers) {
+    const out = { reached: false, markers: { P1: markers?.P1?.seq ?? null, Primary: markers?.Primary?.seq ?? null }, finalRead: null, visibleInIVis: null, transitions: [], error: null, at: null };
+    const s = this.vis?.s;
+    if (!s || isPremature(s.closeState)) { out.error = { kind: "CLOSED", code: null, message: "S1 perdida antes de VIS_CUTOFF" }; return out; }
+    try { out.finalRead = plain(await s.evaluate(VIS_READ_EXPR)) ?? null; } catch (error) { out.error = errInfo(error); return out; }
+    const visible = this.visibility.filter(v => v.seq > hiddenMark && v.state !== "hidden");
+    out.visibleInIVis = visible.length;
+    out.transitions = visible.map(({ at, state }) => ({ at, state }));
+    out.reached = out.finalRead?.visibilityState === "hidden" && out.finalRead?.handler === true && visible.length === 0 && out.markers.P1 != null && out.markers.Primary != null && !isPremature(s.closeState);
+    if (out.reached) { this.cutoffSeq = ++this.seq; out.at = new Date(this.env.clock.now()).toISOString(); }
+    return out;
+  }
+  async runRestore(r) {
+    let ok = true;
+    try { await r.run(); } catch (error) { ok = false; this.errors.push({ what: r.what, error: String(error?.message ?? error) }); }
+    if (!r.verify) return ok;
+    try {
+      const bad = await r.verify();
+      if (bad) { ok = false; this.errors.push({ what: r.what, error: "estado no restaurado", ...bad }); }
+    } catch (error) { ok = false; this.errors.push({ what: r.what, error: `verificación ilegible: ${String(error?.message ?? error)}` }); }
     return ok;
+  }
+  // Retirada (A.1, en finally): control nonceC → removeBinding → negativo nonceR → VIS_OFF → trazas → cierres.
+  async teardown(backstopMs) {
+    const out = { binding: null, visOff: null, traceRestored: true, sessions: [], ok: false };
+    const b = this.restores.get("binding");
+    const probes = { C: null, remove: null, R: null };
+    if (b && this.vis?.s) {
+      probes.C = await this.probe("C");
+      try { await this.vis.s.send("Runtime.removeBinding", { name: VIS_BINDING }); probes.remove = { ok: true }; } catch (error) { probes.remove = { ok: false, error: errInfo(error) }; }
+      probes.R = await this.probe("R");
+    }
+    const vr = this.restores.get("visibility");
+    if (vr) out.visOff = await this.runRestore(vr);
+    for (const rec of this.sessions.filter(r => r.role === "trace").reverse()) {
+      const r = this.restores.get(rec.name);
+      if (r) out.traceRestored = (await this.runRestore(r)) && out.traceRestored;
+    }
+    for (const rec of this.sessions) if (!rec.closeState) rec.closeState = await closeConfirmed(this.env, rec.s, backstopMs, this.pollMs);
+    out.sessions = this.sessions.map(r => ({ name: r.name, profile: r.profile, targetId: r.targetId ?? null, ...r.closeState }));
+    for (const s of out.sessions) if (s.kind !== "REQUESTED_CLOSE_CONFIRMED") this.errors.push({ what: s.name, error: `sesión CDP sin cierre confirmado (${s.kind})` });
+    // I_BIND termina con el cierre confirmado de S1: recién entonces se clasifica el binding.
+    if (b) {
+      out.binding = this.classifyBinding(probes);
+      if (out.binding.state !== "EXECUTED_REMOVED") this.errors.push({ what: b.what, error: `binding ${out.binding.state}`, reasons: out.binding.reasons });
+    } else out.binding = { state: "NOT_INSTALLED", reasons: [], probes: {}, stub: null };
+    out.ok = ["EXECUTED_REMOVED", "NOT_INSTALLED"].includes(out.binding.state) && out.visOff !== false && out.traceRestored && out.sessions.every(s => s.kind === "REQUESTED_CLOSE_CONFIRMED");
+    return out;
+  }
+  classifyBinding(probes) {
+    const reasons = [];
+    const { C, remove, R } = probes;
+    const stub = { fnPresent: typeof R?.result?.fnPresent === "boolean" ? R.result.fnPresent : null };
+    const summary = { A: this.probes.A ?? null, C, remove, R };
+    const nR = R?.nonce ?? `${PROBE_PREFIX}:${this.runId}:R`;
+    const negatives = this.probeEvents.filter(e => e.payload === nR);
+    if (negatives.length) return { state: "FAILED", reasons: ["S1 recibió el evento del sondeo negativo (nonceR) en I_BIND"], events: negatives, probes: summary, stub };
+    if (!C) reasons.push("sin sondeo de control (S1 no disponible)");
+    else {
+      if (C.error) reasons.push(`control nonceC: evaluate rechazado (${C.error.kind ?? "?"})`);
+      if (!probeOk(C.result, C.nonce)) reasons.push("control nonceC: resultado no estructurado, función ausente, no invocada o con excepción");
+      if (!C.event) reasons.push("control nonceC: sin evento");
+      else {
+        if (!C.orderedBeforeResponse) reasons.push("control nonceC: evento posterior a la respuesta (orden no probado)");
+        if (C.event.ctx !== this.ctxId) reasons.push("control nonceC: contexto distinto");
+      }
+    }
+    if (!remove?.ok) reasons.push("removeBinding sin respuesta confirmada");
+    if (!R) reasons.push("sin sondeo negativo");
+    else {
+      if (R.error) reasons.push(`negativo nonceR: evaluate rechazado (${R.error.kind ?? "?"})`);
+      if (!probeOk(R.result, R.nonce)) reasons.push("negativo nonceR: no se ejecutó (fnPresent/invoked/threw/nonce)");
+    }
+    if (this.ctxChanges.length) reasons.push("el contexto de ejecución por defecto de S1 cambió (executionContextId distinto)");
+    const k = this.vis?.closeState?.kind ?? null;
+    if (k !== "REQUESTED_CLOSE_CONFIRMED") reasons.push(`S1 sin cierre confirmado (${k}): I_BIND no cerrado`);
+    return { state: reasons.length ? "INCONCLUSIVE" : "EXECUTED_REMOVED", reasons, probes: summary, stub };
   }
 }
 
@@ -273,9 +494,16 @@ const clientRows = snaps => Object.entries(snaps).map(([profile, s]) => ({
   preparedY: s?.token?.preparedY ?? null, movementSpent: ts(s)?.movementSpent ?? null, visibilityState: s?.visibilityState ?? null
 }));
 const receiptsOf = s => s?.combat?.receipts ?? null;
-const movementReceipts = list => (list ?? []).filter(r => String(r.command ?? "").startsWith("movement."));
-function delta(baseIds, list) {
-  return (list ?? []).filter(r => !baseIds.has(r.transactionId)).map(r => ({ transactionId: r.transactionId, command: r.command, status: r.status }));
+// R6 (R2.1 §4 R6-12a): una fuente de receipts ilegible nunca se normaliza a []; error tipado → BLOCKED.
+const receiptsUnreadable = step => abort("RECEIPT_MISMATCH", "Receipts del Primary ilegibles; no se distingue de vacío.", { step, readable: false }, "BLOCKED");
+const movementReceipts = (list, step = null) => (Array.isArray(list) ? list : receiptsUnreadable(step)).filter(r => String(r.command ?? "").startsWith("movement."));
+function delta(baseIds, list, step = null) {
+  return (Array.isArray(list) ? list : receiptsUnreadable(step)).filter(r => !baseIds.has(r.transactionId)).map(r => ({ transactionId: r.transactionId, command: r.command, status: r.status }));
+}
+// Una sesión instrumentada desconectada sin pedido (PREMATURE_DISCONNECT) invalida la evidencia de la ventana.
+function assertSessions(run, step) {
+  const lost = run.instruments.lost();
+  if (lost.length) abort(step === "M3" ? "REJECTION_UNPROVEN" : "TRACE_MISSING", "Una sesión CDP instrumentada se desconectó sin pedido (PREMATURE_DISCONNECT): la evidencia de la ventana se pierde. Recargar /game de P1 y del Primary.", { step, sessions: lost.map(r => r.name) });
 }
 
 // ---------- Fixture (F) ----------
@@ -337,6 +565,7 @@ async function revalidate(env, run, { step, expect, requireHidden }) {
   const p1 = snaps[run.mover.profile];
   const pr = snaps[run.primary.profile];
   assertClients(run, snaps, step);
+  assertSessions(run, step);
   if (requireHidden) {
     const lost = instruments.visibleSince(run.hiddenMark);
     if (p1.visibilityState !== "hidden" || lost.length) abort("BACKGROUND_LOST", "La pestaña /game de P1 volvió a visible; sin efectos.", { step, visibilityState: p1.visibilityState, transitions: lost });
@@ -353,10 +582,10 @@ async function revalidate(env, run, { step, expect, requireHidden }) {
     }
   }
   const receipts = receiptsOf(pr);
-  if (!receipts) abort("BINDING_DRIFT", "Sin lectura de receipts en el Primary.", { step });
+  if (!Array.isArray(receipts)) receiptsUnreadable(step);
   assertAdmitted(run, receipts, step);
   assertAdmittedIntact(run, receipts, step);
-  const open = movementReceipts(receipts).filter(r => !TERMINAL.has(r.status));
+  const open = movementReceipts(receipts, step).filter(r => !TERMINAL.has(r.status));
   if (open.some(r => r.status === "recovery-required")) abort("RECOVERY_REQUIRED", "Hay receipts movement.* en recovery-required; recuperar manualmente.", { step, receipts: open });
   if (open.length) abort("SCENARIO_PENDING", "Hay operaciones de movimiento pendientes; sin efectos.", { step, receipts: open });
   return { snaps, receipts };
@@ -365,7 +594,8 @@ async function revalidate(env, run, { step, expect, requireHidden }) {
 // Delta acumulado desde F (§5): los únicos receipts nuevos admitidos son los transactionId ya aceptados.
 // Un receipt extra (p. ej. duplicado absorbido por una lectura vieja) bloquea antes del siguiente efecto y en V.
 function assertAdmitted(run, receipts, step) {
-  const extra = (receipts ?? []).filter(r => !run.baselineIds.has(r.transactionId) && !run.txIds.has(r.transactionId));
+  if (!Array.isArray(receipts)) receiptsUnreadable(step);
+  const extra = receipts.filter(r => !run.baselineIds.has(r.transactionId) && !run.txIds.has(r.transactionId));
   if (!extra.length) return;
   const linked = extra.filter(r => run.instruments.traces.some(({ record: t }) => t.transactionId === r.transactionId &&
     (t.initiatingUserId ?? t.userId ?? t.requestingUserId) === run.binding.userId && t.tokenUuid === run.tokenUuid));
@@ -399,24 +629,25 @@ function assertClients(run, snaps, step) {
 // Validación central de toda lista de receipts leída del Primary (antes de usarla): legible, IDs string únicos y
 // sin operaciones movement.* abiertas ya observadas. allowOpen: IDs nuevos del paso en curso (ventana M1–M3).
 export function validateReceiptList(run, receipts, step, { allowOpen = () => false } = {}) {
-  if (!Array.isArray(receipts)) abort("RECEIPT_MISMATCH", "Receipts del Primary ilegibles; no se distingue de vacío.", { step }, "BLOCKED");
+  if (!Array.isArray(receipts)) receiptsUnreadable(step);
   if (receipts.some(r => !r || typeof r.transactionId !== "string" || !r.transactionId)) abort("RECEIPT_MISMATCH", "Receipt sin transactionId legible.", { step }, "BLOCKED");
   const ids = receipts.map(r => r.transactionId);
   const dupIds = ids.filter((id, i) => ids.indexOf(id) !== i);
   if (dupIds.length) abort("RECEIPT_MISMATCH", "transactionId repetido en receipts del Primary.", { step, duplicated: [...new Set(dupIds)] }, "BLOCKED");
-  const open = movementReceipts(receipts).filter(r => !TERMINAL.has(r.status) && !allowOpen(r));
+  const open = movementReceipts(receipts, step).filter(r => !TERMINAL.has(r.status) && !allowOpen(r));
   if (open.some(r => r.status === "recovery-required")) abort("RECOVERY_REQUIRED", "Hay receipts movement.* en recovery-required; recuperar manualmente.", { step, receipts: open });
   if (open.length) abort("SCENARIO_PENDING", "Hay operaciones de movimiento abiertas; sin efectos.", { step, receipts: open });
 }
 function assertAdmittedIntact(run, receipts, step, opts) {
   validateReceiptList(run, receipts, step, opts);
-  const byId = new Map((receipts ?? []).map(r => [r.transactionId, r]));
+  const byId = new Map(receipts.map(r => [r.transactionId, r]));
   const broken = [...run.txIds].map(id => ({ transactionId: id, now: byId.get(id) ?? null })).filter(x => !x.now || x.now.command !== "movement.commit" || x.now.status !== "completed");
   if (broken.length) abort("RECEIPT_MISMATCH", "Un receipt admitido desapareció o cambió de comando/estado.", { step, broken }, "BLOCKED");
 }
 // Identidad, mundo y visibilidad en cada lectura de la ventana de observación.
 function assertWindow(run, snaps, step) {
   assertClients(run, snaps, step);
+  assertSessions(run, step);
   assertAdmittedIntact(run, receiptsOf(snaps[run.primary.profile]), step,
     { allowOpen: r => !run.baselineIds.has(r.transactionId) && !run.txIds.has(r.transactionId) });
   const lost = run.instruments.visibleSince(run.hiddenMark);
@@ -454,6 +685,7 @@ async function moveStep(env, run, def, rec) {
   const deadline = env.clock.now() + cfg.stepTimeoutMs; // el plazo incluye la llamada
   run.stepStart = env.clock.now();
   run.calls.push(def.id);
+  run.effects.push(def.id);
   let callResult;
   try {
     callResult = await env.cdp.evaluate(run.mover.ws, moveExpr({ sceneId: b.sceneId, tokenId: b.tokenId, x: def.toX }));
@@ -465,13 +697,14 @@ async function moveStep(env, run, def, rec) {
   let last;
   while (true) {
     const snaps = await readAll(env, run);
-    const d = delta(baseIds, receiptsOf(snaps[run.primary.profile]));
+    const list = receiptsOf(snaps[run.primary.profile]);
     const traces = instruments.tracesSince(mark);
-      last = { snaps, d, traces };
-    rec.receiptsDelta = d;
     rec.trace = traceRows(traces);
     rec.clients = clientRows(snaps);
-    assertWindow(run, snaps, def.id);
+    assertWindow(run, snaps, def.id); // valida la lista de receipts antes de usarla
+    const d = delta(baseIds, list, def.id);
+    last = { snaps, d, traces };
+    rec.receiptsDelta = d;
     const linked = d.filter(r => linkedTrace(run, r.transactionId, from, to, traces, run.stepStart).length);
     if (d.length > 1) {
       const dup = linked.length > 1;
@@ -484,6 +717,9 @@ async function moveStep(env, run, def, rec) {
     if (done && converged && linked.length === 1 && !run.txIds.has(d[0].transactionId) && env.clock.now() <= deadline) {
       run.txIds.add(d[0].transactionId);
       rec.after = { transactionId: d[0].transactionId, x: to.x, y: to.y, movementSpent: def.after.spent };
+      run.ev.record("MOVE", { step: def.id, target: { profile: run.mover.profile, targetId: run.mover.targetId },
+        value: { transactionId: d[0].transactionId, linked: linked.length, converged: Object.values(snaps).filter(s => s?.token?.sourceX === to.x && s?.token?.sourceY === to.y && ts(s)?.movementSpent === def.after.spent).length,
+          beforeDeadline: true, spentBefore: def.before.spent, spentAfter: def.after.spent, route: { from, to }, command: d[0].command, status: d[0].status } });
       return;
     }
     if (env.clock.now() >= deadline) break;
@@ -509,31 +745,58 @@ async function moveStep(env, run, def, rec) {
   abort("MOVE_NOT_CONVERGED", "Sin receipt/posición/gasto esperados en stepTimeoutMs.", ev);
 }
 
-// ---------- M3 ----------
+// ---------- M3 (R6, R2.1 A.4) ----------
+// Marca inicial → llamada única → rechazo provisional dentro de stepTimeoutMs → ventana completa de stepTimeoutMs
+// desde el rechazo → cierre de cada flujo por su marcador único → lectura final → recálculo único sobre
+// [marca, marcador de cada flujo] → VIS_CUTOFF. La barrera no prueba causalidad absoluta (OBSERVABILITY_LIMITATION).
+const traceUser = r => r.userId ?? r.initiatingUserId ?? r.requestingUserId ?? null;
+function recalcM3(run, def, mark, markers) {
+  const { cfg, binding: b, instruments } = run;
+  const inWindow = t => !!markers[t.stream] && t.seq > mark && t.seq < markers[t.stream].seq;
+  const win = instruments.traces.filter(inWindow);
+  const malformed = instruments.malformed.filter(inWindow);
+  // Mismo token y mismo usuario (un usuario ilegible con el mismo token también cuenta: ambigüedad).
+  const own = win.filter(t => t.record.tokenUuid === run.tokenUuid && (traceUser(t.record) === b.userId || traceUser(t.record) == null));
+  const pres = own.filter(t => t.record.stage === "MOVEMENT_PREUPDATE_ENTER");
+  const vals = own.filter(t => t.record.stage === "MOVEMENT_VALIDATE_RESULT");
+  const contradicting = own.filter(t => COMMIT_STAGE.test(String(t.record.stage)) && !(typeof t.record.transactionId === "string" && run.txIds.has(t.record.transactionId)));
+  const value = { pre: pres.length, val: vals.length, extra: Math.max(0, pres.length - 1) + Math.max(0, vals.length - 1), contradicting: contradicting.length,
+    malformed: malformed.length, markers: { P1: markers.P1?.seq ?? null, Primary: markers.Primary?.seq ?? null }, window: traceRows(win), result: "UNPROVEN" };
+  let ok = pres.length === 1 && vals.length === 1 && contradicting.length === 0 && malformed.length === 0;
+  if (ok) {
+    const [p] = pres, [v] = vals, pr = p.record, vr = v.record;
+    ok = p.stream === "P1" && v.stream === "P1" && traceUser(pr) === b.userId && traceUser(vr) === b.userId && p.seq < v.seq && boundCtx(run, pr) && boundCtx(run, vr) &&
+      pr.originX === def.before.x && pr.originY === cfg.originY && pr.destinationX === def.toX && pr.destinationY === cfg.originY &&
+      vr.allowed === false && vr.reason === "MOVEMENT_INSUFFICIENT" && vr.distance === 1 &&
+      freshSince(pr, run.stepStart) && freshSince(vr, run.stepStart) && tsOf(pr) <= tsOf(vr);
+  }
+  if (ok) value.result = "REJECTED";
+  return { ok, value };
+}
 async function rejectStep(env, run, def, rec) {
   const { cfg, binding: b, instruments } = run;
   const { snaps: before, receipts } = await revalidate(env, run, { step: def.id, expect: def.before, requireHidden: true });
-  rec.before = { clients: clientRows(before), receipts: movementReceipts(receipts).length };
+  rec.before = { clients: clientRows(before), receipts: movementReceipts(receipts, def.id).length };
   const baseIds = new Set([...run.baselineIds, ...run.txIds]);
   const mark = instruments.mark();
   let deadline = env.clock.now() + cfg.stepTimeoutMs; // el plazo para probar el rechazo incluye la llamada
   run.stepStart = env.clock.now();
   run.calls.push(def.id);
+  run.effects.push(def.id);
   try {
     rec.call = (await env.cdp.evaluate(run.mover.ws, moveExpr({ sceneId: b.sceneId, tokenId: b.tokenId, x: def.toX }))) ?? null;
     if (rec.call?.called !== true) abort("REJECTION_UNPROVEN", "La llamada M3 no se confirmó; no hay intento que rechazar (sin reintento, I9).", { step: def.id, call: rec.call });
   } catch (error) {
+    if (error instanceof StepAbort) throw error;
     abort("REJECTION_UNPROVEN", "Resultado ambiguo de la llamada (sin reintento, I9).", { step: def.id, error: String(error?.message ?? error) });
   }
-  // Rechazo de ESTA ejecución, sin ambigüedad: después de la llamada hay en P1 exactamente un PREUPDATE y
-  // exactamente un VALIDATE_RESULT del token/usuario; el PREUPDATE tiene el trayecto esperado, el VALIDATE es un
-  // rechazo MOVEMENT_INSUFFICIENT de distancia 1, ambos con combate/ronda/turno enteros vinculados, timestamps
-  // legibles no anteriores a la llamada y en orden.
-  const mine = r => (r.userId ?? r.initiatingUserId) === b.userId && r.tokenUuid === run.tokenUuid;
+  run.ev.record("M3_CALL", { step: def.id, target: { profile: run.mover.profile, targetId: run.mover.targetId }, value: { called: true } });
+  // Rechazo provisional (abre la ventana): exactamente un PREUPDATE y un VALIDATE de rechazo tras la llamada.
+  const mine = r => traceUser(r) === b.userId && r.tokenUuid === run.tokenUuid;
   const proveRejection = () => {
-    const ts = instruments.tracesSince(mark).filter(t => t.profile === run.mover.profile && mine(t.record));
-    const pres = ts.filter(t => t.record.stage === "MOVEMENT_PREUPDATE_ENTER");
-    const vals = ts.filter(t => t.record.stage === "MOVEMENT_VALIDATE_RESULT");
+    const tr = instruments.tracesSince(mark).filter(t => t.profile === run.mover.profile && mine(t.record));
+    const pres = tr.filter(t => t.record.stage === "MOVEMENT_PREUPDATE_ENTER");
+    const vals = tr.filter(t => t.record.stage === "MOVEMENT_VALIDATE_RESULT");
     if (pres.length !== 1 || vals.length !== 1) return false;
     const [p] = pres, [v] = vals, pr = p.record, vr = v.record;
     return p.seq < v.seq && boundCtx(run, pr) && boundCtx(run, vr) &&
@@ -541,113 +804,297 @@ async function rejectStep(env, run, def, rec) {
       vr.allowed === false && vr.reason === "MOVEMENT_INSUFFICIENT" && vr.distance === 1 &&
       freshSince(pr, run.stepStart) && freshSince(vr, run.stepStart) && tsOf(pr) <= tsOf(vr);
   };
-  let rejectedAt = null;
-  while (true) {
+  const observe = async () => {
     const snaps = await readAll(env, run);
-    const d = delta(baseIds, receiptsOf(snaps[run.primary.profile]));
-    const traces = instruments.tracesSince(mark);
-    rec.receiptsDelta = d;
-    rec.trace = traceRows(traces);
+    const list = receiptsOf(snaps[run.primary.profile]);
+    rec.trace = traceRows(instruments.tracesSince(mark));
     rec.clients = clientRows(snaps);
     assertWindow(run, snaps, def.id);
+    const d = delta(baseIds, list, def.id);
+    rec.receiptsDelta = d;
     const moved = Object.values(snaps).some(s => s?.token?.sourceX !== def.before.x || s?.token?.sourceY !== cfg.originY || ts(s)?.movementSpent !== def.before.spent);
-    const newMovement = movementReceipts(d);
-    if (newMovement.length || moved) abort("MOVE_NOT_REJECTED", "El tercer movimiento no fue rechazado (receipt nuevo o estado cambiado).", { step: def.id, receiptsDelta: d, clients: clientRows(snaps) });
+    if (movementReceipts(d, def.id).length || moved) abort("MOVE_NOT_REJECTED", "El tercer movimiento no fue rechazado (receipt nuevo o estado cambiado).", { step: def.id, receiptsDelta: d, clients: clientRows(snaps) });
+    return d;
+  };
+  let rejectedAt = null;
+  while (true) {
+    await observe();
     if (rejectedAt == null && proveRejection() && env.clock.now() <= deadline) {
       rejectedAt = env.clock.now();
-      deadline = rejectedAt + cfg.stepTimeoutMs; // ventana de observación desde el rechazo
+      deadline = rejectedAt + cfg.stepTimeoutMs; // ventana de observación completa desde el rechazo
     }
     if (env.clock.now() >= deadline) {
-      if (rejectedAt == null) abort("REJECTION_UNPROVEN", "Sin traza MOVEMENT_VALIDATE_RESULT de rechazo en stepTimeoutMs (sin reintento).", { step: def.id, trace: traceRows(traces) });
-      if (d.some(r => !TERMINAL.has(r.status))) abort("SCENARIO_PENDING", "Transacciones pendientes tras el rechazo.", { step: def.id, receiptsDelta: d });
-      rec.after = { rejected: true, x: def.before.x, y: cfg.originY, movementSpent: def.before.spent, observedMs: env.clock.now() - rejectedAt };
-      return;
+      if (rejectedAt == null) abort("REJECTION_UNPROVEN", "Sin traza MOVEMENT_VALIDATE_RESULT de rechazo en stepTimeoutMs (sin reintento).", { step: def.id, trace: rec.trace });
+      break;
     }
     await env.clock.sleep(run.pollMs);
   }
+  // Cierre de flujos por marcador único (traza P1 y traza Primary), sin orden global entre conexiones.
+  const streams = await instruments.closeStreams(run.ctx.timeouts.confirmTimeoutMs);
+  if (streams.missing.length) abort("REJECTION_UNPROVEN", "Sin marcador de cierre de flujo dentro de confirmTimeoutMs (sin reintento).", { step: def.id, markerTimeout: streams.missing, trace: rec.trace });
+  const d = await observe();
+  if (d.some(r => !TERMINAL.has(r.status))) abort("SCENARIO_PENDING", "Transacciones pendientes tras el rechazo.", { step: def.id, receiptsDelta: d });
+  // Recálculo único sobre la ventana completa: cualquier PREUPDATE/VALIDATE adicional o traza de commit invalida.
+  const m3 = recalcM3(run, def, mark, streams.found);
+  rec.trace = m3.value.window;
+  run.ev.record("M3_REJECTION", { step: def.id, target: { profile: run.mover.profile, targetId: run.mover.targetId }, value: m3.value });
+  if (!m3.ok) abort("REJECTION_UNPROVEN", "Rechazo no demostrado en la ventana completa [marca, marcador de cada flujo] (traza adicional, contradictoria o ilegible).", { step: def.id, recalculation: m3.value });
+  const cut = await instruments.visCutoff(run.hiddenMark, streams.found);
+  run.visCutoff = cut;
+  run.ev.record("VIS_CUTOFF", { step: def.id, target: { profile: run.mover.profile, targetId: run.mover.targetId }, session: { id: instruments.vis?.name ?? null, contextId: instruments.ctxId }, readable: cut.finalRead != null, value: cut });
+  if (!cut.reached) {
+    if (cut.visibleInIVis) abort("BACKGROUND_LOST", "La pestaña /game de P1 no estuvo hidden en todo I_VIS (B → VIS_CUTOFF).", { step: def.id, visCutoff: cut });
+    abort("BACKGROUND_UNCONFIRMED", "No se alcanzó VIS_CUTOFF (lectura final de visibilidad imposible o no hidden).", { step: def.id, visCutoff: cut });
+  }
+  rec.after = { rejected: true, x: def.before.x, y: cfg.originY, movementSpent: def.before.spent, observedMs: env.clock.now() - rejectedAt, markers: m3.value.markers };
 }
 
 // ---------- V ----------
 async function verifyStep(env, run, rec) {
-  const { snaps } = await revalidate(env, run, { step: "V", expect: null, requireHidden: false });
-  const pr = snaps[run.primary.profile];
-  const mine = (receiptsOf(pr) ?? []).filter(r => run.txIds.has(r.transactionId) || !run.baselineIds.has(r.transactionId));
+  const { snaps, receipts } = await revalidate(env, run, { step: "V", expect: null, requireHidden: false });
+  const mine = receipts.filter(r => run.txIds.has(r.transactionId) || !run.baselineIds.has(r.transactionId));
   rec.after = { scenarioReceipts: mine };
   const bad = mine.filter(r => !TERMINAL.has(r.status));
   if (bad.some(r => r.status === "recovery-required")) abort("RECOVERY_REQUIRED", "Receipts del escenario en recovery-required.", { step: "V", receipts: bad });
   if (bad.length) abort("SCENARIO_PENDING", "Receipts del escenario pendientes.", { step: "V", receipts: bad });
+  run.ev.record("V", { step: "V", target: { profile: run.primary.profile, targetId: run.primary.targetId }, value: { ok: true, scenarioReceipts: mine, clients: clientRows(snaps) } });
 }
 
-// ---------- Orquestación ----------
-export async function runMovementR12(env, { config, authorized }) {
-  const t0 = env.clock.now();
-  const startedAt = new Date(t0).toISOString();
+// ---------- Orquestación (R6, R2.1 A.2 nivel 1 + R2.2 A3) ----------
+// Un único try/catch/finally externo cubre PRECONFIG, C0, LOCK, LOCK_IDENTITY, PHASE0, SCENARIO, CLEANUP y
+// LOCK_DIAGNOSIS; si `finish` lanza, minimalReport() (pura) emite el informe con phase REPORT.
+export async function runMovementR12(env, { config, authorized } = {}) {
+  const ctl = { phase: "PRECONFIG", effectsStarted: [], failure: null, base: null, lock: null, run: null, ev: null, t0: null, startedAt: null };
   const metrics = { totalMs: 0, phase0Ms: 0, scenarioMs: 0, humanInterventions: [], blockingCodes: [] };
-  const scenario = { id: SCENARIO_ID, binding: null, steps: [], visibility: [], anomalies: [], residual: emptyResidual() };
+  const scenario = { id: SCENARIO_ID, runId: null, cdpScope: CDP_SCOPE, binding: null, steps: [], visibility: [], anomalies: [], residual: emptyResidual(),
+    visCutoff: null, lock: null, evidence: [], verification: null };
   const extraChecks = [];
-  let base = null;
-
-  const finish = () => {
-    const checks = [...(base?.checks ?? []), ...extraChecks];
-    const verdict = aggregate(checks);
-    const blockers = collectBlockers(checks);
-    metrics.totalMs = env.clock.now() - t0;
-    metrics.blockingCodes = [...new Set(blockers.map(bk => bk.code))];
-    metrics.humanInterventions = blockers.filter(bk => HUMAN_CODES.has(bk.code)).map(bk => ({ code: bk.code, ...(bk.profile ? { profile: bk.profile } : {}) }));
-    return {
-      ...(base ?? buildReport({ command: SCENARIO_ID, startedAt, finishedAt: null, config, checks: [] })),
-      schema: SCHEMA, command: SCENARIO_ID, startedAt, finishedAt: new Date(env.clock.now()).toISOString(),
-      verdict, checks, blockers, scenario, metrics
-    };
-  };
   const scenarioCheck = (status, code, action, evidence) => extraChecks.push({ ...check("SCENARIO", status, { code, action, evidence }), gates: [SCENARIO_ID] });
-
-  const { errors, cfg } = validateScenarioConfig(config);
-  const { c0, ctx } = await evaluateConfig(env, config, authorized);
-  if (!ctx) { base = { checks: [c0] }; return { report: finish() }; }
-  if (errors.length) {
-    base = { checks: [c0] };
-    scenarioCheck("FAIL", "FIXTURE_INVALID", "Corregir scenarios.movementR12 / perfil P1 (valores fijos del contrato).", { errors });
-    return { report: finish() };
+  try {
+    try {
+      ctl.t0 = env.clock.now();
+      ctl.startedAt = new Date(ctl.t0).toISOString();
+      scenario.runId = randomUUID();
+      ctl.ev = makeEvidence(env, scenario.runId, scenario.evidence);
+      await runBody(env, config, authorized, { ctl, metrics, scenario, scenarioCheck, extraChecks });
+    } catch (error) {
+      ctl.failure ??= failureOf(ctl.phase, error);
+    } finally {
+      await releaseAndDiagnose(env, ctl, scenario);
+    }
+    ctl.phase = "REPORT";
+    return { report: finishReport(env, config, { ctl, metrics, scenario, extraChecks }) };
+  } catch (error) {
+    let snap = {};
+    try {
+      snap = { startedAt: typeof ctl.startedAt === "string" ? ctl.startedAt : null, effectsStarted: ctl.effectsStarted.map(String),
+        scenarioStarted: scenario.residual?.scenarioStarted === true, obligations: [FAILURE_OBLIGATION] };
+    } catch { snap = {}; }
+    return { report: minimalReport({ ...snap, phase: "REPORT", error }) };
   }
+}
+
+const FAILURE_OBLIGATION = "Revisar el residual antes de repetir: receipts movement.* no terminales, saldo y posición 5/5, about:blank propia del perfil P1, trazas y binding (recargar /game de P1 y del Primary) y el lock con `plat01a status`. El reset del fixture es manual.";
+const LOCK_UNPROVEN_OBLIGATION = "Lock de propiedad no probada: no se liberó. Al terminar este proceso queda huérfano; verificar con `plat01a status` y el listado de procesos que el pid ya no vive. La próxima adquisición de PLAT-01A lo recupera (plat01a.lock.recover, replacedOrphan). Sin borrado manual.";
+
+async function runBody(env, config, authorized, { ctl, metrics, scenario, scenarioCheck, extraChecks }) {
+  const { errors, cfg } = validateScenarioConfig(config);
+  ctl.phase = "C0";
+  const { c0, ctx } = await evaluateConfig(env, config, authorized);
+  ctl.base = { checks: [c0] };
+  if (!ctx) return;
+  if (errors.length) {
+    scenarioCheck("FAIL", "FIXTURE_INVALID", "Corregir scenarios.movementR12 / perfil P1 (valores fijos del contrato).", { errors });
+    return;
+  }
+  ctl.ev.record("RUN_CONFIG", { phase: "PRECONFIG", value: { originX: cfg.originX, originY: cfg.originY, allowance: ALLOWANCE, stepTimeoutMs: cfg.stepTimeoutMs,
+    pollMs: ctx.timeouts.pollMs, confirmTimeoutMs: ctx.timeouts.confirmTimeoutMs, profiles: PROFILE_COUNT } });
 
   // §1: lock único, tomado una vez y retenido de Fase 0 a la limpieza.
+  ctl.phase = "LOCK";
   const lock = await acquireLock(env, ctx, SCENARIO_ID);
-  if (!lock.release) { base = { checks: [c0, lock.check] }; return { report: finish() }; }
-  try {
-    const p0 = env.clock.now();
-    let prep;
-    try {
-      ({ report: prep } = await runCommand(env, { command: "prepare", config, authorized, heldLock: { ...lock, heldBy: SCENARIO_ID } }));
-    } catch (error) {
-      // Excepción en Fase 0: el informe se conserva; el escenario no comenzó y el residual es desconocido.
-      metrics.phase0Ms = env.clock.now() - p0;
-      base = { checks: [c0, lock.check, { ...check("PHASE0", "FAIL", { code: "NO_EVIDENCE", action: "prepare falló con una excepción; revisar el entorno y re-ejecutar.", evidence: { error: String(error?.stack ?? error) } }), gates: [SCENARIO_ID] }] };
-      return { report: finish() };
-    }
-    metrics.phase0Ms = env.clock.now() - p0;
-    base = prep;
-    if (prep.verdict !== "READY") return { report: finish() }; // bloqueos de PLAT-01A, sin escenario
-    const s0 = env.clock.now();
-    try {
-      await runScenario(env, ctx, cfg, scenario, scenarioCheck, c => extraChecks.push(c));
-    } finally {
-      metrics.scenarioMs = env.clock.now() - s0;
-    }
-  } finally {
-    await lock.release();
+  ctl.base.checks.push(lock.check);
+  if (!lock.release) return; // ocupado o ilegible: no hay lock propio que liberar
+  const file = env.path.join(ctx.stateDir, LOCK_FILE);
+  ctl.lock = { release: lock.release, file, released: false };
+  scenario.lock = { path: file, ownership: null, ownBody: null, reasons: [], releaseCalls: 0, diagnosis: null, orphanRecovered: lock.check?.evidence?.replacedOrphan ?? null };
+
+  // R2.2 A3.3.1: propiedad inicial probada bajo lock, antes de cualquier efecto.
+  ctl.phase = "LOCK_IDENTITY";
+  const own = await proveLockOwnership(env, file, ctl.t0);
+  scenario.lock.ownership = own.proven ? "PROVEN" : "UNPROVEN";
+  scenario.lock.reasons = own.reasons;
+  if (!own.proven) {
+    // A3.3.2: BLOCKED, cero prepare, cero release; posible residual propio declarado con su recuperación.
+    scenario.residual.lock = { state: "POSSIBLY_OWN_RESIDUAL", path: file, ...(own.observedBody != null ? { observedBody: own.observedBody } : { readError: own.readError }) };
+    return;
   }
-  return { report: finish() };
+  scenario.lock.ownBody = own.ownBody;
+  ctl.ev.record("LOCK_OWNERSHIP", { phase: "LOCK_IDENTITY", step: "LOCK", value: { ownership: "PROVEN", body: own.ownBody } });
+
+  ctl.phase = "PHASE0";
+  ctl.effectsStarted.push("prepare");
+  const p0 = env.clock.now();
+  let prep;
+  try {
+    ({ report: prep } = await runCommand(env, { command: "prepare", config, authorized, heldLock: { ...lock, heldBy: SCENARIO_ID } }));
+  } finally {
+    metrics.phase0Ms = env.clock.now() - p0;
+  }
+  ctl.base = prep;
+  if (prep?.verdict !== "READY") return; // bloqueos de PLAT-01A, sin escenario
+  ctl.ev.record("PHASE0", { phase: "PHASE0", step: "PHASE0", value: { verdict: prep.verdict } });
+
+  ctl.phase = "SCENARIO";
+  const s0 = env.clock.now();
+  try {
+    await runScenario(env, ctx, cfg, scenario, scenarioCheck, c => extraChecks.push(c), ctl);
+  } finally {
+    metrics.scenarioMs = env.clock.now() - s0;
+  }
+}
+
+// A3.3.1: propiedad probada sólo si el body leído es JSON completo con pid propio, command movement-r12,
+// `at` ISO dentro de [runStart, ahora] y createdAt conocido (no nulo) e igual al del proceso propio.
+async function proveLockOwnership(env, file, runStart) {
+  const out = { proven: false, reasons: [], ownBody: null, observedBody: null, readError: null };
+  let text;
+  try { text = String(await env.fs.readFile(file)); } catch (error) { out.readError = errInfo(error); out.reasons.push("lectura del lock fallida"); return out; }
+  out.observedBody = text;
+  let body;
+  try { body = JSON.parse(text); } catch { out.reasons.push("JSON inválido o lectura parcial"); return out; }
+  if (!body || typeof body !== "object" || Array.isArray(body)) { out.reasons.push("body no es un objeto"); return out; }
+  let self = null;
+  try { self = await env.proc.getProcess(env.proc.selfPid); } catch (error) { out.reasons.push(`proceso propio ilegible: ${errInfo(error).message}`); }
+  if (body.pid !== env.proc.selfPid) out.reasons.push("pid distinto del proceso propio");
+  if (body.command !== SCENARIO_ID) out.reasons.push("command distinto de movement-r12");
+  const at = typeof body.at === "string" ? Date.parse(body.at) : NaN;
+  const now = env.clock.now();
+  if (!(Number.isFinite(at) && new Date(at).toISOString() === body.at && at >= runStart && at <= now)) out.reasons.push("sello `at` inválido o fuera de la corrida");
+  if (self?.createdAt == null || body.createdAt == null) out.reasons.push("createdAt desconocido (nulo): no prueba identidad");
+  else if (self.createdAt !== body.createdAt) out.reasons.push("createdAt distinto del proceso propio");
+  if (!out.reasons.length) { out.proven = true; out.ownBody = text; }
+  return out;
+}
+
+// A3.3.3: liberación única sólo con propiedad probada y una sola relectura. Sólo ENOENT acredita RELEASED.
+async function diagnoseLock(env, file, ownBody) {
+  let text;
+  try { text = String(await env.fs.readFile(file)); } catch (error) {
+    if (error?.code === "ENOENT") return { state: "RELEASED" };
+    return { state: "UNREADABLE", error: errInfo(error) };
+  }
+  if (text === ownBody) return { state: "RESIDUAL_SELF" };
+  let body;
+  try { body = JSON.parse(text); } catch { return { state: "UNREADABLE", observed: text.slice(0, 500), error: { kind: null, code: null, message: "JSON inválido o lectura parcial" } }; }
+  if (body && typeof body === "object" && Number.isInteger(body.pid) && typeof body.command === "string" && body.command && typeof body.at === "string") {
+    return { state: "HELD_BY_OTHER", holder: { pid: body.pid, command: body.command, at: body.at } };
+  }
+  return { state: "UNREADABLE", observed: text.slice(0, 500), error: { kind: null, code: null, message: "body no atribuible a un holder" } };
+}
+async function releaseAndDiagnose(env, ctl, scenario) {
+  const L = ctl.lock;
+  if (!L || L.released || scenario.lock?.ownership !== "PROVEN") return;
+  L.released = true;
+  ctl.phase = "LOCK_DIAGNOSIS";
+  try {
+    scenario.lock.releaseCalls++;
+    try { await L.release(); } catch (error) { scenario.lock.releaseError = errInfo(error); }
+    scenario.lock.diagnosis = await diagnoseLock(env, L.file, scenario.lock.ownBody);
+    ctl.ev?.record("LOCK_RELEASE", { phase: "LOCK_DIAGNOSIS", step: "LOCK", value: scenario.lock.diagnosis });
+  } catch (error) {
+    ctl.failure ??= failureOf("LOCK_DIAGNOSIS", error);
+  }
+}
+// A3.3.4: el diagnóstico sólo puede empeorar el veredicto (FAIL previo se conserva por agregación).
+function lockChecks(scenario) {
+  const out = [];
+  const L = scenario.lock;
+  if (!L) return out;
+  const add = (id, status, code, action, evidence) => out.push({ ...check(id, status, { code, action, evidence }), gates: [SCENARIO_ID] });
+  if (L.ownership === "UNPROVEN") add("LOCK_OWNERSHIP", "BLOCKED", "LOCK_OWNERSHIP_UNPROVEN", LOCK_UNPROVEN_OBLIGATION, { path: L.path, reasons: L.reasons, residual: scenario.residual.lock ?? null });
+  const d = L.diagnosis;
+  if (L.ownership === "PROVEN") {
+    if (!d) add("LOCK_RELEASE", "BLOCKED", "LOCK_STATE_UNREADABLE", "El lock no pudo diagnosticarse tras la liberación; revisar con `plat01a status` (sin borrado).", { path: L.path });
+    else if (d.state === "RELEASED") out.push({ ...check("LOCK_RELEASE", "PASS", { evidence: { path: L.path, state: d.state } }), gates: [SCENARIO_ID] });
+    else if (d.state === "RESIDUAL_SELF") add("LOCK_RELEASE", "BLOCKED", "CLEANUP_UNCONFIRMED", "El lock propio quedó tras la liberación (releaseLock absorbió un error): verificar con `plat01a status`; la recuperación de huérfanos de PLAT-01A lo reemplaza cuando el pid termina. Sin borrado manual.", { path: L.path, state: d.state, releaseError: L.releaseError ?? null });
+    else if (d.state === "HELD_BY_OTHER") add("LOCK_RELEASE", "BLOCKED", "LOCK_HELD_BY_SUCCESSOR", "Otra corrida tomó el lock tras la liberación: no es un error de esta corrida; no tocarlo y repetir cuando termine.", { path: L.path, state: d.state, holder: d.holder });
+    else add("LOCK_RELEASE", "BLOCKED", "LOCK_STATE_UNREADABLE", "Lock ilegible tras la liberación: revisar manualmente (no se borra).", { path: L.path, ...d });
+  }
+  return out;
+}
+
+function computeObligations(ctl, scenario) {
+  const out = [];
+  const add = a => { if (typeof a === "string" && !out.includes(a)) out.push(a); };
+  const r = scenario.residual;
+  for (const a of Array.isArray(r.recovery) ? r.recovery : []) add(a);
+  const L = scenario.lock;
+  if (L?.ownership === "UNPROVEN") add(LOCK_UNPROVEN_OBLIGATION);
+  for (const c of lockChecks(scenario)) if (c.status !== "PASS") add(c.action);
+  if (ctl.failure) {
+    if (r.scenarioStarted && r.readCompleted !== true) add("Recargar /game de P1 y del Primary (traza y binding pudieron quedar activos) y cerrar a mano la about:blank propia del perfil P1 si quedó abierta.");
+    if (ctl.effectsStarted.length || r.scenarioStarted) add(FAILURE_OBLIGATION);
+  }
+  return out;
+}
+
+function finishReport(env, config, { ctl, metrics, scenario, extraChecks }) {
+  const failureChecks = ctl.failure ? [{ ...check(ctl.failure.phase, "FAIL", { code: "NO_EVIDENCE", action: FAILURE_ACTION, evidence: { failure: ctl.failure } }), gates: [SCENARIO_ID] }] : [];
+  const checks = [...(Array.isArray(ctl.base?.checks) ? ctl.base.checks : []), ...extraChecks, ...lockChecks(scenario), ...failureChecks];
+  // Verificador final (A.4): READY sólo si verifyRun recalcula todo el contenido obligatorio desde la evidencia.
+  let verification;
+  try { verification = verifyRun(scenario.evidence); } catch (error) { verification = { ready: false, causes: [{ step: null, code: "NO_EVIDENCE", cause: `verifyRun lanzó: ${errInfo(error).message}` }], invalidated: [], contents: {} }; }
+  scenario.verification = verification;
+  const invalidatedPass = [];
+  for (const inv of verification.invalidated) {
+    const st = scenario.steps.find(x => x.id === inv.step);
+    if (st && st.status === "PASS") { st.invalidated = { code: inv.code, transactionId: inv.transactionId, reason: inv.cause }; invalidatedPass.push(inv); }
+  }
+  if (invalidatedPass.length) checks.push({ ...check("VERIFY", "FAIL", { code: "RECEIPT_MISMATCH", action: "Contradicción posterior: un receipt adicional vinculado a un paso ya favorable lo invalida (MOV-02).", evidence: { invalidated: invalidatedPass } }), gates: [SCENARIO_ID] });
+  if (aggregate(checks) === "READY" && !verification.ready) {
+    checks.push({ ...check("VERIFY", "BLOCKED", { code: verification.causes[0]?.code ?? "NO_EVIDENCE", action: "El verificador final no encontró la evidencia positiva obligatoria; revisar el residual.", evidence: { causes: verification.causes } }), gates: [SCENARIO_ID] });
+  }
+  const verdict = aggregate(checks);
+  const blockers = collectBlockers(checks);
+  metrics.totalMs = env.clock.now() - ctl.t0;
+  metrics.blockingCodes = [...new Set(blockers.map(bk => bk.code))];
+  metrics.humanInterventions = blockers.filter(bk => HUMAN_CODES.has(bk.code)).map(bk => ({ code: bk.code, ...(bk.profile ? { profile: bk.profile } : {}) }));
+  scenario.residual.unknown = scenario.residual.readCompleted !== true;
+  return {
+    ...(ctl.base ?? buildReport({ command: SCENARIO_ID, startedAt: ctl.startedAt, finishedAt: null, config, checks: [] })),
+    schema: SCHEMA, command: SCENARIO_ID, startedAt: ctl.startedAt, finishedAt: new Date(env.clock.now()).toISOString(),
+    verdict, checks, blockers, scenario, metrics,
+    failure: ctl.failure, effectsStarted: [...ctl.effectsStarted], obligations: computeObligations(ctl, scenario)
+  };
+}
+
+// Informe mínimo puro (A.2): sin estado mutable ni entorno; parseable siempre. Lo usan el escenario (REPORT) y la CLI.
+export function minimalReport({ startedAt = null, phase = "REPORT", error = null, effectsStarted = null, obligations = [], scenarioStarted = null } = {}) {
+  const failure = { phase: String(phase), error: describeError(error), original: true };
+  const action = FAILURE_ACTION;
+  return {
+    schema: SCHEMA, command: SCENARIO_ID, startedAt: typeof startedAt === "string" ? startedAt : null, finishedAt: null, verdict: "FAIL",
+    checks: [{ id: failure.phase, status: "FAIL", code: "NO_EVIDENCE", action, evidence: { failure }, gates: [SCENARIO_ID] }],
+    blockers: [{ code: "NO_EVIDENCE", check: failure.phase, action }],
+    failure, effectsStarted: Array.isArray(effectsStarted) ? effectsStarted.map(String) : null,
+    obligations: Array.isArray(obligations) ? obligations.map(String) : [],
+    scenario: { id: SCENARIO_ID, steps: [], residual: { scenarioStarted: typeof scenarioStarted === "boolean" ? scenarioStarted : null, unknown: true } },
+    metrics: { totalMs: null, phase0Ms: null, scenarioMs: null, humanInterventions: [], blockingCodes: ["NO_EVIDENCE"] }
+  };
 }
 
 function emptyResidual() {
   return { tokenX: null, tokenY: null, movementSpent: null, scenarioReceipts: null, baselineAvailable: null, receipts: null, blankTabClosed: null, instrumentationRestored: null, scenarioStarted: false };
 }
 
-async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
-  const instruments = new Instruments(env);
+async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck, ctl) {
+  const instruments = new Instruments(env, scenario.runId);
   instruments.probeWaitMs = ctx.timeouts.pollMs;
-  const run = { cfg, ctx, instruments, calls: [], txIds: new Set(), baselineIds: null, hiddenMark: 0, pollMs: ctx.timeouts.pollMs, blank: null };
+  instruments.pollMs = ctx.timeouts.pollMs;
+  const run = { cfg, ctx, instruments, calls: [], txIds: new Set(), baselineIds: null, hiddenMark: 0, pollMs: ctx.timeouts.pollMs, blank: null,
+    ev: ctl.ev, effects: ctl.effectsStarted, visCutoff: null };
+  ctl.run = run;
   scenario.calls = run.calls;
   let current = null;
   const begin = id => { current = { id, startedAt: new Date(env.clock.now()).toISOString(), t: env.clock.now(), status: "RUNNING", before: {}, after: {}, receiptsDelta: [], trace: [], clients: [] }; scenario.steps.push(current); return current; };
@@ -676,7 +1123,9 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
     const base = receiptsOf(snaps[run.primary.profile]);
     validateReceiptList(run, base, "F"); // baseline legible, único y sin operaciones abiertas
     run.baselineIds = new Set(base.map(r => r.transactionId));
-    rf.before = { receipts: movementReceipts(base).length };
+    rf.before = { receipts: movementReceipts(base, "F").length };
+    run.ev.record("F_BASELINE", { step: "F", target: { profile: run.primary.profile, targetId: run.primary.targetId },
+      value: { ids: base.map(r => r.transactionId), unique: true, open: 0, bindingOk: true, binding: run.binding, clients: rf.clients } });
     end();
 
     // B — about:blank propia en el perfil P1 verificado (Q3); /game de P1 → hidden observado.
@@ -684,9 +1133,10 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
     await revalidate(env, run, { step: "B", expect: { x: cfg.originX, spent: 0, remaining: ALLOWANCE }, requireHidden: false });
     let initial;
     try {
-      await instruments.attachTrace(run.mover.profile, run.mover.ws);
-      await instruments.attachTrace(run.primary.profile, run.primary.ws);
-      initial = await instruments.attachVisibility(run.mover.profile, run.mover.ws);
+      run.effects.push("instrumentation");
+      await instruments.attachTrace(run.mover.profile, run.mover.ws, "P1", run.mover.targetId);
+      await instruments.attachTrace(run.primary.profile, run.primary.ws, "Primary", run.primary.targetId);
+      initial = await instruments.attachVisibility(run.mover.profile, run.mover.ws, run.mover.targetId);
     } catch (error) {
       // Instrumentación sin ACK: resultado ambiguo; sin efectos de juego y con la restauración ya registrada.
       abort("TRACE_MISSING", "No se confirmó la instrumentación (traza/visibilidad); sin efectos. Re-ejecutar.", { step: "B", error: String(error?.message ?? error) });
@@ -695,9 +1145,11 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
     if (!adopt.ok) abort("BINDING_DRIFT", "El navegador del perfil P1 dejó de ser el verificado; no se abre pestaña.", { adopt: adopt.evidence });
     const markB = instruments.mark();
     run.blank = { port: run.mover.cdpPort, id: null, closed: false };
+    run.effects.push("about:blank");
     const created = await env.cdp.createTarget(run.mover.cdpPort, "about:blank");
     run.blank.id = created?.id ?? null;
     if (!run.blank.id) abort("BACKGROUND_UNCONFIRMED", "No se pudo crear la pestaña about:blank.", {});
+    run.ev.record("B_BLANK", { step: "B", target: { profile: run.mover.profile, targetId: run.blank.id }, value: { blankTargetId: run.blank.id, port: run.blank.port } });
     await env.cdp.activateTarget(run.mover.cdpPort, run.blank.id);
     const dl = env.clock.now() + cfg.stepTimeoutMs;
     let p1;
@@ -705,6 +1157,7 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
       // Toda lectura posterior al vínculo pasa por la misma compuerta (5/5 clientes + receipts admitidos).
       const all = await readAll(env, run);
       assertClients(run, all, "B");
+      assertSessions(run, "B");
       assertAdmittedIntact(run, receiptsOf(all[run.primary.profile]), "B");
       assertAdmitted(run, receiptsOf(all[run.primary.profile]), "B");
       p1 = all[run.mover.profile];
@@ -715,6 +1168,8 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
     }
     run.hiddenMark = instruments.mark();
     rb.after = { blankTargetId: run.blank.id, visibilityState: p1.visibilityState, initial };
+    run.ev.record("B_HIDDEN", { step: "B", target: { profile: run.mover.profile, targetId: run.mover.targetId }, session: { id: instruments.vis?.name ?? null, contextId: instruments.ctxId },
+      value: { visibilityState: p1.visibilityState, initial, hiddenMark: run.hiddenMark } });
     end();
 
     // M1–M3.
@@ -742,12 +1197,16 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
     if (current) { current.status = e.status; current.code = e.code; current.action = e.action; current.evidence = e.evidence; current.durationMs = env.clock.now() - current.t; delete current.t; }
     scenarioCheck(e.status, e.code, e.action, { step: current?.id ?? null, ...e.evidence });
   } finally {
+    ctl.phase = "CLEANUP";
     try {
       await cleanup(env, run, scenario, instruments);
     } catch (error) {
+      // Excepción en la limpieza: el informe la conserva (phase CLEANUP) con obligaciones; nunca READY.
+      ctl.failure ??= failureOf("CLEANUP", error);
       scenario.residual.cleanupError = String(error?.stack ?? error);
       scenario.residual.instrumentationRestored ??= false;
     }
+    scenario.visCutoff = run.visCutoff ?? { reached: false, reason: "M3 no completó su ventana; VIS_CUTOFF no alcanzado" };
     let gateChecks;
     try { gateChecks = readyGate(run, scenario); } catch (error) {
       // Una excepción al evaluar las condiciones nunca se convierte en READY ni pierde el informe.
@@ -757,17 +1216,19 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck) {
   }
 }
 
+
+// Vista de compuerta (R5, conservada): CLEANUP / RESIDUAL con sus códigos específicos. El veredicto READY además
+// exige verifyRun (A.4) en finishReport: ningún camino a READY lo evita.
 // Condiciones necesarias para READY (centralizadas). Cualquier condición no demostrada impide READY:
-// 6 pasos PASS sin anomalías observadas, baseline disponible, limpieza confirmada sin ambigüedad y residual
-// consistente con los receipts admitidos (presencia, comando, estado) y con el estado final esperado.
 export function readyGate(run, scenario) {
   const out = [];
   const add = (id, code, action, evidence) => out.push({ ...check(id, "BLOCKED", { code, action, evidence }), gates: [SCENARIO_ID] });
   const r = scenario.residual;
   const problems = [];
-  if (r.instrumentationRestored !== true) problems.push({ what: "instrumentation", errors: r.instrumentationErrors ?? [] });
+  if (r.instrumentationRestored !== true) problems.push({ what: "instrumentation", errors: Array.isArray(r.instrumentationErrors) ? r.instrumentationErrors : [], binding: r.binding?.state ?? null,
+    sessions: Array.isArray(r.cdp?.sessions) ? r.cdp.sessions.map(x => ({ name: x.name, kind: x.kind })) : null });
   if (run.blank && r.blankTabClosed !== true) problems.push({ what: "about:blank", present: r.blankTabPresent ?? null, error: r.blankTabError ?? null });
-  if (problems.length) add("CLEANUP", "CLEANUP_UNCONFIRMED", "Cerrar a mano la about:blank del perfil P1 y/o recargar P1 y el Primary (traza y oyente de visibilidad).", { problems, recovery: r.recovery ?? [] });
+  if (problems.length) add("CLEANUP", "CLEANUP_UNCONFIRMED", "Cerrar a mano la about:blank del perfil P1 y/o recargar P1 y el Primary (traza y oyente de visibilidad).", { problems, recovery: Array.isArray(r.recovery) ? r.recovery : [], cdpScope: CDP_SCOPE });
   // Procedencia del residual: se evalúa siempre que hubo vínculo (también si un paso ya abortó).
   if (run.binding && r.provenance?.ok !== true) add("RESIDUAL", "BINDING_DRIFT", "La lectura final no corresponde al vínculo de F (procedencia no demostrada).", { provenance: r.provenance ?? null });
   const passed = scenario.steps.length === STEP_IDS.length && scenario.steps.every(st => st.status === "PASS") &&
@@ -790,14 +1251,24 @@ export function readyGate(run, scenario) {
   return out;
 }
 
-// finally (I10, §6.5): instrumentación restaurada, sólo la pestaña propia cerrada, residual siempre declarado.
+// finally (I10, §6.5, R6 A.1): retirada verificada de la instrumentación, cierre confirmado de las 3 sesiones
+// instrumentadas (cdpScope acotado: sin afirmación sobre las conexiones transitorias de cdpCall), sólo la pestaña
+// propia cerrada, residual siempre declarado.
 async function cleanup(env, run, scenario, instruments) {
   const r = scenario.residual;
-  r.instrumentationRestored = await instruments.restore();
+  const backstop = Math.max(Number(run.ctx.timeouts.confirmTimeoutMs) || 0, SESSION_CONFIRM_MS) + run.pollMs;
+  const t = await instruments.teardown(backstop);
+  r.binding = t.binding;
+  r.bindingStub = t.binding.stub ?? null;
+  r.cdp = { scope: CDP_SCOPE, sessions: t.sessions };
+  r.instrumentationRestored = t.ok;
+  r.visibilityAfterCutoff = instruments.visibility.filter(v => v.afterCutoff).map(({ at, state }) => ({ at, state }));
   if (instruments.errors.length) {
     r.instrumentationErrors = instruments.errors;
-    (r.recovery ??= []).push("Recargar las pestañas /game de P1 y del Primary para descartar traza/oyente activos.");
+    (r.recovery ??= []).push("Recargar las pestañas /game de P1 y del Primary para descartar traza/oyente/binding activos.");
   }
+  const premature = t.sessions.filter(x => x.kind === "PREMATURE_DISCONNECT").map(x => x.name);
+  if (premature.length) (r.recovery ??= []).push(`Recargar /game de P1 y del Primary: sesión CDP desconectada sin pedido (${premature.join(", ")}); nunca cuenta como limpieza.`);
   if (run.blank?.id) {
     // Cierre efectivo: la respuesta no alcanza; se confirma que el target ya no existe (sin ambigüedad).
     try {
@@ -810,7 +1281,7 @@ async function cleanup(env, run, scenario, instruments) {
     r.blankTabPresent = null;
     while (true) {
       let present = null;
-      try { present = (await env.cdp.listTargets(run.blank.port)).some(t => t.id === run.blank.id); } catch { present = null; }
+      try { present = (await env.cdp.listTargets(run.blank.port)).some(x => x.id === run.blank.id); } catch { present = null; }
       if (present === false) { r.blankTabPresent = false; break; }
       if (env.clock.now() >= deadline) { r.blankTabPresent = present; r.blankTabError ??= present === null ? "sin lectura de targets" : "la pestaña sigue abierta"; break; }
       await env.clock.sleep(run.pollMs);
@@ -819,7 +1290,10 @@ async function cleanup(env, run, scenario, instruments) {
     r.blankTabClosed = r.blankTabPresent === false && !r.blankTabError;
     if (!r.blankTabClosed) (r.recovery ??= []).push(r.blankTabPresent === false ? "Verificar que el perfil P1 no tenga pestañas about:blank extra." : "Cerrar a mano la about:blank del perfil P1.");
   } else r.blankTabClosed = run.blank ? false : null;
-  scenario.visibility = instruments.visibility.map(({ at, state, initial }) => ({ at, state, ...(initial ? { initial: true } : {}) }));
+  scenario.visibility = instruments.visibility.map(({ at, state, initial, afterCutoff }) => ({ at, state, ...(initial ? { initial: true } : {}), ...(afterCutoff ? { afterCutoff: true } : {}) }));
+  run.ev.record("CLEANUP", { step: "CLEANUP", phase: "CLEANUP", session: { id: instruments.vis?.name ?? null, contextId: instruments.ctxId },
+    value: { binding: t.binding.state, bindingReasons: Array.isArray(t.binding.reasons) ? t.binding.reasons : [], stub: r.bindingStub, visOff: t.visOff === true, traceRestored: t.traceRestored === true,
+      sessions: t.sessions.map(x => ({ name: x.name, kind: x.kind })), blankAbsent: r.blankTabClosed === true, scope: CDP_SCOPE } });
   const reader = run.primary ?? run.mover;
   if (reader && run.snapExpr) {
     // Procedencia: la lectura final pasa por la misma compuerta 5/5 que el resto de la corrida (si hubo vínculo).
@@ -839,6 +1313,7 @@ async function cleanup(env, run, scenario, instruments) {
     // Atribución (I10): baseline no disponible ≠ inventario vacío; desconocido nunca se presenta como ausencia.
     const list = receiptsOf(s);
     r.baselineAvailable = run.baselineIds != null;
+    let linkedUnknown = [];
     if (!r.baselineAvailable) {
       r.receipts = { status: "BASELINE_UNAVAILABLE", observed: list ?? null };
       r.scenarioReceipts = null;
@@ -854,9 +1329,88 @@ async function cleanup(env, run, scenario, instruments) {
         scenario: fresh.filter(x => run.txIds.has(x.transactionId)), unknown: fresh.filter(x => !run.txIds.has(x.transactionId)),
         missingAdmitted: [...run.txIds].filter(id => !list.some(x => x.transactionId === id)) };
       r.scenarioReceipts = fresh;
+      // Contradicción posterior (A.4): receipts desconocidos con traza vinculada a P1/token y su trayecto.
+      linkedUnknown = r.receipts.unknown.map(u => ({ transactionId: u.transactionId,
+        routes: instruments.traces.filter(({ record: x }) => x.transactionId === u.transactionId && traceUser(x) === run.binding?.userId && x.tokenUuid === run.tokenUuid)
+          .map(({ record: x }) => ({ originX: Number(x.originX), originY: Number(x.originY), destinationX: Number(x.destinationX), destinationY: Number(x.destinationY) })) }))
+        .filter(u => u.routes.length);
     }
     if (!s?.ready) r.readError = s?.error ?? "cliente no listo";
+    r.readCompleted = true;
+    run.ev.record("RESIDUAL", { step: "RESIDUAL", phase: "CLEANUP", target: { profile: reader.profile, targetId: reader.targetId ?? null }, readable: !!s?.ready,
+      value: { provenance: r.provenance, clients: r.clients, tokenX: r.tokenX, tokenY: r.tokenY, movementSpent: r.movementSpent, baselineAvailable: r.baselineAvailable, receipts: r.receipts, linkedUnknown } });
   }
 }
 
-export const _internal = { STEP_IDS, StepAbort, hasGrant };
+// ---------- Verificador final de evidencia positiva (R2.1 A.4) ----------
+// Recalcula una sola vez, al final, todo el contenido obligatorio para READY desde la evidencia congelada. No usa
+// el estado de los pasos: un paso COMPLETED_NO_ABORT sin su evidencia no es READY. Una contradicción posterior
+// (receipt adicional vinculado al trayecto de un paso) invalida ese paso.
+export function verifyRun(evidence) {
+  const causes = [];
+  const invalidated = [];
+  const contents = {};
+  if (!Array.isArray(evidence)) return { ready: false, causes: [{ step: null, code: "NO_EVIDENCE", cause: "evidencia ausente" }], invalidated, contents };
+  const one = (kind, step) => {
+    const xs = evidence.filter(e => e && e.kind === kind && (step === undefined || e.step === step));
+    return xs.length === 1 && xs[0].readable === true && xs[0].value && typeof xs[0].value === "object" ? xs[0].value : null;
+  };
+  const need = (key, ok, step, code, cause) => { contents[key] = !!ok && contents[key] !== false; if (!ok) causes.push({ step, code, cause }); return !!ok; };
+  const isInt = v => Number.isInteger(v);
+  const cfg = one("RUN_CONFIG");
+  need("config", cfg && isInt(cfg.originX) && isInt(cfg.originY) && isInt(cfg.allowance), "RUN", "NO_EVIDENCE", "configuración de la corrida (congelada) ausente");
+  need("phase0", one("PHASE0", "PHASE0")?.verdict === "READY", "PHASE0", "NO_EVIDENCE", "Fase 0 READY sin evidencia");
+  need("lockOwnership", one("LOCK_OWNERSHIP", "LOCK")?.ownership === "PROVEN", "LOCK", "LOCK_OWNERSHIP_UNPROVEN", "propiedad inicial del lock no probada");
+  const f = one("F_BASELINE", "F");
+  need("fixture", f && Array.isArray(f.ids) && new Set(f.ids).size === f.ids.length && f.unique === true && f.open === 0 && f.bindingOk === true, "F", "NO_EVIDENCE", "F sin binding y baseline legibles, únicos y sin abiertos");
+  const bb = one("B_BLANK", "B"), bh = one("B_HIDDEN", "B");
+  need("blank", typeof bb?.blankTargetId === "string" && bb.blankTargetId && bh?.visibilityState === "hidden", "B", "BACKGROUND_UNCONFIRMED", "B sin about:blank propia o sin P1 hidden observado");
+  const cut = one("VIS_CUTOFF", "M3");
+  need("visibility", cut?.reached === true && cut.visibleInIVis === 0 && cut.finalRead?.visibilityState === "hidden" && cut.finalRead?.handler === true && cut.markers?.P1 != null && cut.markers?.Primary != null,
+    "I_VIS", "BACKGROUND_UNCONFIRMED", "visibilidad hidden continua de P1 en I_VIS (B → VIS_CUTOFF) no acreditada");
+  const moves = { M1: one("MOVE", "M1"), M2: one("MOVE", "M2") };
+  const expectSpent = { M1: [0, 1], M2: [1, 2] };
+  for (const id of ["M1", "M2"]) {
+    const m = moves[id];
+    need(id.toLowerCase(), m && typeof m.transactionId === "string" && m.transactionId && m.linked === 1 && m.converged === (cfg?.profiles ?? PROFILE_COUNT) && m.beforeDeadline === true &&
+      m.spentBefore === expectSpent[id][0] && m.spentAfter === expectSpent[id][1] && m.command === "movement.commit" && m.status === "completed",
+      id, "NO_EVIDENCE", `${id} sin transactionId con traza vinculada, convergencia 5/5 antes del plazo y gasto ${expectSpent[id].join("→")}`);
+  }
+  if (moves.M1 && moves.M2) need("m2", moves.M1.transactionId !== moves.M2.transactionId, "M2", "RECEIPT_MISMATCH", "M1 y M2 sin transactionId distintos");
+  const m3c = one("M3_CALL", "M3"), m3 = one("M3_REJECTION", "M3");
+  need("m3", m3c?.called === true && m3?.result === "REJECTED" && m3.pre === 1 && m3.val === 1 && m3.extra === 0 && m3.contradicting === 0 && m3.malformed === 0 &&
+    m3.markers?.P1 != null && m3.markers?.Primary != null, "M3", "REJECTION_UNPROVEN", "M3 sin llamada confirmada y rechazo único recalculado con marcadores de ambos flujos");
+  need("v", one("V", "V")?.ok === true, "V", "NO_EVIDENCE", "V sin evidencia");
+  const cl = one("CLEANUP", "CLEANUP");
+  need("cleanup", cl && cl.binding === "EXECUTED_REMOVED" && cl.visOff === true && cl.traceRestored === true && cl.blankAbsent === true && cl.scope === CDP_SCOPE &&
+    Array.isArray(cl.sessions) && cl.sessions.length === 3 && cl.sessions.every(x => x.kind === "REQUESTED_CLOSE_CONFIRMED"), "CLEANUP", "CLEANUP_UNCONFIRMED",
+    "limpieza no confirmada (binding EXECUTED_REMOVED, VIS_OFF, traza, 3 sesiones REQUESTED_CLOSE_CONFIRMED, about:blank ausente)");
+  const res = one("RESIDUAL", "RESIDUAL");
+  const rows = Array.isArray(res?.clients) ? res.clients : null;
+  need("residual", res && res.provenance?.ok === true && rows && rows.length === (cfg?.profiles ?? PROFILE_COUNT) && cfg &&
+    res.tokenX === cfg.originX && res.tokenY === cfg.originY && res.movementSpent === cfg.allowance &&
+    rows.every(c => c.sourceX === cfg.originX && c.sourceY === cfg.originY && c.movementSpent === cfg.allowance), "RESIDUAL", "BINDING_DRIFT", "residual sin procedencia 5/5 o fuera del estado final (origen, gasto 2)");
+  const att = res?.receipts;
+  const arr = v => (Array.isArray(v) ? v : null);
+  const scen = arr(att?.scenario), unknown = arr(att?.unknown), missing = arr(att?.missingAdmitted), dups = arr(att?.duplicatedIds);
+  const txs = [moves.M1?.transactionId, moves.M2?.transactionId].filter(x => typeof x === "string");
+  const sIds = scen ? scen.map(x => x.transactionId) : [];
+  need("receipts", res && res.baselineAvailable === true && ["ATTRIBUTED", "ATTRIBUTED_EMPTY_BASELINE"].includes(att?.status) && scen && unknown && missing && dups &&
+    unknown.length === 0 && missing.length === 0 && dups.length === 0 && txs.length === 2 && sIds.length === 2 && new Set(sIds).size === 2 && txs.every(id => sIds.includes(id)) &&
+    scen.every(x => x.command === "movement.commit" && x.status === "completed"), "RESIDUAL", "RECEIPT_MISMATCH", "receipts finales distintos de exactamente los admitidos de M1 y M2");
+  // Contradicción posterior: un receipt desconocido con traza vinculada al trayecto de un paso favorable lo invalida.
+  for (const u of Array.isArray(res?.linkedUnknown) ? res.linkedUnknown : []) {
+    for (const id of ["M1", "M2"]) {
+      const route = moves[id]?.route;
+      if (!route) continue;
+      if (u.routes.some(x => x.originX === route.from.x && x.originY === route.from.y && x.destinationX === route.to.x && x.destinationY === route.to.y)) {
+        invalidated.push({ step: id, code: "RECEIPT_MISMATCH", transactionId: u.transactionId, cause: `receipt adicional ${u.transactionId} vinculado al trayecto de ${id}` });
+      }
+    }
+  }
+  for (const inv of invalidated) { contents[inv.step.toLowerCase()] = false; causes.push({ step: inv.step, code: inv.code, cause: inv.cause }); }
+  need("lock", one("LOCK_RELEASE", "LOCK")?.state === "RELEASED", "LOCK", "CLEANUP_UNCONFIRMED", "lock no RELEASED (sólo ENOENT acredita la liberación)");
+  return { ready: causes.length === 0, causes, invalidated, contents };
+}
+
+export const _internal = { STEP_IDS, StepAbort, hasGrant, recalcM3, diagnoseLock, proveLockOwnership };

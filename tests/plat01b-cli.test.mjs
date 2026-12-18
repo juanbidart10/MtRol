@@ -1,7 +1,7 @@
 // PLAT-01B — CLI (uso, --json confinado, exit) y sesión CDP persistente del adaptador real.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMovementFixture } from "../tools/qa/lib/test-doubles.mjs";
+import { buildMovementFixture } from "./plat01b-r6-doubles.mjs";
 import { runCommand } from "../tools/qa/lib/harness.mjs";
 import { main, parseArgs } from "../tools/qa/plat01b.mjs";
 import { openCdpSession } from "../tools/qa/lib/real-env.mjs";
