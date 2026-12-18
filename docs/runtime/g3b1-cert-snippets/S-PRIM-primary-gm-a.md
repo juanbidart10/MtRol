@@ -1,6 +1,6 @@
 # S-PRIM — Instrumentación del Primary (GM-A)
 
-Procedimiento: `docs/runtime/g3b1-runtime-certification.md` (G3B1-CERT-01). Versión de snippets: `g3b1-snippets/1`.
+Procedimiento: `docs/runtime/g3b1-runtime-certification.md` (G3B1-CERT-01). Versión de snippets: `g3b1-snippets/2` (procedimiento v1.1).
 **Estado: pendiente de revisión específica de Codex. No ejecutar** hasta QA específica favorable + GO runtime (§4 del procedimiento).
 
 Cliente autorizado: **solo GM-A, mientras sea el Primary efectivo** (DEC-R2-03, alcance por cliente; R2.2 §6.1). Pegar el bloque completo en la consola de DevTools de GM-A. Pegarlo **no** instala nada: solo crea `globalThis.G3B1P`. La instrumentación empieza con `G3B1P.begin(...)`.
@@ -14,7 +14,7 @@ Cliente autorizado: **solo GM-A, mientras sea el Primary efectivo** (DEC-R2-03, 
 | Una sola activación a la vez, de un solo disparo (`spent`) | No reanuda un HOLD: no guarda el `resolve` de la promesa retenida |
 | REJECT / APPLY_THEN_THROW / HOLD según preset | No fabrica flags, receipts, permisos, Actors, Items ni respuestas de éxito |
 | Registro inmutable exportable (`[G3B1][INJECT]`) y conteo de escrituras por tipo | No escribe en el mundo, en settings ni en el filesystem |
-| Restauración verificada por identidad de función | No sobrevive a un reload (el reload también es restauración válida) |
+| Restauración verificada por identidad de función **y** por identidad de host frente a la instancia vigente (`hostsCurrent()`: `game.scenes.get`, `game.actors.get`, `game.settings`, `game.socket`; Q-2) | No sobrevive a un reload (el reload también es restauración válida) |
 
 Hooks del código en los que se apoya (todos [H] @ `adc9d5c`):
 
@@ -66,16 +66,20 @@ Hooks del código en los que se apoya (todos [H] @ `adc9d5c`):
 
 El tx lo genera el emisor (P1 o GM-B por la UI; `scripts/ground/ground-drop-adapter.js:43`, `:50`). S-PRIM lo vincula **pasivamente**: al primer receipt `ground.drop` del Item de la corrida que no estaba en la baseline y que aparece en una escritura de `groundCommandReceipts` (el receipt recibe `sourceItemUuid` en la transición `prepared`, `transaction-coordinator.js:203` con la metadata de `ground-commands.js:488–492`). Si ya se conoce (envíos desde S-P1), se pasa en `begin({expectTx})`.
 
-Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se registra `TX_AMBIGUOUS`, la activación queda desarmada (paso transparente) y el caso es **BLOCKED**.
+Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se registra `TX_AMBIGUOUS`, la activación queda desarmada (paso transparente) y el caso es **BLOCKED**. Esta regla rige en **todos los casos salvo X3**.
+
+**Modo X3 (B-P2-06).** Solo en X3: `begin({…, contenders: {senders: [P1] | [P1, P2], expectedTx: [T1, T2] | [T1, null]}})`. No admite `arm` (observación pura). Cada `SOCKET_IN` `mtrolGroundDrop` del Item de la corrida se correlaciona por `requestId` y tx: si el emisor está en `senders` y el tx es uno de `expectedTx` (o llena el hueco `null` del emisor previsto sin tx conocido), se registra `CONTENDER_REGISTERED {tx, requestId, sender}`; un reintento del mismo tx con otro `requestId` se asocia al mismo contendiente (`CONTENDER_RETRY`). Un tercer tx, o un emisor no previsto, registra `TX_UNEXPECTED` (BLOCKED). En las escrituras se registra `X3_OBS` por contendiente (receipts y `tradeRuntime`, con transición) y el conteo `delete` total. Veredicto X3: exactamente una reserva ganadora y cero efectos del perdedor (§13).
+
+**Identidad de hosts (Q-2).** `hostsCurrent()` compara cada host retenido con la instancia vigente (`game.scenes.get(sceneId)`, `game.actors.get(actorId)`, `game.settings`, `game.socket`) y que el método instalado siga siendo el wrapper. Se invoca en `arm`, en el BOUNDARY y FINAL del acta (operador) y dentro de `restore()`. Cualquier discrepancia registra `HOST_IDENTITY_MISMATCH` y el caso es **BLOCKED** (Foundry pudo recrear la instancia y las llamadas reales ya no pasarían por el wrapper).
 
 ## 4. Código
 
 ```js
-// G3B1-CERT-01 · S-PRIM · Instrumentación del Primary (GM-A) · g3b1-snippets/1
+// G3B1-CERT-01 · S-PRIM · Instrumentación del Primary (GM-A) · g3b1-snippets/2
 // Revisión específica de Codex obligatoria antes de cualquier ejecución (R2.1 B.2; R2.2 §6.6).
 (() => {
   "use strict";
-  const VERSION = "g3b1-snippets/1";
+  const VERSION = "g3b1-snippets/2";
   if (globalThis.G3B1P) throw new Error("G3B1P ya existe: exportar, restaurar y recargar la pestaña antes de reinstalar.");
   if (!game.user?.isGM) throw new Error("S-PRIM sólo se instala en GM-A.");
 
@@ -118,7 +122,8 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
     sourceActorUuid: null, sourceItemUuid: null, tx: null, groundId: null,
     baselineTx: new Set(), txConflict: false, hosts: new Map(), activation: null,
     afterDelete: false, seq: 0, log: [], counts: {}, confirmations: new Map(),
-    requests: new Map(), responseDrop: null, socketListener: null, hookIds: [], begun: false
+    requests: new Map(), responseDrop: null, socketListener: null, hookIds: [], begun: false,
+    x3: null                                                         // modo X3: { senders, expectedTx, contenders: Map(tx → {...}) }
   };
 
   const copy = v => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
@@ -150,6 +155,14 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
     const fresh = Object.values(runtime?.receipts ?? {})
       .filter(r => r?.command === "ground.drop" && r?.sourceItemUuid === S.sourceItemUuid && !S.baselineTx.has(r.transactionId))
       .map(r => r.transactionId);
+    if (S.x3) {                                                        // X3: sin S.tx; sólo contendientes previstos
+      for (const tx of new Set(fresh)) {
+        if (!S.x3.contenders.has(tx) && !S.x3.unexpected.has(tx)) {
+          S.x3.unexpected.add(tx); rec({ type: "TX_UNEXPECTED", tx, where: "receipt", verdictHint: "BLOCKED" });
+        }
+      }
+      return;
+    }
     for (const tx of new Set(fresh)) {
       if (!S.tx) { S.tx = tx; rec({ type: "TX_BOUND", tx }); }
       else if (tx !== S.tx && !S.txConflict) { S.txConflict = true; S.activation = null; rec({ type: "TX_AMBIGUOUS", bound: S.tx, other: tx, verdictHint: "BLOCKED" }); }
@@ -157,7 +170,24 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
   }
 
   // Clasificación SÍNCRONA. Devuelve null para llamadas ajenas (paso transparente).
+  function x3Observe(kind, host, args) {                             // registro síncrono, siempre paso transparente
+    if (kind === "scene.setFlag" && args[0] === "mtrol" && args[1] === "groundCommandReceipts") {
+      bindTxFrom(args[2]);
+      for (const tx of S.x3.contenders.keys()) {
+        const p = receiptOf(host.getFlag("mtrol", "groundCommandReceipts"), tx), a = receiptOf(args[2], tx);
+        if (p || a) rec({ type: "X3_OBS", target: "receipts", tx, transition: { prev: rSum(p), arg: rSum(a) } });
+      }
+    } else if (kind === "settings.set" && args[0] === "mtrol" && args[1] === "tradeRuntime") {
+      const cur = game.settings.get("mtrol", "tradeRuntime");
+      for (const tx of S.x3.contenders.keys()) {
+        const p = reservationOf(cur, tx), a = reservationOf(args[2], tx);
+        if (p || a) rec({ type: "X3_OBS", target: "tradeRuntime", tx, transition: { prev: p?.state ?? null, arg: a?.state ?? null } });
+      }
+    }
+  }
+
   function classify(kind, host, args) {
+    if (S.x3 && kind !== "actor.deleteEmbeddedDocuments") { x3Observe(kind, host, args); return null; }
     if (kind === "scene.setFlag") {
       const [scope, key, value] = args;
       if (scope !== "mtrol") return null;
@@ -200,7 +230,8 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       if (name !== "Item" || !Array.isArray(ids) || ids.length !== 1 || ids[0] !== S.itemId) return null;
       return { target: "delete", entity: `item:${S.sourceItemUuid}`,
         transition: { prev: host.items?.has?.(S.itemId) ? "PRESENT" : "ABSENT", arg: "DELETE" },
-        project: { present: false }, ownerDeleteToken: Boolean(options?.mtrolReservationOwnerDeleteToken) };
+        project: { kind: "delete", actorId: S.actorId, itemId: S.itemId, status: "ABSENT_PROVEN" },   // = G3B1R.digestFor (B-P1-04)
+        ownerDeleteToken: Boolean(options?.mtrolReservationOwnerDeleteToken) };
     }
     if (kind === "fromUuid") {
       if (args[0] !== S.sourceActorUuid) return null;
@@ -301,6 +332,33 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
     rec({ type: "INSTALL", target: kind, ownBefore });
   }
 
+  function x3Register(tx, requestId, sender) {
+    const X = S.x3, known = X.contenders.get(tx);
+    if (known) {                                                       // reintento real del mismo tx
+      if (known.sender !== sender) { rec({ type: "TX_UNEXPECTED", tx, requestId, sender, reason: "emisor distinto", verdictHint: "BLOCKED" }); return; }
+      known.requestIds.push(requestId); rec({ type: "CONTENDER_RETRY", tx, requestId, sender }); return;
+    }
+    const slot = X.slots.find(sl => !sl.tx && sl.sender === sender && (sl.expectedTx === null || sl.expectedTx === tx));
+    if (!slot || X.contenders.size >= 2) {
+      X.unexpected.add(tx); rec({ type: "TX_UNEXPECTED", tx, requestId, sender, where: "socket", verdictHint: "BLOCKED" }); return;
+    }
+    slot.tx = tx; X.contenders.set(tx, { sender, requestIds: [requestId] });
+    rec({ type: "CONTENDER_REGISTERED", tx, requestId, sender, contenders: X.contenders.size });
+  }
+
+  function hostsCurrent() {
+    const live = { "scene.setFlag": game.scenes.get(S.sceneId), "actor.deleteEmbeddedDocuments": game.actors.get(S.actorId),
+      "settings.set": game.settings, "fromUuid": globalThis, "socket.emit": game.socket };
+    const results = [];
+    for (const [kind, h] of S.hosts) {
+      const sameHost = live[kind] === h.host, wrapperInPlace = h.host[h.method] === h.wrapper;
+      results.push({ target: kind, sameHost, wrapperInPlace });
+    }
+    const ok = results.length > 0 && results.every(r => r.sameHost && r.wrapperInPlace);
+    rec({ type: ok ? "HOSTS_CURRENT" : "HOST_IDENTITY_MISMATCH", results, verdictHint: ok ? null : "BLOCKED" });
+    return ok;
+  }
+
   function observeSockets() {
     const listener = (data, senderUserId) => {
       if (data?.action !== "mtrolGroundDrop") return;
@@ -308,6 +366,7 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       if (data.requestId) S.requests.set(data.requestId, { tx, sender: senderUserId ?? null });
       rec({ type: "SOCKET_IN", action: data.action, requestId: data.requestId ?? null, tx, sender: senderUserId ?? null,
         sourceItemUuid: data.payload?.sourceItemUuid ?? null, position: data.payload?.position ?? null });
+      if (S.x3 && data.payload?.sourceItemUuid === S.sourceItemUuid) x3Register(tx, data.requestId ?? null, senderUserId ?? null);
     };
     game.socket.on("system.mtrol", listener);
     S.socketListener = listener;
@@ -321,7 +380,7 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       const base = { requestId: data.requestId, tx: req?.tx ?? null, targetUserId: data.targetUserId ?? null,
         ok: data.ok === true, reasonCode: data.reasonCode ?? null, resultGroundId: data.result?.groundId ?? null };
       if (d && !d.spent && req && req.tx === d.tx) {
-        d.spent = true; d.requestId = data.requestId;
+        d.spent = true; d.requestId = data.requestId; d.ok = data.ok === true; d.resultGroundId = data.result?.groundId ?? null;
         rec({ type: "RESPONSE_RETAINED", ...base, invoked: false, state: "AWAITING_DURABLE_CONFIRMATION" });
         return this;                                                   // nunca se envía; no hay API de liberación
       }
@@ -336,8 +395,8 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
   }
 
   globalThis.G3B1P = Object.freeze({
-    VERSION, PRESETS, ALIASES,
-    begin({ runId, caseId, sceneId, actorId, itemId, expectTx = null }) {
+    VERSION, PRESETS, ALIASES, hostsCurrent,
+    begin({ runId, caseId, sceneId, actorId, itemId, expectTx = null, contenders = null }) {
       if (S.begun) throw new Error("begin ya ejecutado en esta pestaña.");
       const scene = game.scenes.get(sceneId), actor = game.actors.get(actorId), item = actor?.items?.get(itemId);
       if (!scene || !actor || !item) throw new Error("Scene, Actor o Item de la corrida no encontrados.");
@@ -346,35 +405,55 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
         tx: expectTx, begun: true });
       for (const r of Object.values(scene.getFlag("mtrol", "groundCommandReceipts")?.receipts ?? {})) S.baselineTx.add(r?.transactionId);
       if (expectTx) S.baselineTx.delete(expectTx);
+      if (contenders) {                                                // sólo X3
+        if (expectTx) throw new Error("X3: no combinar expectTx con contenders.");
+        const senders = contenders.senders ?? [], expected = contenders.expectedTx ?? [];
+        if (senders.length < 1 || senders.length > 2 || expected.length !== 2) throw new Error("X3: contenders inválido.");
+        const slots = expected.map((t, i) => ({ sender: senders[Math.min(i, senders.length - 1)], expectedTx: t ?? null, tx: null }));
+        for (const t of expected) if (t) S.baselineTx.delete(t);
+        S.x3 = { senders, expectedTx: expected, slots, contenders: new Map(), unexpected: new Set() };
+      }
       wrap("scene.setFlag", scene, "setFlag");
       wrap("settings.set", game.settings, "set");
       wrap("actor.deleteEmbeddedDocuments", actor, "deleteEmbeddedDocuments");
       wrap("fromUuid", globalThis, "fromUuid");
       observeSockets();
       return rec({ type: "BEGIN", sceneId, actorId, itemId, sourceActorUuid: actor.uuid, sourceItemUuid: item.uuid,
-        expectTx, selfId: game.user.id, primaryId: primaryId(), baselineTxCount: S.baselineTx.size });
+        expectTx, x3: S.x3 ? { senders: S.x3.senders, expectedTx: S.x3.expectedTx } : null,
+        selfId: game.user.id, primaryId: primaryId(), baselineTxCount: S.baselineTx.size });
     },
     arm(caseId) {
       const key = ALIASES[caseId] ?? caseId;
       const p = PRESETS[key];
       if (!p) throw new Error(`Sin preset para ${caseId}`);
       if (S.activation && !S.activation.spent) throw new Error("Ya hay una activación vigente (una sola por corrida).");
+      if (S.x3) throw new Error("X3 es observación pura: no se arma ninguna escritura.");
+      if (!hostsCurrent()) throw new Error("HOST_IDENTITY_MISMATCH: no se arma (caso BLOCKED).");
       S.activation = { ...p, preset: key, spent: false };
       return rec({ type: "ARM", preset: key, requested: caseId, target: p.target, mode: p.mode, when: p.when });
     },
     armResponseDrop({ tx }) {
       if (S.responseDrop) throw new Error("armResponseDrop ya usado en esta corrida.");
-      S.responseDrop = { tx, spent: false, requestId: null };
+      S.responseDrop = { tx, spent: false, requestId: null, ok: null, resultGroundId: null };
       return rec({ type: "ARM_RESPONSE_DROP", tx });
     },
     async confirmDurable({ requestId, digest: readerDigest, reader, readerSeq }) {
       const d = S.responseDrop;
       if (!d?.spent || d.requestId !== requestId) throw new Error("No hay respuesta retenida con ese requestId.");
-      const expected = await digest({ revision: game.scenes.get(S.sceneId).getFlag("mtrol", "groundCommandReceipts")?.revision ?? null,
-        receipt: receiptOf(game.scenes.get(S.sceneId).getFlag("mtrol", "groundCommandReceipts"), d.tx) });
-      const ok = readerDigest === expected;
-      return rec({ type: ok ? "RESPONSE_DROPPED_CONFIRMED" : "RESPONSE_DROP_UNCONFIRMED", requestId, tx: d.tx,
-        expectedDigest: expected, readerDigest, reader, readerSeq, verdictHint: ok ? null : "BLOCKED" });
+      const flag = game.scenes.get(S.sceneId)?.getFlag("mtrol", "groundCommandReceipts") ?? null;
+      const receipt = receiptOf(flag, d.tx);
+      const expected = await digest({ revision: flag?.revision ?? null, receipt });
+      // Q-7: no basta el hash (dos lecturas nulas coincidirían). Exige receipt existente `completed`
+      // y éxito del MISMO Ground que la respuesta retenida.
+      const receiptGroundId = receipt?.result?.groundId ?? null;
+      const checks = { receiptExists: !!receipt, completed: receipt?.status === "completed", responseOk: d.ok === true,
+        sameGround: !!receiptGroundId && receiptGroundId === d.resultGroundId
+          && (receipt?.prepared?.groundId ?? receiptGroundId) === receiptGroundId,
+        digestMatch: readerDigest === expected };
+      const ok = Object.values(checks).every(Boolean);
+      return rec({ type: ok ? "RESPONSE_DROPPED_CONFIRMED" : "RESPONSE_DROP_UNCONFIRMED", requestId, tx: d.tx, checks,
+        receiptGroundId, responseGroundId: d.resultGroundId, expectedDigest: expected, readerDigest, reader, readerSeq,
+        verdictHint: ok ? null : "BLOCKED" });
     },
     confirmReread(callId, { digest: readerDigest, reader, readerSeq }) {
       const c = S.confirmations.get(callId);
@@ -394,7 +473,8 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
     status() {
       return copy({ runId: S.runId, caseId: S.caseId, tx: S.tx, groundId: S.groundId, txConflict: S.txConflict,
         activation: S.activation, afterDelete: S.afterDelete, counts: S.counts,
-        awaitingReread: [...S.confirmations.keys()], responseDrop: S.responseDrop, primaryId: primaryId() });
+        awaitingReread: [...S.confirmations.keys()], responseDrop: S.responseDrop, primaryId: primaryId(),
+        x3: S.x3 ? { contenders: [...S.x3.contenders].map(([tx, c]) => ({ tx, ...c })), unexpected: [...S.x3.unexpected] } : null });
     },
     export() {
       const out = JSON.stringify({ v: VERSION, kind: "S-PRIM", exportedAt: new Date().toISOString(),
@@ -403,6 +483,7 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       return out;
     },
     restore() {
+      const hostsOk = S.hosts.size ? hostsCurrent() : true;            // Q-2: identidad frente a la instancia vigente
       const results = [];
       for (const [kind, h] of S.hosts) {
         if (h.ownBefore) h.host[h.method] = h.original; else delete h.host[h.method];
@@ -412,8 +493,8 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
       if (S.socketListener) game.socket.off("system.mtrol", S.socketListener);
       const listenerRemoved = !game.socket.listeners?.("system.mtrol")?.includes?.(S.socketListener);
       for (const [name, id] of S.hookIds) Hooks.off(name, id);
-      const allOk = results.every(r => r.identityOk) && listenerRemoved;
-      rec({ type: "RESTORE", results, listenerRemoved, allOk, action: allOk ? null : "RECARGAR GM-A" });
+      const allOk = hostsOk && results.every(r => r.identityOk) && listenerRemoved;
+      rec({ type: "RESTORE", hostsOk, results, listenerRemoved, allOk, action: allOk ? null : "RECARGAR GM-A; caso BLOCKED si hostsOk = false" });
       return allOk;
     }
   });
@@ -424,8 +505,9 @@ Si aparece un **segundo tx distinto** para el mismo Item durante la corrida, se 
 ## 5. Uso por caso (resumen)
 
 1. `G3B1P.begin({runId, caseId, sceneId, actorId, itemId[, expectTx]})` → registro `BEGIN` con `primaryId === selfId`.
-2. `G3B1P.arm("<preset>")` → registro `ARM`. Para `F12-a`: `G3B1P.armResponseDrop({tx})`.
+2. `G3B1P.arm("<preset>")` → registro `HOSTS_CURRENT` + `ARM` (sin identidad de hosts no arma). Para `F12-a`: `G3B1P.armResponseDrop({tx})`. Para `X3`: `begin({…, contenders})` y ningún `arm`.
 3. Inducción por el emisor del caso (UI o S-P1).
-4. APPLY_THEN_THROW: al ver `AWAITING_INDEPENDENT_REREAD`, leer en GM-B con `G3B1R.digestFor(...)`; si coincide, `G3B1P.confirmReread(callId, {digest, reader: "GM-B", readerSeq})`; si no hay coincidencia demostrable, `G3B1P.abortUnconfirmed(callId, motivo)` → el caso queda BLOCKED y la operación sigue sin excepción inyectada.
-5. **Antes de cerrar o recargar GM-A**: `copy(G3B1P.export())` (utilidad `copy` de la consola de DevTools) y pegar en el acta.
-6. Si GM-A sobrevive: `G3B1P.restore()` debe devolver `true` (identidad verificada); si devuelve `false`, recargar GM-A. Si GM-A se cierra o recarga, la destrucción de la pestaña es la restauración (R2.1 B.2).
+4. APPLY_THEN_THROW: al ver `AWAITING_INDEPENDENT_REREAD`, leer en GM-B con `G3B1R.digestFor(...)` (para `delete`, solo sirve un resultado `status: "ABSENT_PROVEN"`; cualquier otro estado no trae digest y obliga a `abortUnconfirmed`); si coincide, `G3B1P.confirmReread(callId, {digest, reader: "GM-B", readerSeq})`; si no hay coincidencia demostrable, `G3B1P.abortUnconfirmed(callId, motivo)` → el caso queda BLOCKED y la operación sigue sin excepción inyectada.
+5. En BOUNDARY y FINAL: `G3B1P.hostsCurrent()` debe devolver `true` (si no, BLOCKED). `F12-a`: `confirmDurable` solo confirma con `checks` todos verdaderos (receipt existente, `completed`, respuesta `ok`, mismo `groundId`, digest).
+6. **Antes de cerrar o recargar GM-A**: `copy(G3B1P.export())` (utilidad `copy` de la consola de DevTools) y pegar en el acta.
+7. Si GM-A sobrevive: `G3B1P.restore()` debe devolver `true` (identidad verificada); si devuelve `false`, recargar GM-A. Si GM-A se cierra o recarga, la destrucción de la pestaña es la restauración (R2.1 B.2).

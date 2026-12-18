@@ -3,11 +3,12 @@
 | Campo | Valor |
 |---|---|
 | Procedimiento | **G3B1-CERT-01** |
-| Versión del procedimiento | **1.0** (R1 del procedimiento) · snippets `g3b1-snippets/1` |
-| Estado | **PROCEDURE_READY_FOR_QA**. **No ejecutado.** No se ejecuta sin QA específica favorable de Codex + GO runtime de Dirección (§4) |
+| Versión del procedimiento | **1.1** (R2 del procedimiento: corrige exclusivamente los hallazgos de QA de procedimiento de Codex del 2026-12-18, sección B; §17) · snippets `g3b1-snippets/2` |
+| Estado | **PROCEDURE_READY_FOR_QA** (v1.1). **No ejecutado.** No se ejecuta sin QA específica favorable de Codex + GO runtime de Dirección (§4). El restore en frío (§6.2) **no está autorizado** (Q-9) |
 | Base documental | `develop` `adc9d5c` |
 | Diseño fuente | `WAVE2-FUNCTIONAL-DECOUPLING-01-R2.1` (frente B: B.1–B.6, §3, §5) con las cláusulas sustitutivas de `R2.2` (G1, G2, G3, §6, §7). QA preventiva de diseño de Codex: PASS |
-| Decisiones | DEC-R2-02 (delta documental G6) y DEC-R2-03 (exclusivamente redactar este procedimiento y sus snippets), ambas concedidas por Dirección el 2026-12-18. DEC-R2-11 diferida (no aplica al frente B) |
+| Decisiones | DEC-R2-02 (delta documental G6) y DEC-R2-03 (exclusivamente redactar este procedimiento y sus snippets), ambas concedidas por Dirección el 2026-12-18. DEC-R2-11 diferida (no aplica al frente B). G3B1-CERT-01 R2 autorizado por Dirección (solo documentación, solo hallazgos B-P1-01…B-P2-06 y Q-1…Q-11 de Codex) |
+| Investigación de motor relacionada | `LEDGER-AUTH-01` (DESIGN_READY_FOR_PREVENTIVE_QA, **no implementada**): investigación independiente de la frontera del ledger (B-P1-01). Este procedimiento la referencia; no corrige el motor (§9.1) |
 | SHA objetivo | **`<TARGET_SHA — se fija en el GO runtime>`**. Ninguna certificación se transfiere entre SHAs. develop primero; main solo con mandato separado sobre copia aislada (R2.1 §C) |
 | Entorno | Foundry **14.365**, DataPath autorizado de PLAT-01A, mundo sintético **`mtrol-dnd-runtime`**, Scene **`Runtime`** |
 | Perfiles | **GM-A** (Primary = GM activo de menor id), **GM-B** (lector), **P1**, **P2**, **P3** |
@@ -22,11 +23,11 @@ Leyenda: [H] hecho verificado en el código o en el diseño al SHA indicado · [
 - §1–§4: alcance, garantías, prohibiciones, roles y precondiciones.
 - §5–§6: exclusión operativa (TEE + `LQ`), respaldo y restore en frío.
 - §7–§8: fixture, baseline y esquema del acta.
-- §9: mapa de escrituras del Primary (base de todos los filtros).
+- §9: mapa de escrituras del Primary (base de todos los filtros). §9.1: **excepción de autoridad del ledger** (B-P1-01).
 - §10–§11: prueba positiva de frontera, modos, oráculo de conservación y reconciliación.
 - §12–§13: matriz F0–F15 y X1–X7.
 - §14: veredictos por caso y agregado; `RISK_ACCEPTANCE`.
-- §15: snippets. §16: puntos que requieren confirmación de Codex. §17: registro de cambios.
+- §15: snippets. §16: puntos de Codex con su dictamen (Q-1…Q-11) y el tratamiento en v1.1. §17: registro de cambios (v1.1: mapa hallazgo → cambio).
 
 ---
 
@@ -39,6 +40,8 @@ Leyenda: [H] hecho verificado en el código o en el diseño al SHA indicado · [
 **Excluido:** pickup, stacks y cantidades parciales (G3B.2; los ejemplos de §19 de la auditoría con Comercio 4 de 5 y Ground 3 quedan como futuros G3B.2), G3B.3 (equipados y sintéticos como fuente admitida), Gate 2 de PLAT-01B, PLAT-01B en general (no participa: PLAT-01A solo opera el entorno), caída abrupta del servidor (F15-b, BLOCKED).
 
 **Garantía declarada (no se afirma más):** fencing local + recovery durable, **sin CAS ni fencing servidor** (ADR 0001; R2.2 G2.6). Una escritura ya enviada a Foundry no se cancela. El procedimiento observa el cliente donde está instalado cada wrapper; no observa el servidor.
+
+**Excepción declarada: ledger compartido (`tradeRuntime`).** El fencing local descrito arriba (guarda inmediatamente antes del despacho) **no** rige para las escrituras de `game.settings.set("mtrol", "tradeRuntime", …)`: la guarda corre **dentro del mutador asíncrono**, la escritura ocurre **después de un `await`** y **no se revalida la autoridad al despachar**; esas escrituras no pasan por `persistAtBoundary` [H, Codex B-P1-01; §9.1]. Para el ledger el procedimiento solo declara recovery durable del sucesor; no declara que la guarda detenga a un escritor vivo caducado. La guarda de `Scene#setFlag` **no se extrapola** al ledger. Ver §9.1 y `LEDGER-AUTH-01` (investigación independiente del motor, no implementada).
 
 **Independencia.** El procedimiento no depende técnicamente de PLAT-01B (DEC-R2-02). No inicia Gate 2, HUD-01 ni otros frentes.
 
@@ -84,7 +87,7 @@ Durante toda la certificación está **prohibido**:
 | Cliente | Instrumentación permitida | Casos |
 |---|---|---|
 | GM-A (Primary) | S-PRIM: wrappers de escritura y de relectura, observación de sockets, retención de respuesta | Todos los casos A+C |
-| P1 | S-P1: observador de `socket.emit` (paso transparente), envío por el adaptador real, corte F14 | **Solo** X1–X3, F12, F14 |
+| P1 | S-P1: observador de `socket.emit` (paso transparente), captura del intent previa al envío, envío por el adaptador real, **reenvío por el servicio real** `requestPrimaryGM` con el intent capturado (§12.11.1; sujeto a autorización, si no BLOCKED), corte F14 | **Solo** X1–X3, F12, F14 (nunca F15-c) |
 | GM-B | S-READ: **solo lectura** (snapshots, digests, hooks pasivos) | Todos |
 | P2, P3 | **Ninguna** (no se infiere permiso para P2) | — |
 
@@ -92,13 +95,13 @@ Durante toda la certificación está **prohibido**:
 
 El acta clasifica toda escritura cercana a un relevo en una de tres clases:
 
-1. **Envíos previos:** llamadas con `invoked: true` en el registro de S-PRIM antes del corte. Son ambiguas: se inspeccionan con GM-B y **no** se atribuyen a la generación nueva.
+1. **Envíos previos:** llamadas con `invoked: true` en el registro de S-PRIM antes del corte. Son ambiguas: se inspeccionan con GM-B y **no** se atribuyen a la generación nueva. Las de `tradeRuntime` se marcan además como **envío del ledger sin fencing** (excepción §9.1): su guarda corrió dentro del mutador, antes de un `await`.
 2. **Excepción G0:** el TC marca su propio receipt sin validar autoridad al interrumpirse la operación viva (`documentedException("receipt:g0-live-interrupted", …)`) [H, `scripts/runtime/transaction-coordinator.js:216–248`]. En REJECT y APPLY_THEN_THROW es **esperable** (la operación viva recibe la excepción) y se registra aparte; **no** es una violación de autoridad. Con HOLD no es esperable: la operación retenida no llega al `catch`; si aparece una escritura G0 del cliente viejo, se registra y se analiza.
 3. **Relevo efectivo:** escrituras del nuevo Primary tras el cambio observado (recovery).
 
 ### 3.5 Corridas obligatorias de GM, Owner y denegaciones
 
-- **GM válida:** la realiza **GM-B** por la UI (GM no Primary). [I] Un drop iniciado por el propio Primary GM-A emite la petición con `targetGMId` igual a sí mismo (`scripts/core/socket-requests.js:68–76`; el adaptador no tiene camino local, `scripts/ground/ground-drop-adapter.js:52`), y no está verificado que Foundry entregue un mensaje de socket a su emisor. Ese camino se registra como observación (§16, Q-6), no como requisito.
+- **GM válida:** la realiza **GM-B** por la UI (GM no Primary). [I] Un drop iniciado por el propio Primary GM-A emite la petición con `targetGMId` igual a sí mismo (`scripts/core/socket-requests.js:68–76`; el adaptador no tiene camino local, `scripts/ground/ground-drop-adapter.js:52`), y no está verificado que Foundry entregue un mensaje de socket a su emisor. Ese camino se registra como observación (§16, Q-6), no como requisito. Codex confirmó (Q-6): el control válido de GM lo hace GM-B; GM-A solo observación.
 - **Owner válida:** P1 por la UI (P2 como alternativa por la UI).
 - **Denegaciones:** F0-R2…F0-R6.
 
@@ -112,9 +115,12 @@ Todas obligatorias y registradas en el acta antes del primer caso:
 4. Backup válido de `mtrol-dnd-runtime` creado **después** de adquirir el TEE (§6.1).
 5. Despliegue del sistema en `TARGET_SHA` verificado por PLAT-01A (C3-D y C3-H en PASS).
 6. Fixture y baseline conformes (§7).
-7. Para cada caso de F13-a{k}.2: CI verde del SHA exacto con `authority-fault-injection-ground-r8` y `authority-generation-ground-r9` citados (evidencia complementaria, §12.13).
+7. Para cada caso de F13-a{k}.2: CI verde del SHA exacto con `authority-fault-injection-ground-r8` y `authority-generation-ground-r9` citados (evidencia complementaria, §12.12). Para las fronteras del ledger (k = 2, W9; k = 8, W19; y W4 por equivalencia) esa evidencia **no cubre** la escritura de `tradeRuntime` (§9.1); se cita igual, como no cubriente.
+8. **Restore en frío:** permiso **separado** de Dirección para restaurar (Q-9 **no autorizado** en v1.1). Sin ese permiso no se ejecuta ningún restore (§6.2) y solo son ejecutables los bloques sin efectos durables (F0-R); el primer bloque con efectos dejaría la baseline alterada y todos los siguientes quedarían **BLOCKED** (§7.2).
+9. **Reenvío autorizado** (§12.11.1): autorización expresa (QA de Codex + GO) de la vía de reenvío por `requestPrimaryGM` desde S-P1. Sin ella, F12-b, F12-c, X2 y el replay de F14 quedan **BLOCKED** (repetir el gesto del adaptador no llega al coordinador tras el débito).
+10. Aprobación expresa de la baseline con los auxiliares `G-EQ`, `G-Q2`, `G-SYN` (Q-8). Sin ella, F0-R2, F0-R3 y F0-R4 quedan **BLOCKED**; el resto no se ve afectado.
 
-Si falta cualquiera, nada se ejecuta.
+Si falta cualquiera de 1–7, nada se ejecuta. Si falta 8, 9 o 10, solo quedan BLOCKED las unidades indicadas en cada punto.
 
 ## 5. Exclusión operativa: TEE y consulta `LQ` (R2.1 B.1 sustituido por R2.2 G1)
 
@@ -124,37 +130,45 @@ Control **operativo** documentado, no un lock técnico. `prepare` de PLAT-01A li
 
 - **Adquisición:** registro en el acta (inicio, `TARGET_SHA`, operador, confirmación de Juan) → `LQ` (momento 1) → `plat01a status` → confirmación de que no hay corridas PLAT-01B ni otras sesiones de agentes sobre el entorno → recién entonces `backup` y `prepare`.
 - **Durante:** solo actúan los contendientes previstos por el caso; sin ejecuciones paralelas; sin acciones sobre el fixture fuera del caso. `LQ` y `plat01a status` antes y después de cada bloque y de cada comando PLAT-01A.
-- **Liberación:** exportar la evidencia → restaurar si corresponde (§6.2) → `plat01a stop` con salida confirmada → `LQ` (momento 4) → cierre del acta.
+- **Liberación:** exportar la evidencia → restaurar si corresponde **y solo con el permiso separado de §4.8** (§6.2) → `plat01a stop` con salida confirmada → `LQ` (momento 4) → cierre del acta.
 
 **Bloque** = un caso o subcaso completo (preparación, inducción, observación, recovery, export, restauración de la instrumentación).
 
 ### 5.2 `LQ` — consulta de exclusión de solo lectura
 
 - **Objetivo:** `<stateDir>\plat01a.lock` y `<stateDir>\plat01a.lock.recover` [H, nombres en `tools/qa/lib/process.mjs:7`, `:15–16`]. `stateDir` es el de la config autorizada de PLAT-01A (el mismo que usa `acquireLock`; C0 lo informa en `evidence.stateDir`, `tools/qa/lib/config.mjs:191`) y se copia **literalmente** en el acta.
-- **Cómo:** consola PowerShell del operador, solo lectura. Solo `ItemNotFoundException` acredita ausencia; cualquier otro error es `UNREADABLE`:
+- **Cómo:** consola PowerShell del operador, solo lectura. Solo `ItemNotFoundException` **en el primer `Get-Item`** (antes de detectar presencia) acredita ausencia. Si la presencia ya se detectó y la lectura posterior (hash o contenido) falla, **incluso con `ItemNotFoundException`** (el lock desapareció entre `Get-Item` y `Get-Content`), el resultado es `UNREADABLE` con `fase: AFTER_PRESENT` (lectura incierta), nunca `ABSENT`. Cualquier otro error también es `UNREADABLE`:
 
 ```powershell
 # G3B1-CERT-01 · LQ (solo lectura). $stateDir se copia literal de la config de PLAT-01A.
 $stateDir = '<stateDir literal>'; $momento = '<momento>'
 foreach ($f in 'plat01a.lock', 'plat01a.lock.recover') {
   $p = Join-Path $stateDir $f
+  $seen = $false                                   # presencia detectada por el primer Get-Item
   try {
     $i = Get-Item -LiteralPath $p -ErrorAction Stop
+    $seen = $true
     $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256 -ErrorAction Stop).Hash
     $c = Get-Content -LiteralPath $p -Raw -ErrorAction Stop
     [pscustomobject]@{ momento = $momento; archivo = $f; estado = 'PRESENT'; size = $i.Length
       mtime = $i.LastWriteTimeUtc.ToString('o'); sha256 = $h; contenido = $c } | ConvertTo-Json -Compress
   } catch [System.Management.Automation.ItemNotFoundException] {
-    [pscustomobject]@{ momento = $momento; archivo = $f; estado = 'ABSENT' } | ConvertTo-Json -Compress
+    if ($seen) {                                   # desapareció tras detectar presencia: lectura incierta
+      [pscustomobject]@{ momento = $momento; archivo = $f; estado = 'UNREADABLE'; fase = 'AFTER_PRESENT'
+        error = $_.Exception.Message } | ConvertTo-Json -Compress
+    } else {                                       # ausencia inicial: única vía de ABSENT
+      [pscustomobject]@{ momento = $momento; archivo = $f; estado = 'ABSENT' } | ConvertTo-Json -Compress
+    }
   } catch {
-    [pscustomobject]@{ momento = $momento; archivo = $f; estado = 'UNREADABLE'; error = $_.Exception.Message } | ConvertTo-Json -Compress
+    [pscustomobject]@{ momento = $momento; archivo = $f; estado = 'UNREADABLE'
+      fase = $(if ($seen) { 'AFTER_PRESENT' } else { 'INITIAL' }); error = $_.Exception.Message } | ConvertTo-Json -Compress
   }
 }
 ```
 
 Prohibido borrar, mover, renombrar, abrir para escritura o cambiar permisos.
 
-- **Registro:** `{momento, archivo, estado: ABSENT | PRESENT | UNREADABLE, sha256, contenido, mtime}`.
+- **Registro:** `{momento, archivo, estado: ABSENT | PRESENT | UNREADABLE, fase (INITIAL | AFTER_PRESENT, solo en UNREADABLE), sha256, contenido, mtime}`.
 
 **Momentos obligatorios:**
 
@@ -172,8 +186,8 @@ Un bloque sin `LQ` antes y después queda **BLOCKED**.
 | Ambos ABSENT | Conforme |
 | PRESENT durante un comando PLAT-01A propio del TEE observado en curso | Esperado; debe quedar ABSENT al terminar ese comando |
 | PRESENT fuera de un comando propio en curso (**presencia no aclarada**) | Bloque **BLOCKED `TEE_LOCK_PRESENT`**. **Sin borrado.** Se identifica al holder (pid del contenido; `plat01a status`; `Get-CimInstance Win32_Process -Filter "ProcessId=<pid>"`) y se registra |
-| UNREADABLE o lectura incierta | Bloque **BLOCKED `TEE_LOCK_UNREADABLE`**. Sin borrado |
-| `.recover` PRESENT | Ídem `TEE_LOCK_PRESENT` (recuperación en curso o abandonada) |
+| UNREADABLE o lectura incierta (incluida `fase: AFTER_PRESENT`: presencia detectada y lectura posterior fallida) | Bloque **BLOCKED `TEE_LOCK_UNREADABLE`**. Sin borrado. Una `AFTER_PRESENT` **nunca** se registra como ABSENT |
+| `.recover` PRESENT | Ídem `TEE_LOCK_PRESENT` (recuperación en curso o abandonada). **Nunca** se borra un `.recover` bajo el TEE: se bloquea y se escala a Dirección (Q-11) |
 
 La única vía de resolución es que el holder termine o, si el pid murió, la recuperación de huérfanos de PLAT-01A en un comando posterior (`acquireLock` + `plat01a.lock.recover`, `replacedOrphan`) [H, `process.mjs:13–56`]. Nunca un borrado manual.
 
@@ -205,36 +219,78 @@ Exit: 0 READY, 2 BLOCKED, 1 FAIL, 64 uso. `--json` solo dentro de `reportRoot` y
 ### 6.1 Backup
 
 - Solo después de adquirir el TEE y de `LQ` (momento 1), con el servidor detenido: `plat01a backup` [H, `docs/runtime/plat01a-usage.md:26`]. Copia a `.partial-*`, verifica SHA-256, escribe `manifest.json` (`schema: "plat01a-backup/1"`, `files[{path, size, sha256}]`) y publica `<backupRoot>\mtrol-dnd-runtime-<ISO>\` con el contenido bajo `world\` [H, `tools/qa/lib/backup.mjs:7`, `:113–150`]. Nunca sobrescribe ni borra.
-- El acta registra el nombre del backup, el SHA-256 de `manifest.json` y el `C5` PASS de un `status` posterior.
+- El acta registra el nombre del backup, el SHA-256 de `manifest.json`, el número de archivos del manifiesto (> 0) y el `C5` PASS de un `status` posterior. Esos valores son la **identidad** contra la que se verificaría cualquier restore (§6.2, paso 4).
 
-### 6.2 Restore en frío (manual; PLAT-01A no tiene comando `restore`)
+### 6.2 Restore en frío (manual; PLAT-01A no tiene comando `restore`) — **NO AUTORIZADO (Q-9)**
 
-[H] `COMMANDS = ["status", "backup", "start", "stop", "prepare"]` (`tools/qa/lib/harness.mjs:12`). El restore es manual, exclusivo del mundo sintético y en este orden:
+> **Compuerta.** Codex dictaminó que el espejo de v1.0 no se autoriza (Q-9, B-P1-03). En v1.1 el texto del restore se conserva **solo como procedimiento revisable**: **no se ejecuta ninguna restauración** sin un **permiso separado y escrito de Dirección** posterior a una QA favorable de Codex sobre esta sección (§4.8). Sin ese permiso, el operador se detiene antes del paso 1 y el bloque siguiente que necesite baseline queda **BLOCKED**.
+
+[H] `COMMANDS = ["status", "backup", "start", "stop", "prepare"]` (`tools/qa/lib/harness.mjs:12`). El restore es manual, exclusivo del mundo sintético y en este orden. **Regla general: ante cualquier incertidumbre se bloquea antes de copiar** (ningún paso posterior compensa una duda anterior).
 
 1. `LQ` (momento 3) conforme.
 2. `plat01a stop` con exit 0 y `STOP` PASS; `plat01a status` → `SERVER_DOWN` (servidor detenido confirmado).
 3. **Evidencia del bloque exportada antes** de restaurar: registros S-PRIM / S-READ / S-P1, informes PLAT-01A, capturas y una **copia de solo lectura del mundo final** a `<reportRoot>\G3B1-CERT-01\<runId>\<bloque>\world-final\` con hash por archivo.
-4. **Verificación del backup** contra su manifiesto (solo lectura):
+4. **Verificación del respaldo elegido, antes de cualquier copia** (solo lectura). Entradas copiadas **literalmente del acta** (§6.1, §8.1): nombre del backup, SHA-256 de su `manifest.json` y destino autorizado. Exige, en este orden: (a) **identidad**: el directorio es exactamente el backup del acta y el SHA-256 de su `manifest.json` coincide con el del acta; (b) `schema`/`worldId` correctos; (c) **inventario no vacío**; (d) **rutas canónicas confinadas** bajo `world\` (sin rutas absolutas, `..`, `:` ni duplicados por mayúsculas) y **sin enlaces, junctions ni puntos de reparse** en el backup ni en sus ancestros; (e) tamaño y SHA-256 de cada archivo; (f) **inventario exacto en ambos sentidos**: ningún archivo del manifiesto falta y ningún archivo del disco sobra.
 
 ```powershell
-$bk = '<backupRoot>\mtrol-dnd-runtime-<ISO>'
-$m = Get-Content -LiteralPath (Join-Path $bk 'manifest.json') -Raw | ConvertFrom-Json
-if ($m.schema -ne 'plat01a-backup/1' -or $m.worldId -ne 'mtrol-dnd-runtime') { throw 'manifest inválido' }
-$bad = foreach ($f in $m.files) {
-  $p = Join-Path (Join-Path $bk 'world') ($f.path -replace '/', '\')
-  $h = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower()
-  if ($h -ne $f.sha256 -or (Get-Item -LiteralPath $p).Length -ne $f.size) { $f.path }
+# G3B1-CERT-01 · verificación de respaldo (solo lectura). Todo valor entre <> se copia literal del acta.
+$ErrorActionPreference = 'Stop'
+$bk        = '<backupRoot>\<nombre del backup registrado en el acta>'
+$actaName  = '<nombre del backup registrado en el acta>'
+$actaMfSha = '<SHA-256 de manifest.json registrado en el acta>'
+function Test-NoReparse([string]$path, [string]$stopAt) {
+  $cur = Get-Item -LiteralPath $path -Force
+  while ($cur) {
+    if ($cur.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "punto de reparse/enlace: $($cur.FullName)" }
+    if ($stopAt -and $cur.FullName.TrimEnd('\') -ieq $stopAt.TrimEnd('\')) { break }
+    $cur = if ($cur -is [IO.DirectoryInfo]) { $cur.Parent } else { $cur.Directory }
+  }
 }
-if ($bad) { throw "backup alterado: $bad" } else { 'BACKUP_VERIFIED' }
+function Test-ExactTree([string]$root, $files) {            # mismo control para backup y destino
+  $root = [IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+  Test-NoReparse $root $null
+  if (Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint) { throw "enlace/reparse dentro de $root" }
+  $expected = @{}
+  foreach ($f in $files) {
+    $rel = [string]$f.path
+    if (-not $rel -or $rel.StartsWith('/') -or $rel.Contains('\') -or $rel.Contains(':') -or ($rel -split '/') -contains '..') { throw "ruta no canónica: $rel" }
+    $full = [IO.Path]::GetFullPath((Join-Path $root ($rel -replace '/', '\')))
+    if (-not $full.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { throw "ruta fuera de confinamiento: $rel" }
+    if ($expected.ContainsKey($full.ToLowerInvariant())) { throw "ruta duplicada: $rel" }
+    $expected[$full.ToLowerInvariant()] = $f
+    $it = Get-Item -LiteralPath $full -Force                 # falta → excepción → bloqueo
+    Test-NoReparse $full $root
+    $h = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($it.Length -ne [int64]$f.size -or $h -ne ([string]$f.sha256).ToLowerInvariant()) { throw "archivo alterado: $rel" }
+  }
+  $actual = Get-ChildItem -LiteralPath $root -Recurse -Force -File | ForEach-Object { $_.FullName.ToLowerInvariant() }
+  $extra = @($actual | Where-Object { -not $expected.ContainsKey($_) })
+  $missing = @($expected.Keys | Where-Object { $actual -notcontains $_ })
+  if ($extra.Count -or $missing.Count) { throw "inventario no exacto: sobran $($extra.Count), faltan $($missing.Count)" }
+}
+if ((Split-Path -Leaf $bk) -ne $actaName) { throw 'el backup no es el del acta' }
+Test-NoReparse $bk $null
+$mf = Join-Path $bk 'manifest.json'
+Test-NoReparse $mf $bk
+if ((Get-FileHash -LiteralPath $mf -Algorithm SHA256).Hash.ToLowerInvariant() -ne $actaMfSha.ToLowerInvariant()) { throw 'manifest.json no coincide con el acta' }
+$m = Get-Content -LiteralPath $mf -Raw | ConvertFrom-Json
+if ($m.schema -ne 'plat01a-backup/1' -or $m.worldId -ne 'mtrol-dnd-runtime') { throw 'manifest inválido' }
+$files = @($m.files)
+if ($files.Count -eq 0) { throw 'inventario vacío' }
+Test-ExactTree (Join-Path $bk 'world') $files
+'BACKUP_VERIFIED'
 ```
 
-5. **Copia íntegra** del backup sobre el mundo autorizado, nunca al revés: `robocopy "<bk>\world" "<DataPath>\Data\worlds\mtrol-dnd-runtime" /MIR /COPY:DAT /R:0 /W:0`. El destino debe ser exactamente el `authorizedWorlds["mtrol-dnd-runtime"]` de `tools/qa/plat01a.authorized.json` (§16, Q-9).
-6. **Verificación posterior:** el mismo script del paso 4 aplicado al mundo restaurado, más ausencia de archivos que no estén en el manifiesto. Si falla, BLOCKED y no se arranca.
-7. `LQ` → `plat01a prepare --unpause` nuevo → `LQ` → `status` con `C5` PASS (el backup sigue íntegro).
+   Cualquier `throw` o salida distinta de `BACKUP_VERIFIED` → **BLOCKED antes de copiar**. Un manifiesto válido con `files` vacío ya no puede declarar `BACKUP_VERIFIED`.
+
+5. **Destino autorizado revalidado justo antes de copiar** (en la misma sesión de PowerShell y sin otra acción intermedia que `LQ`): `$dest` se lee de `tools/qa/plat01a.authorized.json` (`authorizedWorlds["mtrol-dnd-runtime"]`) en el checkout del `TARGET_SHA` y se compara con el valor literal del acta; debe ser ruta absoluta, terminar en `\mtrol-dnd-runtime`, quedar dentro de `authorizedDataPath` y no tener puntos de reparse en él ni en sus ancestros (`Test-NoReparse`). `LQ` conforme y `plat01a status` → `SERVER_DOWN` inmediatamente antes. Cualquier diferencia o duda → **BLOCKED antes de copiar**.
+6. **Copia íntegra** del backup sobre el mundo autorizado, nunca al revés: `robocopy "<bk>\world" "$dest" /MIR /COPY:DAT /XJ /R:0 /W:0`. **Salida satisfactoria exigida:** `$LASTEXITCODE` ∈ {0, 1, 2, 3}; cualquier otro valor (≥ 4: discrepancias o errores) → **BLOCKED**, no se arranca y se escala.
+7. **Verificación posterior:** `Test-ExactTree $dest $files` (mismo manifiesto ya verificado en el paso 4): tamaño y hash de cada archivo, **inventario exacto en ambos sentidos** y sin enlaces. Si falla, BLOCKED y no se arranca.
+8. `LQ` → `plat01a prepare --unpause` nuevo → `LQ` → `status` con `C5` PASS (el backup sigue íntegro).
 
 Nunca se sobrescribe el backup, nunca se restaura en caliente, nunca se restaura otro mundo.
 
-**Cuándo se restaura:** al terminar cada bloque cuyo estado final difiera de la baseline (en la práctica, todo bloque que llegue a crear Ground, reserva o débito). Los bloques sin efectos (algunos F0-R) pueden encadenarse si GM-B acredita estado idéntico a la baseline.
+**Cuándo se restauraría (solo con el permiso de §4.8):** al terminar cada bloque cuyo estado final difiera de la baseline (en la práctica, todo bloque que llegue a crear Ground, reserva o débito). Los bloques sin efectos (algunos F0-R) pueden encadenarse si GM-B acredita estado idéntico a la baseline (§7.2, listas iniciales). **Sin el permiso**, ningún bloque posterior a uno con efectos durables puede iniciar: su baseline difiere de la aprobada y queda **BLOCKED**.
 
 ## 7. Fixture y baseline
 
@@ -248,17 +304,21 @@ Nunca se sobrescribe el backup, nunca se restaura en caliente, nunca se restaura
 | `Runtime B` | Actor de P3 |
 | Módulos | Ninguno activo (Item Piles, Dice So Nice, etc. desactivados) |
 
-**Auxiliares para F0** (solo si existen en la baseline aprobada; no se improvisan): `G-EQ` (objeto equipado de `Runtime A`), `G-Q2` (objeto con `cantidad = 2` de `Runtime A`) y un token **no linked** en `Runtime` con un objeto (`G-SYN`). Si alguno falta, el subcaso F0 correspondiente queda **BLOCKED (fixture insuficiente)**. Ampliar el fixture requiere decisión expresa (§16, Q-8).
+**Auxiliares para F0** (solo si existen en la baseline aprobada; no se improvisan): `G-EQ` (objeto equipado de `Runtime A`), `G-Q2` (objeto con `cantidad = 2` de `Runtime A`) y un token **no linked** en `Runtime` con un objeto (`G-SYN`). Si alguno falta, el subcaso F0 correspondiente queda **BLOCKED (fixture insuficiente)**. Ampliar el fixture requiere decisión expresa (§16, Q-8): `G-EQ`, `G-Q2` y `G-SYN` exigen **aprobación expresa de la baseline**; sin ella F0-R2, F0-R3 y F0-R4 quedan **BLOCKED** aunque los objetos existan.
 
 ### 7.2 Baseline (antes del primer bloque y tras cada restore)
 
-Con S-READ en GM-B (`snapshot({label: "BASELINE", …})`) y relectura fresca:
+Con S-READ en GM-B: `G3B1R.begin({runId, caseId, sceneId, actorId, itemId})` (vincula los IDs de la corrida) y `snapshot({label: "BASELINE", …})`, con relectura fresca **acreditada** (abajo):
 
 - ids de usuarios, Actor, Item, Scene; Primary efectivo = GM-A; GMs activos;
-- `G1`: presente, `cantidad`, `equipado`, huella;
-- `groundCommandReceipts`, `groundAuthorityRecords`, `groundPublicProjections` de `Runtime`: revisión y lista de tx/grounds existentes (ninguno para `G1`);
-- `mtrol.tradeRuntime`: revisión y reservas activas sobre `G1` (debe haber **cero**);
+- `G1`: presente, `cantidad`, `equipado`, huella; el snapshot BASELINE registra la **presencia previa exacta** de `G1` (Actor y colección `items` legibles, IDs vinculados), requisito para certificar después su ausencia (§15, B-P1-04);
+- `groundCommandReceipts`, `groundAuthorityRecords`, `groundPublicProjections` de `Runtime`: revisión y **listas iniciales enumeradas** (no solo conteos): cada receipt `{transactionId, command, status, sourceItemUuid}`, cada Authority `{groundId, operationId, lifecycle, visibility}` y cada `groundId` de Public. Ninguno para `G1`;
+- `mtrol.tradeRuntime`: revisión y **lista inicial de reservas** `{operationId, domain, state, itemUuid}`; reservas activas sobre `G1`: **cero**;
 - captura de pantalla de P1 y P3 sobre la Scene.
+
+Todo snapshot posterior compara sus listas con las de BASELINE (`newSinceBaseline`): un tx, receipt, Ground o reserva nuevo que no sea del tx de la corrida (o de los contendientes previstos en X3) se registra y el caso queda **BLOCKED**.
+
+**Relectura fresca acreditada (no es una etiqueta).** `fresh` ya no es un argumento del llamador. S-READ registra al instalarse la prueba de carga de la página (`performance.timeOrigin`, tipo de navegación) y cada snapshot recibe `freshAfter` = el `at` de un registro **del propio GM-B** (mismo reloj) posterior al último evento que la lectura debe reflejar (p. ej. el `EXPORT` previo a la recarga). El snapshot declara `freshProof.proven: true` **solo** si la página de S-READ se cargó **después** de `freshAfter` (`timeOrigin > freshAfter`, ambos del reloj de GM-B); como Foundry carga el estado del mundo desde el servidor al cargar la página, esa lectura no puede ser la réplica anterior. Si no, `freshProof.proven: false` y la observación no cuenta como fresca. Cuando GM-B es el Primary (F13/F15) no se recarga (provocaría otro relevo): la relectura fresca se difiere hasta que GM-A haya retomado la primacía con cambio observado y recién entonces se recarga GM-B. P3 es solo observador visual (no se instrumenta, §2.9) y **no** acredita frescura.
 
 Un bloque cuya baseline difiera de la aprobada queda **BLOCKED** hasta restaurar.
 
@@ -266,21 +326,21 @@ Un bloque cuya baseline difiera de la aprobada queda **BLOCKED** hasta restaurar
 
 ### 8.1 Cabecera del acta (una por turno TEE)
 
-`{procedure: "G3B1-CERT-01", procedureVersion: "1.0", snippets: "g3b1-snippets/1", targetSha, foundryBuild: "14.365", worldId: "mtrol-dnd-runtime", sceneId, profiles: {GM-A, GM-B, P1, P2, P3: userId}, primaryAtStart, operator, confirmedBy, teeStart, teeEnd, stateDir, backup: {name, manifestSha256}, limitText (§5.5 literal)}`
+`{procedure: "G3B1-CERT-01", procedureVersion: "1.1", snippets: "g3b1-snippets/2", targetSha, foundryBuild: "14.365", worldId: "mtrol-dnd-runtime", sceneId, profiles: {GM-A, GM-B, P1, P2, P3: userId}, primaryAtStart, operator, confirmedBy, teeStart, teeEnd, stateDir, backup: {name, manifestSha256, fileCount}, authorizedWorldDir (literal), restoreAuthorization (null en v1.1: Q-9 no autorizado), resendAuthorization (§12.11.1), baselineAuxApproval (Q-8), limitText (§5.5 literal)}`
 
 ### 8.2 Registro por caso (evidencia mínima, R2.1 B.2)
 
 | Campo | Contenido |
 |---|---|
 | Identidad | `caseId`, `runId`, bloque, SHA, build, mundo, Scene, perfiles y Primary efectivo (al inicio, en la frontera, tras el relevo) |
-| IDs | Actor, Item, `groundId`, `transactionId`, `reservationOperationId` (`ground:<tx>`), `requestId` (todos los observados) |
+| IDs | Actor, Item, `groundId`, `transactionId`, `reservationOperationId` (`ground:<tx>`), `requestId` (todos los observados); intent capturado antes del envío (`INTENT_CAPTURED`, S-P1) cuando el caso usa S-P1 |
 | Fuente | huella (`createReceiptFingerprint(item.toObject())`) y `cantidad` |
 | Estados | **previo, intermedio y final** de Authority/Public, reserva propia del ledger y TC (checkpoints y `status`), cada uno con `oracleState` |
 | Escrituras | conteo por tipo del registro S-PRIM (`counts`) y lista de llamadas del tx |
 | Registros | export completo de S-PRIM, S-READ y (si aplica) S-P1, exportados **antes** de cerrar cualquier pestaña |
-| Recovery | relectura independiente **después** de la recovery (fresca cuando se pueda, §15 S-READ) |
+| Recovery | relectura independiente **después** de la recovery; la frescura solo cuenta con `freshProof.proven: true` (§7.2), nunca por etiqueta |
 | Relevo (si aplica) | Primary efectivo observado por sobrevivientes, clases de escritura (§3.4), 5/5 al reconectar |
-| Control | `LQ` antes/después, `plat01a status`, informes PLAT-01A, restauración de la instrumentación (`restore() === true` o reload/cierre) |
+| Control | `LQ` antes/después, `plat01a status`, informes PLAT-01A, identidad de hosts (`G3B1P.hostsCurrent()` sin discrepancias, Q-2), restauración de la instrumentación (`restore() === true` o reload/cierre) |
 | Veredicto | PASS / FAIL / BLOCKED con regla aplicada (§14) |
 
 ### 8.3 Registro del wrapper (R2.2 G2.3.1, por llamada objetivo)
@@ -300,12 +360,12 @@ Orden de escrituras durables que el Primary despacha para un drop, con la llamad
 | W1 | Receipt `processing` (begin) | `Scene#setFlag(groundCommandReceipts)` | `transaction-coordinator.js:198–202`; `receipt-store.js:375–403`; `ground-receipt-scope.js:83–84` |
 | W2 | Receipt `prepared` + metadata (`sourceActorUuid`, `sourceItemUuid`, `sceneId`) | ídem | `transaction-coordinator.js:203`; `ground-commands.js:488–492` |
 | W3 | Receipt `applying` + `prepared` (`groundId`, `reservationOperationId`, `expectedSourceFingerprint`) | ídem | `transaction-coordinator.js:207–210`; `ground-commands.js:493–510` |
-| W4 | Reserva `ground:<tx>` `RESERVED` | `game.settings.set(mtrol, tradeRuntime)` | `ground-commands.js:523–554`; `shared-reservation-ledger.js:160`, `:392`; `trade-runtime-repository.js:116` |
+| W4 | Reserva `ground:<tx>` `RESERVED` — **excepción del ledger (§9.1)** | `game.settings.set(mtrol, tradeRuntime)` | `ground-commands.js:523–554`; `shared-reservation-ledger.js:147–160` (guardas dentro del mutador), `:392`; `trade-runtime-repository.js:116`, `:130` |
 | W5 | Checkpoint `capacity-reserved` | `setFlag(groundCommandReceipts)` | `ground-commands.js:564–567`; `transaction-coordinator.js:142–148` |
 | W6 | Authority PENDING INVISIBLE (create) | `setFlag(groundAuthorityRecords)` | `ground-commands.js:573–589`; `ground-lifecycle-service.js:113–116`; `ground-repository.js:283` |
 | W7 | Public INVISIBLE (create) | `setFlag(groundPublicProjections)` | `ground-repository.js:287` |
 | W8 | Checkpoint `ground-pending` | `setFlag(groundCommandReceipts)` | `ground-commands.js:590` |
-| W9 | Reserva `RESERVED → COMMITTING` | `settings.set(tradeRuntime)` | `ground-commands.js:591–598`; `shared-reservation-ledger.js:375–386` |
+| W9 | Reserva `RESERVED → COMMITTING` — **excepción del ledger (§9.1)** | `settings.set(tradeRuntime)` | `ground-commands.js:279–283`, `:592–599`; `shared-reservation-ledger.js:375–386` (guarda `:379`); `trade-runtime-repository.js:100–131` |
 | W10 | Checkpoint `capacity-committing` | `setFlag(groundCommandReceipts)` | `ground-commands.js:599` |
 | W11 | Checkpoint `source-delete-dispatching` | ídem | `ground-commands.js:609–613` (tras relectura EXACT, `:601–607`) |
 | W12 | **Débito**: delete de `G1` (con token de reserva) | `Actor#deleteEmbeddedDocuments("Item", [id])` | `ground-commands.js:614–623`, `:285–299` |
@@ -316,13 +376,31 @@ Orden de escrituras durables que el Primary despacha para un drop, con la llamad
 | W16 | Authority visibilidad `INVISIBLE → REVEALED` | `setFlag(groundAuthorityRecords)` | `ground-commands.js:393–404`; `ground-lifecycle-service.js:169–185` |
 | W17 | Public visibilidad `INVISIBLE → REVEALED` | `setFlag(groundPublicProjections)` | `ground-lifecycle-service.js:254–266`; `ground-repository.js:310` |
 | W18 | Checkpoint `ground-published` | `setFlag(groundCommandReceipts)` | `ground-commands.js:405` |
-| W19 | Reserva `COMMITTING → COMMITTED` | `settings.set(tradeRuntime)` | `ground-commands.js:411–425` |
+| W19 | Reserva `COMMITTING → COMMITTED` — **excepción del ledger (§9.1)** | `settings.set(tradeRuntime)` | `ground-commands.js:411–425`; `shared-reservation-ledger.js:375–386`; `trade-runtime-repository.js:100–131` |
 | W20 | Checkpoint `capacity-committed` | `setFlag(groundCommandReceipts)` | `ground-commands.js:426` |
 | W21 | Receipt `applied` + result | ídem | `transaction-coordinator.js:213` |
 | W22 | Receipt `completed` | ídem | `transaction-coordinator.js:214`; `receipt-store.js:405–421` |
 | — | Respuesta al emisor | `game.socket.emit(mtrolSocketResponse)` | `scripts/core/sockets.js:62–84`; `socket-requests.js:103–121` |
 
-Notas [H]: (a) los receipts `ground.drop` **no** se compactan tras completarse (`receipt-store.js:82–86`, `:117–129`): no hay escritura posterior a W22 para el tx; (b) el ledger valida autoridad dentro del `mutator` (`shared-reservation-ledger.js:379`) y la escritura `settings.set` ocurre después de que ese `mutator` asíncrono resuelve (`trade-runtime-repository.js:126–131`), es decir, no está bajo `persistAtBoundary` (§16, Q-1); (c) `inspectSourceState` convierte cualquier excepción de la relectura en `UNREADABLE` (`ground-commands.js:260–262`).
+Notas [H]: (a) los receipts `ground.drop` **no** se compactan tras completarse (`receipt-store.js:82–86`, `:117–129`): no hay escritura posterior a W22 para el tx; (b) el ledger valida autoridad dentro del `mutator` (`shared-reservation-ledger.js:379`) y la escritura `settings.set` ocurre después de que ese `mutator` asíncrono resuelve (`trade-runtime-repository.js:100–131`), sin revalidar al despachar: **no está bajo `persistAtBoundary`**. Es la excepción de autoridad del ledger (§9.1; §16, Q-1); (c) `inspectSourceState` convierte cualquier excepción de la relectura en `UNREADABLE` (`ground-commands.js:260–262`).
+
+### 9.1 Excepción de autoridad del ledger (B-P1-01; LEDGER-AUTH-01)
+
+**Hechos [H] @ `adc9d5c`** (Codex B-P1-01; confirmados por la investigación independiente `LEDGER-AUTH-01`, H1–H2):
+
+- Toda escritura de `game.settings.set("mtrol", "tradeRuntime", …)` pasa por `TradeRuntimeRepository.write` (`scripts/trade/trade-runtime-repository.js:100–120`, `set` en `:116`), que **no** usa `persistAtBoundary` ni valida autoridad.
+- La autoridad se valida **dentro del mutador asíncrono** del ledger (`scripts/runtime/shared-reservation-ledger.js:375–386`, guarda en `:379`; en la creación, `:147–155`). El repositorio **espera** el resultado del mutador (`trade-runtime-repository.js:130`, más el `await` del envoltorio en `shared-reservation-ledger.js:392`) y **después** escribe, **sin revalidar al despachar**. Ground entra por `transitionReservation` (`scripts/runtime/ground-commands.js:279–283`) en W9 (`:592–599`) y por `commit` en W19 (`:411–425`).
+- Prueba Node aislada de Codex (fuera de Foundry): orden observado `guard(A) → relay(B) → set` con B ya como Primary y el cliente A escribiendo; al revalidar el contexto inicial, `AUTHORITY_CONTEXT_STALE`. **Ventana lógica demostrada; ningún daño runtime demostrado.**
+
+**Alcance de la excepción.** Rige para **toda** escritura de `tradeRuntime` del Primary en un drop: W4 (creación `RESERVED`), W9 (`COMMITTING`), W19 (`COMMITTED`) y también las liberaciones, rollbacks y `recoveryRequired` de compensación o de recovery (F1-a, F2, F3, F4-a, F6-a, X4–X6). La guarda de `Scene#setFlag` (`persistAtBoundary` / `authoritativeWrite`, inmediatamente antes del despacho) **no se extrapola** a estas escrituras.
+
+**Consecuencias para el procedimiento (sin corregir el motor):**
+
+1. **Qué prueban los casos del ledger.** REJECT (F1-b, F9-a), APPLY_THEN_THROW (F9-b) y HOLD (F3, F8-b, F13-a2.1, F13-a8.1, F15-a2, F15-a8) sobre `settings.set(tradeRuntime)` acreditan rechazo previo, efecto con retorno perdido o **interrupción antes del envío** y recuperación del sucesor. **Ninguno** acredita que la guarda del ledger detenga a un escritor vivo caducado: con HOLD no hay despacho (equivale a morir antes de enviar) y la ventana de B-P1-01 está **después** de la guarda.
+2. **Escrituras del ledger cerca de un relevo.** Toda llamada `tradeRuntime` registrada por S-PRIM con `invoked: true` cuyo `primaryId` (al despachar) no sea GM-A, o que se despache después de un registro `USER` que muestre el cambio de Primary, se clasifica como **"envío del ledger sin fencing (excepción §9.1)"**, se inspecciona con GM-B y **no** se atribuye a la generación nueva. Si se observa que un cliente caducado **persistió** una escritura de `tradeRuntime` después de haber observado el relevo, el caso es **FAIL** (§14.1, escritura de un escritor caducado). La **ausencia** de esa observación **no** prueba la guarda.
+3. **F13-a{k}.2 del ledger.** F13-a2.2 (W9) y F13-a8.2 (W19), y la frontera W4 por equivalencia, siguen **BLOCKED en runtime por diseño**. La evidencia complementaria R8/R9 (§12.12) **no cubre** la frontera del ledger (LEDGER-AUTH-01, "Dominios afectados"); se cita como no cubriente. Ningún registro convierte estos BLOCKED en PASS. Todas las F13-a{k}.2 (k = 1…10) siguen BLOCKED.
+4. **Sin CAS ni fencing servidor.** El procedimiento no afirma ni exige CAS servidor, comparación de revisión atómica ni fencing en el servidor para `tradeRuntime` (la comprobación de revisión de `trade-runtime-repository.js:104–112` es local).
+5. **Motor fuera de alcance.** La corrección del motor y su regresión aislada (escenario de la reproducción de Codex) se derivan a MASTER; `LEDGER-AUTH-01` (DESIGN_READY_FOR_PREVENTIVE_QA, **no implementada**) es la investigación independiente de referencia. Esta excepción se retira del procedimiento **solo** tras la QA PASS de esa corrección, con su SHA citado y una nueva revisión del procedimiento (las referencias de línea de W4/W9/W19 cambiarían). Si el `TARGET_SHA` incluye una corrección del ledger, el procedimiento no se ejecuta hasta esa revisión.
 
 ## 10. Prueba positiva de frontera y modos (R2.1 B.2 sustituido por R2.2 G2)
 
@@ -341,7 +419,7 @@ Una relectura sin cambio, **sola**, no prueba la frontera: no distingue un despa
 | Modo | Registro exigido | Relectura exigida | Qué acredita |
 |---|---|---|---|
 | **REJECT** | `invoked: false`, `thrown: true` | Estado previo intacto | Rechazo **previo** al efecto |
-| **APPLY_THEN_THROW** | `invoked: true`, `originalSettled: resolved` y **después** `thrown: true` | **Antes de lanzar**, GM-B muestra el **valor nuevo de esa escritura concreta** (digest igual al de `arg`, `G3B1R.digestFor` = `expectedDigest`). Si no, no se lanza y el caso queda **BLOCKED** (efecto no acreditado) | Efecto real persistido con retorno perdido |
+| **APPLY_THEN_THROW** | `invoked: true`, `originalSettled: resolved` y **después** `thrown: true` | **Antes de lanzar**, GM-B muestra el **valor nuevo de esa escritura concreta** (digest igual al de `arg`, `G3B1R.digestFor` = `expectedDigest`) con revisión, tx, entidad y transición exactas (Q-7). Para el **delete**, el digest solo existe con estado `ABSENT_PROVEN` (Actor y colección legibles, IDs vinculados a la corrida, presencia previa exacta observada; §15, B-P1-04); `UNREADABLE`/`UNBOUND`/`NO_PRIOR_PRESENCE` no producen digest. Diferencia o atribución incierta: no se lanza, no se confirma el retorno perdido y el caso queda **BLOCKED** (efecto no acreditado) | Efecto real persistido con retorno perdido |
 | **HOLD** | `invoked: false`, `originalSettled: pending`, sin reanudación hasta la destrucción del cliente | Frontera previa durable y ausencia del efecto de la llamada retenida | Interrupción antes del envío y recuperación del sucesor |
 
 **HOLD y la propiedad bajo prueba.** El wrapper retiene el despacho y el escritor muere sin enviarlo, lo que equivale a una caída antes del envío. Prueba **interrupción y recuperación del sucesor**; **no** prueba que la guarda detendría a un escritor vivo caducado (F13-a{k}.2, BLOCKED). No se insertan esperas entre la guarda y la escritura. Si una frontera no puede aislarse así, el caso queda **BLOCKED**.
@@ -354,7 +432,7 @@ Si no hay escritura posterior sobre la que aplicar HOLD (tras W22 no hay escritu
 
 ### 10.4 Tiempo y reintentos del emisor
 
-El emisor espera 30 s (`scripts/core/socket-requests.js:5`, `:46–61`) y el adaptador reintenta **una vez** con el mismo tx ante `SOCKET_TIMEOUT` (`ground-drop-adapter.js:52–55`). En APPLY_THEN_THROW o HOLD el reintento es esperable: el TC devuelve la misma operación en vuelo (`transaction-coordinator.js:111–117`) o, tras el relevo, reconcilia por el receipt. Todo reintento se registra (S-PRIM `SOCKET_IN`) y no cuenta como "nuevo arrastre".
+El emisor espera 30 s (`scripts/core/socket-requests.js:5`, `:46–61`) y el adaptador reintenta **una vez** con el mismo tx ante `SOCKET_TIMEOUT` (`ground-drop-adapter.js:52–55`). En APPLY_THEN_THROW o HOLD el reintento es esperable: el TC devuelve la misma operación en vuelo (`transaction-coordinator.js:111–117`) o, tras el relevo, reconcilia por el receipt. Todo reintento se registra (S-PRIM `SOCKET_IN`) y no cuenta como "nuevo arrastre". El reenvío de F12-b/c, X2 y F14 no es un reintento del adaptador sino la vía de §12.11.1 (mismo servicio, intent capturado).
 
 ## 11. Oráculo de conservación y reconciliación (R2.1 B.3 sustituido por R2.2 G3)
 
@@ -374,7 +452,7 @@ No se usa ACTIVE como prueba de publicación: entre la activación y la visibili
 
 ### 11.2 Reglas
 
-1. **D solo por checkpoint durable** `source-debit-confirmed` del mismo tx (o estado posterior del mismo tx). Nunca por la ausencia del ítem.
+1. **D solo por checkpoint durable** `source-debit-confirmed` del mismo tx (o estado posterior del mismo tx). Nunca por la ausencia del ítem. Además, una fuente solo cuenta como **ausente** con `ABSENT_PROVEN` (§15 S-READ): Actor inexistente, colección ilegible, IDs no vinculados o falta de presencia previa observada → `UNDETERMINED`, nunca P = 0. Ningún PASS se imputa a partir de un booleano de presencia.
 2. **PENDING_RECONCILIATION** se registra con `{tx, último checkpoint, estado de la reserva, relectura de la fuente}`. No es FAIL ni PASS: debe resolverse.
 3. **Resolución obligatoria** tras la recovery, para el **mismo tx**: (a) `source-debit-confirmed` escrito por la recovery → DEBIT_CONFIRMED, o (b) **publicación única** → PUBLISHED. Recién entonces se evalúa el oráculo. Sin (a) ni (b) y sin RR → **pérdida → FAIL**. En RR → contención; no PASS hasta demostrar la salida. Resolución no observable → **BLOCKED**.
 4. **`ground-active` invisible:** D = 1 si el débito previo está acreditado; no se cuenta como V.
@@ -398,7 +476,7 @@ Frontera: antes de la reserva. **Exento** de marcador, checkpoint y receipt obli
 
 | ID | Inducción (UI) | Esperado | Prueba exigida | Veredicto específico |
 |---|---|---|---|---|
-| F0-C1 | Control válido de **GM**: GM-B arrastra `G1` | Drop completo: PUBLISHED, `receiptsForTx = 1`, `groundsForTx = 1`, reserva `COMMITTED`, `G1` ausente | Snapshots BASELINE/FINAL fresco; P1 y P3 ven el Ground REVEALED solo al final | PASS si oráculo = 1 en PUBLISHED; FAIL si duplicado o pérdida |
+| F0-C1 | Control válido de **GM**: GM-B arrastra `G1` | Drop completo: PUBLISHED, `receiptsForTx = 1`, `groundsForTx = 1`, reserva `COMMITTED`, `G1` ausente | Snapshots BASELINE (listas iniciales) y FINAL con `freshProof.proven: true` y `G1` en `ABSENT_PROVEN`; `newSinceBaseline` solo con el tx del caso; P1 y P3 ven el Ground REVEALED solo al final | PASS si oráculo = 1 en PUBLISHED; FAIL si duplicado o pérdida |
 | F0-C2 | Control válido de **Owner**: P1 arrastra `G1` | Ídem | Ídem | Ídem |
 | F0-R2 | `G-EQ` equipado | Rechazo `GROUND_SOURCE_ITEM_EQUIPPED` [H, `ground-commands.js:231–236`] | reasonCode y **capa** (motor) + cero reserva, cero Ground, cero débito; TC ausente o `failed` no-effects; N original intacto | BLOCKED si falta `G-EQ` |
 | F0-R3 | `G-Q2` (Q ≠ 1) | `GROUND_SOURCE_QUANTITY_UNSUPPORTED` [H, `:197–207`] | Ídem; N original (2) intacto, no necesariamente 1 | BLOCKED si falta `G-Q2` |
@@ -410,8 +488,8 @@ Frontera: antes de la reserva. **Exento** de marcador, checkpoint y receipt obli
 
 | ID | Frontera | Inducción (preset · modo · llamada · filtro) | Prueba positiva | Final esperado · recovery · oráculo | Autoridad | Clientes |
 |---|---|---|---|---|---|---|
-| F1-a | `capacity-reserved` persistido | `F1-a` · REJECT · W6 `setFlag(groundAuthorityRecords)` · Authority del tx inexistente → PENDING | Registro `invoked:false, thrown:true`; GM-B: reserva `RESERVED` durable, checkpoint `capacity-reserved`, fuente EXACT, sin Authority | Liberación **solo** con prueba de ausencia de efectos: reserva `RELEASED`, TC `failed` `rolled-back` [I, `ground-commands.js:648–658`, `:327–352`; `transaction-coordinator.js:220–236`]; PRE_DEBIT con P − L = 1 | Primary GM-A | GM-A |
-| F1-b | Adquisición/persistencia del ledger | `F1-b` · REJECT · W4 `settings.set(tradeRuntime)` · reserva `ground:<tx>` `null → RESERVED` | Registro; GM-B: sin reserva durable, sin Ground | Sin efectos: TC `failed` `no-effects` [I, `ground-commands.js:555–563`] o reintento preparado; PRE_DEBIT, L = 0 | Primary | GM-A |
+| F1-a | `capacity-reserved` persistido | `F1-a` · REJECT · W6 `setFlag(groundAuthorityRecords)` · Authority del tx inexistente → PENDING | Registro `invoked:false, thrown:true`; GM-B: reserva `RESERVED` durable, checkpoint `capacity-reserved`, fuente EXACT, sin Authority | Liberación **solo** con prueba de ausencia de efectos: reserva `RELEASED`, TC `failed` `rolled-back` [I, `ground-commands.js:648–658`, `:327–352`; `transaction-coordinator.js:220–236`]; PRE_DEBIT con P − L = 1. La liberación es una escritura `tradeRuntime` bajo la excepción §9.1 (no se afirma fencing al despachar) | Primary GM-A | GM-A |
+| F1-b | Adquisición/persistencia del ledger | `F1-b` · REJECT · W4 `settings.set(tradeRuntime)` · reserva `ground:<tx>` `null → RESERVED` | Registro; GM-B: sin reserva durable, sin Ground | Sin efectos: TC `failed` `no-effects` [I, `ground-commands.js:555–563`] o reintento preparado; PRE_DEBIT, L = 0. **Excepción §9.1:** acredita el rechazo previo de W4 por inyección; no prueba la guarda del ledger frente a un escritor caducado | Primary | GM-A |
 
 ### 12.3 F2 — creación del PENDING
 
@@ -425,14 +503,14 @@ Frontera: antes de la reserva. **Exento** de marcador, checkpoint y receipt obli
 
 | ID | Frontera | Inducción | Prueba positiva | Final esperado · recovery · oráculo | Autoridad | Clientes |
 |---|---|---|---|---|---|---|
-| F3 | `ground-pending` durable, antes de COMMITTING | `F3` · HOLD · W9 `settings.set` · `RESERVED → COMMITTING` → export S-PRIM → cierre de GM-A (relevo real) | Registro HOLD; GM-B: checkpoint `ground-pending`, reserva `RESERVED`, par MATCHED PENDING INVISIBLE; P1 y P3 no ven el Ground | Recovery de GM-B: forward, o tombstone + liberación **solo** antes del débito; PRE_DEBIT → resolución; oráculo §11 | Relevo ordinario observado | GM-A |
+| F3 | `ground-pending` durable, antes de COMMITTING | `F3` · HOLD · W9 `settings.set` · `RESERVED → COMMITTING` → export S-PRIM → cierre de GM-A (relevo real) | Registro HOLD; GM-B: checkpoint `ground-pending`, reserva `RESERVED`, par MATCHED PENDING INVISIBLE; P1 y P3 no ven el Ground | Recovery de GM-B: forward, o tombstone + liberación **solo** antes del débito; PRE_DEBIT → resolución; oráculo §11. **Excepción §9.1:** HOLD en W9 prueba interrupción antes del envío y recuperación; no prueba la guarda del ledger (F13-a2.2 BLOCKED); escrituras `tradeRuntime` del cliente viejo tras el relevo se clasifican según §9.1.2 | Relevo ordinario observado | GM-A |
 
 ### 12.5 F4 — débito
 
 | ID | Frontera | Inducción | Prueba positiva | Final esperado · recovery · oráculo | Autoridad | Clientes |
 |---|---|---|---|---|---|---|
 | F4-a | `source-delete-dispatching` | `F4-a` · REJECT (una vez) · W12 delete exacto de `G1` | Checkpoint durable; relectura auténtica EXACT (GM-B: `G1` presente, huella igual) | Rollback no-effects: `GROUND_SOURCE_DELETE_NOT_APPLIED` + compensación [I, `ground-commands.js:621–631`]; N = 1; PRE_DEBIT | Primary | GM-A |
-| F4-b | Ídem | `F4-b` · APPLY_THEN_THROW · W12 | Digest `delete` (`present:false`) = `expectedDigest` antes del throw; relectura ABSENT | Forward; **ningún segundo delete** (conteo `delete` = 1); DEBIT_CONFIRMED → PUBLISHED | Primary | GM-A |
+| F4-b | Ídem | `F4-b` · APPLY_THEN_THROW · W12 | Digest `delete` (`status: ABSENT_PROVEN`, §15) = `expectedDigest` antes del throw; sin `ABSENT_PROVEN` no se lanza ni se confirma el retorno perdido (BLOCKED) | Forward; **ningún segundo delete** (conteo `delete` = 1); DEBIT_CONFIRMED → PUBLISHED | Primary | GM-A |
 
 ### 12.6 F5 — tras el débito (filas F5-a sustituida por R2.2 G3.3.3)
 
@@ -467,9 +545,9 @@ F6-b: PASS solo si F4-a y F4-b son PASS; FAIL si alguno es FAIL; si no, BLOCKED.
 | ID | Frontera | Inducción | Prueba positiva | Final esperado · recovery · oráculo | Autoridad | Clientes |
 |---|---|---|---|---|---|---|
 | F8-a | `ground-active` (intermedio) | `F8-a` · HOLD · W16 → cierre de GM-A | `ground-active` durable, Public invisible, `source-debit-confirmed` previo | **D = 1** (no V). Forward; tras la publicación única, V = 1 | Relevo | GM-A |
-| F8-b | `ground-published`, antes del commit | `F8-b` · HOLD · W19 `COMMITTING → COMMITTED` → cierre de GM-A | Par MATCHED y visible, reserva `COMMITTING` | Commit sin compensar; V = 1 | Relevo | GM-A |
-| F9-a | Commit de la reserva | `F9-a` · REJECT · W19 (transición de la reserva propia a COMMITTED, comparando `prev` con `arg`) | Relectura de la misma reserva (`COMMITTING`) | Reintento idempotente de la misma transición (recovery o mismo tx); relectura tras recovery | Primary | GM-A |
-| F9-b | Ídem | `F9-b` · APPLY_THEN_THROW · W19 | Digest `tradeRuntime` (COMMITTED) antes del throw | Ídem; ningún segundo débito | Primary | GM-A |
+| F8-b | `ground-published`, antes del commit | `F8-b` · HOLD · W19 `COMMITTING → COMMITTED` → cierre de GM-A | Par MATCHED y visible, reserva `COMMITTING` | Commit sin compensar; V = 1. **Excepción §9.1:** HOLD en W19 prueba interrupción y recuperación; no la guarda del ledger (F13-a8.2 BLOCKED) | Relevo | GM-A |
+| F9-a | Commit de la reserva | `F9-a` · REJECT · W19 (transición de la reserva propia a COMMITTED, comparando `prev` con `arg`) | Relectura de la misma reserva (`COMMITTING`) | Reintento idempotente de la misma transición (recovery o mismo tx); relectura tras recovery. **Excepción §9.1** (rechazo previo de W19 por inyección; no prueba la guarda del ledger) | Primary | GM-A |
+| F9-b | Ídem | `F9-b` · APPLY_THEN_THROW · W19 | Digest `tradeRuntime` (COMMITTED, revisión y reserva exactas del tx) antes del throw | Ídem; ningún segundo débito. **Excepción §9.1** (efecto con retorno perdido; no prueba la guarda del ledger) | Primary | GM-A |
 
 ### 12.10 F10–F11 (R2.2 G2.3.5)
 
@@ -487,11 +565,24 @@ F6-b: PASS solo si F4-a y F4-b son PASS; FAIL si alguno es FAIL; si no, BLOCKED.
 
 | ID | Frontera | Inducción | Prueba positiva | Final esperado | Autoridad | Clientes |
 |---|---|---|---|---|---|---|
-| F12-a | Respuesta tras éxito durable | P1: `sendDrop({tx: T})` (S-P1). GM-A: `armResponseDrop({tx: T})`: retiene **solo** la `mtrolSocketResponse` cuyo `requestId` está vinculado a `T` (`SOCKET_IN`) [H, `socket-requests.js:70–71`, `:112–118`]; GM-B confirma el receipt `completed` por digest (`confirmDurable`) **antes** del reintento de P1 | `RESPONSE_RETAINED` + `RESPONSE_DROPPED_CONFIRMED` antes del segundo `SOCKET_IN` de `T` | Se observa el **reenvío real** del adaptador (mismo tx, `ground-drop-adapter.js:52–55`); respuesta idéntica (mismo `groundId`); `receiptsForTx = 1`, `groundsForTx = 1`, conteo `delete` = 1 | P1 emisor + Primary | GM-A + P1 |
-| F12-b | Replay tras recarga | Tras un drop completo con `T` por S-P1, P1 exporta, recarga y reenvía el mismo tx y payload | — | Resultado idéntico (replay del receipt `completed`, `transaction-coordinator.js:151`); sin segundo Ground | P1 | P1 (+ GM-A observación) |
-| F12-c | Conflicto de payload | Mismo `T` con una posición **válida** distinta (no un arrastre nuevo) | — | `RECEIPT_IDENTITY_CONFLICT` [H, huella del payload completo `ground-commands.js:468`; `receipt-store.js:274–283`]; sin efectos nuevos | P1 | P1 (+ GM-A observación) |
+| F12-a | Respuesta tras éxito durable | P1: `captureIntent({tx: T, …})` (registro `INTENT_CAPTURED`, exportado al acta antes de enviar) → `sendDrop({tx: T})` (S-P1, adaptador real). GM-A: `armResponseDrop({tx: T})`: retiene **solo** la `mtrolSocketResponse` cuyo `requestId` está vinculado a `T` (`SOCKET_IN`) [H, `socket-requests.js:70–71`, `:112–118`]. GM-B confirma por `confirmDurable` **antes** del reintento de P1 que el receipt de `T` **existe**, está **`completed`** y su resultado es el **éxito del mismo Ground** que la respuesta retenida (`ok: true`, mismo `groundId`), además del digest (Q-7) | `RESPONSE_RETAINED` + `RESPONSE_DROPPED_CONFIRMED` antes del segundo `SOCKET_IN` de `T`. Un digest de dos lecturas nulas, un receipt no `completed` o un `groundId` distinto dan `RESPONSE_DROP_UNCONFIRMED` (BLOCKED) | Se observa el **reenvío real** del adaptador (mismo tx, `ground-drop-adapter.js:52–55`; el intent sigue en el cierre del handler, no se reconstruye); respuesta idéntica (mismo `groundId`); `receiptsForTx = 1`, `groundsForTx = 1`, conteo `delete` = 1 | P1 emisor + Primary | GM-A + P1 |
+| F12-b | Replay tras recarga | `captureIntent` + `sendDrop({tx: T})` → drop completo → `copy(G3B1J.export())` → recarga de P1 → reinstalar S-P1 → `begin` → `loadAdapter` (CIM) → **`resendIntent({tx: T, intent: <INTENT_CAPTURED literal del acta>})`** por la vía de §12.11.1 | S-P1: `RESEND` con `payloadDigest` igual al de `INTENT_CAPTURED` y `SOCKET_OUT` de `T`; **GM-A: `SOCKET_IN` de `T` con el `requestId` nuevo (entrada al Primary)** y `RESPONSE_OUT` de ese `requestId`; S-P1: `SOCKET_RESP` del mismo `requestId` con `ok: true` y el mismo `groundId`; GM-B: receipt de `T` `completed` sin cambio de revisión | Resultado idéntico (replay del receipt `completed`, `transaction-coordinator.js:151`); `receiptsForTx = 1`, `groundsForTx = 1`, conteo `delete` = 1 (ninguno durante el replay); sin segundo Ground | P1 | P1 (+ GM-A observación) |
+| F12-c | Conflicto de payload | Tras un F12-b exitoso con `T`: `resendIntent({tx: T, intent: <el mismo>, position: {x, y}})` donde **solo** cambia `position` a otra posición **válida** de la Scene (no un arrastre nuevo; el resto del payload queda idéntico, `changedKeys = ["position"]`) | Ídem F12-b: `SOCKET_IN` de `T` en GM-A y respuesta correlacionada por `requestId` con `ok: false` y `reasonCode` `RECEIPT_IDENTITY_CONFLICT` | `RECEIPT_IDENTITY_CONFLICT` [H, huella del payload completo `ground-commands.js:468`; `receipt-store.js:274–283`]; sin efectos nuevos (conteos S-PRIM sin escrituras del tx; GM-B sin cambio de revisión) | P1 | P1 (+ GM-A observación) |
 
 Si P1 reintenta antes de `confirmDurable`, F12-a queda **BLOCKED** (éxito durable no relevado antes del descarte).
+
+#### 12.11.1 Vía autorizada de reenvío (B-P1-02)
+
+[H] Tras un drop completo el Item fuente ya no existe: `resolveEligibleItem` del adaptador devuelve `null` (`fromUuidSync` → `null`, `scripts/ground/ground-drop-adapter.js:10–24`) y `buildGroundDropIntent` devuelve `null` **antes** de pedir el `transactionId` (`:30–39`, `:47–50`): el handler devuelve `undefined` y **no** llama a `requestPrimary`. Repetir el gesto del adaptador tras el débito **no llega al coordinador**. F12-a sí conserva el intent (el reintento ocurre dentro del mismo handler).
+
+**Vía de reenvío.** El adaptador envía con `requestPrimaryGM(GROUND_SOCKET_ACTION.DROP, intent, { transactionId, notifyOnTimeout: false })` (`ground-drop-adapter.js:51–55`; `GROUND_SOCKET_ACTION.DROP = "mtrolGroundDrop"`, `scripts/runtime/ground-commands.js:33–35`; servicio real en `scripts/core/socket-requests.js:24–78`, que emite con `requestingUserId: game.user.id` y `targetGMId` del Primary, `:68–76`). S-P1 reutiliza **exactamente esa llamada** del módulo `socket-requests.js` ya cargado (CIM, Q-3) con:
+
+1. **El intent real capturado antes del débito:** `captureIntent` invoca `buildGroundDropIntent(canvas, data)` del adaptador real (función pura, sin efectos) **antes** del primer envío, lo congela y registra `INTENT_CAPTURED {tx, intent, payloadDigest}`; el operador lo copia al acta **antes** de enviar. El primer `SOCKET_OUT` de `T` debe llevar un payload con el mismo `payloadDigest`; si difiere, BLOCKED.
+2. **El mismo tx y el mismo payload** (F12-b, X2, F14) o **solo la posición** cambiada a otra válida (F12-c). `resendIntent` rechaza cualquier otra diferencia.
+3. **Nunca se recrea el Item** ni se fabrica un payload que no provenga de `INTENT_CAPTURED`.
+4. **Evidencia exigida:** entrada al Primary (`SOCKET_IN` de `T` en GM-A con el `requestId` del reenvío) y resultado del receipt (respuesta correlacionada por `requestId` en GM-A y P1, y relectura de GM-B).
+
+**Autorización.** Esta vía amplía lo que hace S-P1 (de "envío por el adaptador" a "reenvío por el servicio real que usa el adaptador") y requiere autorización expresa (§4.9). **Si solo se autoriza repetir el gesto del adaptador, F12-b, F12-c, X2 y el replay de F14 quedan BLOCKED.**
 
 ### 12.12 F13-a — relevo en cada frontera de §19 (R2.2 G2.3.4)
 
@@ -500,23 +591,23 @@ Cada frontera k se divide en **F13-a{k}.1** (interrupción y recuperación del s
 | k | Frontera durable | HOLD en (preset) | Comparte corrida con |
 |---|---|---|---|
 | a1 | `capacity-reserved` | W6 Authority create (`F13-a1`) | — |
-| a2 | `ground-pending` | W9 (`F3`) | F3 |
+| a2 | `ground-pending` | W9 (`F3`) — **ledger, excepción §9.1** | F3 |
 | a3 | `capacity-committing` | W11 checkpoint `source-delete-dispatching` (`F13-a3`) | X5 (§13) solo si se registran ambas evidencias |
 | a4 | `source-delete-dispatching` | W12 delete (`F13-a4`) | — |
 | a5 | débito persistido | W13 (`F5-a`) | F5-a |
 | a6 | `source-debit-confirmed` | W14 (`F5-b`) | F5-b |
 | a7 | `ground-active` | W16 (`F8-a`) | F8-a |
-| a8 | `ground-published` | W19 (`F8-b`) | F8-b |
+| a8 | `ground-published` | W19 (`F8-b`) — **ledger, excepción §9.1** | F8-b |
 | a9 | `capacity-committed` | W21 (`F10`) | F10 |
 | a10 | cierre del receipt | **Terminal** (§10.3): sin HOLD; evidencia terminal + relevo observado | — |
 
-Una misma corrida puede acreditar F{x} y F13-a{k}.1 si el acta contiene todas las evidencias de ambos; se emiten **dos veredictos** (§16, Q-5).
+Una misma corrida puede acreditar F{x} y F13-a{k}.1 si el acta contiene todas las evidencias completas de ambos; se emiten **dos veredictos independientes**, sin duplicar el recuento de escrituras ni confundir causas (§16, Q-5, confirmado por Codex).
 
-**F13-a{k}.1 — procedimiento:** preset HOLD → registro `invoked:false, pending` → snapshot BOUNDARY en GM-B → `copy(G3B1P.export())` → cierre real de GM-A → GM-B observa el Primary efectivo nuevo (`primaryId` = GM-B) y el pase de recovery → snapshots durante la recovery y POST_RECOVERY → reapertura de GM-A (B→A solo con cambio efectivo observado) → **5/5 al reconectar** (los cinco clientes muestran el mismo estado final: Ground único visible o ninguno, `G1` presente o ausente de forma coherente) → snapshot FINAL fresco.
+**F13-a{k}.1 — procedimiento:** preset HOLD → registro `invoked:false, pending` → snapshot BOUNDARY en GM-B → `copy(G3B1P.export())` → cierre real de GM-A → GM-B observa el Primary efectivo nuevo (`primaryId` = GM-B) y el pase de recovery → snapshots durante la recovery y POST_RECOVERY → reapertura de GM-A (B→A solo con cambio efectivo observado) → **5/5 al reconectar** (los cinco clientes muestran el mismo estado final: Ground único visible o ninguno, `G1` presente o ausente de forma coherente) → snapshot FINAL con frescura acreditada (`freshProof.proven: true`, §7.2) → `G3B1P.hostsCurrent()` en BOUNDARY (antes del cierre) cuando GM-A sigue vivo.
 
 **Esperado:** la generación vieja no despacha la escritura retenida; envíos previos inspeccionados; G0 separado; resolución del mismo tx (§11.2); oráculo en estado determinado. **Veredicto:** PASS / FAIL / BLOCKED; "frontera no aislable" → BLOCKED.
 
-**F13-a{k}.2 (k = 1…10):** **BLOCKED en runtime**. La ausencia de escrituras de un cliente destruido no lo prueba, y en runtime no se induce un escritor vivo caducado (exigiría reanudar o fabricar escrituras). Evidencia automatizada **complementaria, no sustitutiva**: `tests/authority-fault-injection-ground-r8.test.mjs` y `tests/authority-generation-ground-r9.test.mjs`, con CI del SHA exacto citado (cobertura L0–L3). Ningún registro convierte este BLOCKED en PASS.
+**F13-a{k}.2 (k = 1…10):** **BLOCKED en runtime**. La ausencia de escrituras de un cliente destruido no lo prueba, y en runtime no se induce un escritor vivo caducado (exigiría reanudar o fabricar escrituras). Evidencia automatizada **complementaria, no sustitutiva**: `tests/authority-fault-injection-ground-r8.test.mjs` y `tests/authority-generation-ground-r9.test.mjs`, con CI del SHA exacto citado (cobertura L0–L3). **Para k = 2 (W9) y k = 8 (W19) esa evidencia no cubre la frontera del ledger** (excepción §9.1; LEDGER-AUTH-01): la escritura de `tradeRuntime` ocurre tras un `await` sin revalidación, y no existe aún evidencia automatizada de que un escritor caducado no la persista. Ningún registro convierte estos BLOCKED en PASS; la guarda de `Scene#setFlag` no se extrapola al ledger.
 
 **F13-b** (A→B→A en el mismo tick): **BLOCKED**, no inducible. Regresiones R8/R9 como evidencia complementaria.
 
@@ -526,11 +617,11 @@ Una misma corrida puede acreditar F{x} y F13-a{k}.1 si el acta contiene todas la
 |---|---|
 | Frontera | El Primary recibió la petición del tx (TC creado) y aún no respondió |
 | Inducción | S-P1: `cutOnReceipt({sceneId, tx: T})` + `sendDrop({tx: T})`. Al ver el receipt de `T` **no terminal** en la Scene, P1 navega a `about:blank` (destrucción del cliente) |
-| Prueba positiva | GM-B: TC de `T` creado y no completado en el instante del corte (registro `CUT` con `observedStatus`); GM-A: `USER {userId: P1, connected: false}` **antes** de `RESPONSE_OUT` de `T` (P1 ausente al responder) |
-| Final esperado | El Primary termina (receipt `completed`, PUBLISHED); P1 reconecta y reenvía el **mismo tx** con el mismo payload → resultado idéntico, sin cancelación implícita ni segundo Ground |
+| Prueba positiva | Las tres, todas exigidas (Q-4): (1) **GM-A** registra `USER {userId: P1, connected: false}` **antes** de `RESPONSE_OUT` de `T` (P1 ausente al responder); (2) **GM-B, observación propia**: el receipt de `T` existe y es **no terminal** en el `WATCH userConnected` de la desconexión de P1 (S-READ registra el estado en ese hook); (3) el registro `CUT` de P1 (local a P1, S-P1) **preservado fuera de la página antes de perder el contexto**: se escribe en la consola con "Preserve log" y en `sessionStorage` de la pestaña antes de navegar, y tras volver a `/game` se recupera con `G3B1J.recoverCut()` (`CUT_RECOVERED`) y se adjunta el log preservado al acta. Si falta cualquiera, **BLOCKED** |
+| Final esperado | El Primary termina (receipt `completed`, PUBLISHED); P1 reconecta y reenvía el **mismo tx** con el **intent capturado antes del envío** por la vía de §12.11.1 (`resendIntent`; el gesto del adaptador ya no llega al coordinador tras el débito) → entrada al Primary (`SOCKET_IN` de `T`) y resultado idéntico correlacionado por `requestId`, sin cancelación implícita ni segundo Ground. Sin la autorización de §4.9, el replay de F14 queda **BLOCKED** (la parte de desconexión se registra igual, sin veredicto PASS) |
 | Autoridad | P1 + Primary |
 | Clientes | GM-A (S-PRIM observación) + P1 (S-P1) |
-| Veredicto específico | Si P1 no recibe el `updateScene` del receipt o el corte llega después de completar, **BLOCKED** (ventana no alcanzada; §16, Q-4) |
+| Veredicto específico | Si P1 no recibe el `updateScene` del receipt, el corte llega después de completar, GM-A no confirma la desconexión antes de `RESPONSE_OUT`, GM-B no observa el TC no terminal al corte o el `CUT` no se preservó, **BLOCKED** (ventana no alcanzada o no acreditada; §16, Q-4) |
 
 ### 12.14 F15 — interrupciones de proceso
 
@@ -538,7 +629,7 @@ Una misma corrida puede acreditar F{x} y F13-a{k}.1 si el acta contiene todas la
 |---|---|---|---|---|---|
 | F15-a{k} (k = a1…a9) | Reinicio del cliente Primary en las fronteras F1–F11 | Preset de F13-a{k} (HOLD) → export → **reload** de GM-A. Durante su ausencia GM-B puede asumir (relevo observado); al volver, GM-A retoma la primacía por menor id (B→A solo con cambio observado) | Frontera relevada; recovery del Primary vigente (`startup` o `primary-acquired`, `ready.js:157–174`, `:260`) | Discovery (`recovery-coordinator.js:197–237`) → forward o RR; resolución del mismo tx | Ejecutable |
 | F15-a10 | Ídem en el cierre del receipt | Terminal (§10.3) | Evidencia terminal + relevo observado | Sin efectos nuevos | Ejecutable o BLOCKED (no aislable) |
-| F15-c | Reinicio limpio del servidor (control diferenciado) | Preset `F15-c` (= `F5-a`, HOLD) → export de los tres snippets → `LQ` → `plat01a stop` (salida confirmada) → `LQ` → **cerrar la pestaña de GM-A** (destrucción del contexto con HOLD; nunca reanudación) → `LQ` → `plat01a start` → `LQ` → `plat01a prepare --unpause` → `LQ` | Frontera relevada **antes** del stop (snapshot BOUNDARY) | Discovery tras el arranque; solo persistencia limpia. **No** sustituye a interrupciones abruptas | Ejecutable |
+| F15-c | Reinicio limpio del servidor (control diferenciado) | Preset `F15-c` (= `F5-a`, HOLD) → export de **S-PRIM y S-READ** (S-P1 **no** se instala en F15-c, Q-10) → `LQ` → `plat01a stop` (salida confirmada) → `LQ` → **cerrar la pestaña de GM-A** (destrucción del contexto con HOLD; nunca reanudación) → `LQ` → `plat01a start` → `LQ` → `plat01a prepare --unpause` → `LQ` | Frontera relevada **antes** del stop (snapshot BOUNDARY) | Discovery tras el arranque; solo persistencia limpia. **No** sustituye a interrupciones abruptas. Orden confirmado por Codex (Q-10): parada confirmada → destrucción de GM-A → arranque; el HOLD **nunca** se reanuda | Ejecutable |
 | F15-b | Caída abrupta del proceso servidor | **No se ejecuta** | — | — | **BLOCKED** |
 
 **Diseño futuro F15-b (NO ejecutable; requiere DEC-R2-10, diferida, y contrato propio; R2.1 B.4):** DataPath sintético exclusivo distinto de MtRolR3, proceso Foundry y puerto exclusivos, perfiles y allowlist propios, sin operación forzada bajo PLAT-01A (I4); copia fría **completa** del DataPath con hash verificado; marcador externo que sobreviva al proceso y pruebe la última escritura durable excluyendo la siguiente (HOLD); orden obligatorio: caída → preservar la copia del estado interrumpido → reiniciar **sobre esa copia** y observar la recovery → recién después restaurar el baseline. Restaurar primero invalida la prueba. Nada de esto se ejecuta en G3B1-CERT-01.
@@ -547,11 +638,11 @@ Una misma corrida puede acreditar F{x} y F13-a{k}.1 si el acta contiene todas la
 
 | ID | Caso | Inducción | Prueba exigida | Esperado | Clientes | BLOCKED si |
 |---|---|---|---|---|---|---|
-| X1 | Mismo tx concurrente | S-P1: dos `sendDrop({tx: T})` en el mismo tick por el adaptador real (identidad de P1 preservada) | Dos `SOCKET_OUT` de `T`; GM-A: dos `SOCKET_IN` | Una reserva, un Ground, un débito (`receiptsForTx = 1`, `groundsForTx = 1`, conteo `delete` = 1); la segunda devuelve el mismo resultado o `TRANSACTION_CONFLICT`/en vuelo sin efectos (`transaction-coordinator.js:111–117`) | P1 (+ GM-A observación) | CIM falla |
-| X2 | Mismo tx tras reload | Como F12-b | Ídem | Ídem | P1 (+ GM-A observación) | CIM falla |
-| X3 | Contención de dos tx (N = 1) | S-P1: `sendDrop` con `T1` y `T2` en el mismo tick; variante: P1 (S-P1) y P2 **por la UI**, sin instrumentar P2 | GM-B: reservas y receipts de ambos tx | Un ganador; el perdedor sin efectos (`GROUND_CAPACITY_CONFLICT` o fuente no encontrada; `failed` no-effects) | P1 (+ GM-A observación) | CIM falla |
-| X4 | Comercio → Ground | P1 ofrece `G1` a P3 en Comercio (UI); luego P1 intenta el drop | GM-B: reserva de Comercio activa sobre `G1` antes del drop | Rechazo del Ground (capacidad, `ground-commands.js:543–563`); reserva de Comercio intacta | Ninguno (A) | Comercio no disponible en el fixture |
-| X5 | Ground → Comercio | Preset `X5` (HOLD en W11: reserva Ground **viva** `COMMITTING`, `G1` aún presente) → P1 intenta ofrecer `G1` en Comercio → luego cierre de GM-A y recovery | GM-B: reserva Ground `COMMITTING`, `G1` presente en el momento de la oferta | Rechazo de la oferta **por reserva viva** (no porque el ítem desapareció), con causa registrada; recuperación y estado final del drop | GM-A | No se alcanza la ventana, o la causa del rechazo no es atribuible (un timeout o bloqueo no prueba un rechazo) |
+| X1 | Mismo tx concurrente | S-P1: dos `sendDrop({tx: T})` en el mismo tick por el adaptador real (identidad de P1 preservada) | Dos `SOCKET_OUT` de `T`; GM-A: dos `SOCKET_IN` | Una reserva, un Ground, un débito (`receiptsForTx = 1`, `groundsForTx = 1`, conteo `delete` = 1); la segunda devuelve el mismo resultado o `TRANSACTION_CONFLICT`/en vuelo sin efectos (`transaction-coordinator.js:111–117`) | P1 (+ GM-A observación) | CIM falla (Q-3) |
+| X2 | Mismo tx tras reload | Como F12-b: intent capturado antes del envío y, tras la recarga, `resendIntent` con el mismo tx y payload por la vía de §12.11.1 | `SOCKET_IN` de `T` en GM-A con el `requestId` del reenvío y respuesta correlacionada; GM-B sin segundo receipt ni Ground | Ídem X1 | P1 (+ GM-A observación) | CIM falla; vía de reenvío no autorizada (§4.9) |
+| X3 | Contención de dos tx (N = 1) | S-PRIM `begin({…, contenders: {senders, expectedTx}})` (modo X3, sin activación). S-P1: `sendDrop` con `T1` y `T2` en el mismo tick (`expectedTx = [T1, T2]`, `senders = [P1]`); variante: P1 (S-P1, `T1`) y P2 **por la UI**, sin instrumentar P2 (`expectedTx = [T1, null]`, `senders = [P1, P2]`; el tx de P2 se fija al ver su `SOCKET_IN`) | **Solo en X3** se distinguen los **dos contendientes previstos**, correlacionados por `requestId` y tx (`CONTENDER_REGISTERED` por cada `SOCKET_IN` de un emisor previsto; reintentos del mismo tx con otro `requestId` se asocian al mismo contendiente). GM-B: listas de reservas, receipts y Grounds de ambos tx frente a BASELINE | **Exactamente una** reserva ganadora (`ground:<tx>` del ganador) y **cero efectos del perdedor**: sin reserva, sin Authority/Public, sin débito, receipt `failed` no-effects (`GROUND_CAPACITY_CONFLICT` o fuente no encontrada); conteo `delete` = 1 en total | P1 (+ GM-A observación) | CIM falla; un **tercer tx inesperado** (o un emisor no previsto) → `TX_UNEXPECTED`, **BLOCKED**; más de una reserva ganadora o efectos del perdedor → FAIL |
+| X4 | Comercio → Ground | P1 ofrece `G1` a P3 en Comercio (UI); luego P1 intenta el drop | GM-B: reserva de Comercio activa sobre `G1` antes del drop | Rechazo del Ground (capacidad, `ground-commands.js:543–563`); reserva de Comercio intacta. Ambas reservas viven en `tradeRuntime` (excepción §9.1: sin fencing al despachar; no se afirma CAS) | Ninguno (A) | Comercio no disponible en el fixture |
+| X5 | Ground → Comercio | Preset `X5` (HOLD en W11: reserva Ground **viva** `COMMITTING`, `G1` aún presente) → P1 intenta ofrecer `G1` en Comercio → luego cierre de GM-A y recovery | GM-B: reserva Ground `COMMITTING`, `G1` presente en el momento de la oferta | Rechazo de la oferta **por reserva viva** (no porque el ítem desapareció), con causa registrada; recuperación y estado final del drop. **Excepción §9.1:** la reserva viva y la oferta de Comercio son escrituras/lecturas de `tradeRuntime`; los escritores Trade tampoco tienen fencing al despachar (LEDGER-AUTH-01 H5). X5 prueba el rechazo por reserva viva, no la guarda del ledger; toda escritura `tradeRuntime` del cliente viejo tras el relevo se clasifica según §9.1.2 | GM-A | No se alcanza la ventana, o la causa del rechazo no es atribuible (un timeout o bloqueo no prueba un rechazo) |
 | X6 | Carrera de equipado | Preset `X6` (HOLD en W12, entre la validación y el débito) → GM-B o P1 intentan equipar `G1` por la UI → cierre de GM-A y recovery | GM-B: estado de `G1` (equipado o no) y de la reserva antes del relevo | Rechazo del equipado, o ausencia de débito con liberación probada; sin slot colgado | GM-A | No hay ventana o la causa no es atribuible |
 | X7 | Cambio externo de la fuente | Preset `X7` (HOLD en W12) → GM-B edita `G1` por la UI con su guarda normal → cierre de GM-A y recovery | GM-B: huella CHANGED antes del relevo | Sin débito ni compensación ciega; RR o cuarentena (`ground-commands.js:732–735`) | GM-A | La guarda impide la edición (se registra) — **nunca** eludir guardas |
 
@@ -563,7 +654,7 @@ Para X5–X7: un timeout o un bloqueo inducido no prueban un rechazo; se exigen 
 
 - **PASS:** frontera probada (§10.1), evidencia mínima completa (§8.2) y resultado esperado, con el oráculo evaluado en estado determinado (§11).
 - **FAIL:** violación observada. Ejemplos: duplicación o pérdida según el oráculo; segundo débito; PENDING o proyección incompleta usable por jugadores; más de un receipt o de un Ground por tx; reserva huérfana; escritura de un escritor caducado.
-- **BLOCKED:** prueba insuficiente (frontera no alcanzada o no aislable, evidencia ilegible o no exportada, deriva de SHA o de identidades, violación del TEE, `LQ` faltante o no conforme, relectura APPLY_THEN_THROW no confirmada, `TX_AMBIGUOUS`, CIM fallido) o caso no inducible. Lo desconocido nunca cuenta como evidencia.
+- **BLOCKED:** prueba insuficiente (frontera no alcanzada o no aislable, evidencia ilegible o no exportada, deriva de SHA o de identidades —incluida la identidad de hosts de S-PRIM frente a `game.scenes.get`/`game.actors.get` (Q-2)—, violación del TEE, `LQ` faltante o no conforme —incluida `UNREADABLE` `AFTER_PRESENT`—, relectura APPLY_THEN_THROW no confirmada, fuente sin `ABSENT_PROVEN` cuando se certifica una ausencia, frescura sin `freshProof.proven`, elementos nuevos frente a las listas de BASELINE no atribuibles al caso, `TX_AMBIGUOUS` —en **todos** los casos salvo los dos contendientes previstos de X3, que se correlacionan por `requestId` y tx; un tercer tx en X3 es `TX_UNEXPECTED` y también BLOCKED—, CIM fallido, intent capturado ausente o distinto del enviado) o caso no inducible. Lo desconocido nunca cuenta como evidencia.
 - **RR esperado** acredita **contención**; sin salida demostrada de RR el caso no es PASS.
 
 ### 14.2 BLOCKED por diseño (se conservan)
@@ -578,8 +669,13 @@ Para X5–X7: un timeout o un bloqueo inducido no prueban un rechazo; se exigen 
 - **F10** si el TC ya estaba completado antes de la interrupción.
 - **X5–X7** sin ventana alcanzada o sin causa atribuible.
 - Toda **frontera no aislable** (incluido el cierre terminal, §10.3).
-- **F0-R2/R3/R4** sin el auxiliar del fixture.
-- **F12-a** si el reintento precede a `confirmDurable`; **F14** sin ventana.
+- **F0-R2/R3/R4** sin el auxiliar del fixture **o sin aprobación expresa de la baseline** con `G-EQ`/`G-Q2`/`G-SYN` (Q-8).
+- **F12-a** si el reintento precede a `confirmDurable`, o si `confirmDurable` no acredita receipt `completed` y éxito del mismo Ground (Q-7).
+- **F12-b, F12-c, X2 y replay de F14** sin la vía de reenvío autorizada (§4.9, §12.11.1).
+- **F14** sin ventana o sin las tres evidencias de Q-4.
+- **X1–X3, F12, F14** con CIM fallido (Q-3: denegación `GROUND_GM_REQUIRED` correlacionada e instancia del adaptador constatada).
+- **X3** con un tercer tx o un emisor no previsto.
+- Todo bloque que requiera baseline tras un bloque con efectos durables mientras el restore no esté autorizado (Q-9, §4.8).
 
 ### 14.4 Agregado y aceptación de riesgo
 
@@ -597,7 +693,7 @@ Para X5–X7: un timeout o un bloqueo inducido no prueban un rechazo; se exigen 
 | Familia | Unidades |
 |---|---|
 | F0 | 7 (C1, C2, R2–R6) |
-| F1–F5 | 11 (F1-a, F1-b, F2-a/b/c, F3, F4-a/b, F5-a/b) |
+| F1–F5 | 10 (F1-a, F1-b, F2-a/b/c, F3, F4-a/b, F5-a/b) |
 | F6 | 3 (F6-a, F6-b derivado, F6-c) |
 | F7 | 6 (a/b/c × R/T) |
 | F8–F11 | 9 (F8-a/b, F9-a/b, F10, F11 × 4) |
@@ -606,38 +702,54 @@ Para X5–X7: un timeout o un bloqueo inducido no prueban un rechazo; se exigen 
 | F14 | 1 |
 | F15 | 12 (F15-a1…a10, F15-c, F15-b) |
 | X | 7 |
-| **Total** | **80**, de los cuales **12 BLOCKED por diseño** (F13-a1.2…a10.2, F13-b, F15-b) |
+| **Total** | **79** unidades identificables: **67 evaluables** y **12 BLOCKED por diseño** (F13-a1.2…a10.2, F13-b, F15-b) |
+
+Suma: 7 + 10 + 3 + 6 + 9 + 3 + 21 + 1 + 12 + 7 = **79**. La v1.0 declaraba 11 en F1–F5 y 80 en total: se revisó la matriz de diseño (R2.1 §5.1, F1-a…F5-b) y **no falta ninguna unidad** (F1–F5 tiene diez filas); el total se corrige a 79 sin añadir ejecuciones (B-P2-05). De las 67 evaluables, las BLOCKED condicionales de §14.3 (p. ej. F0-R2/R3/R4 sin Q-8, F12-b/c, X2 y el replay de F14 sin §4.9) se determinan al ejecutar; no cambian el inventario. F6-b es derivada (sin corrida propia) y cuenta como unidad evaluable.
 
 ## 15. Snippets (revisión independiente de Codex)
 
 | ID | Archivo | Cliente | Contenido |
 |---|---|---|---|
-| S-PRIM | `docs/runtime/g3b1-cert-snippets/S-PRIM-primary-gm-a.md` | GM-A | Wrappers reversibles por instancia (`Scene#setFlag`, `game.settings.set`, `Actor#deleteEmbeddedDocuments`, `fromUuid`, `socket.emit`), presets por caso, vinculación pasiva del tx, REJECT / APPLY_THEN_THROW (con confirmación por digest de GM-B antes de lanzar) / HOLD (sin API de reanudación), retención de respuesta F12-a, export y restauración por identidad |
-| S-READ | `docs/runtime/g3b1-cert-snippets/S-READ-reader-gm-b.md` | GM-B | Lector de solo lectura: Scene flags Authority/Public y `groundCommandReceipts`, setting `mtrol.tradeRuntime` (reserva `ground:<tx>`), Actor/Item fuente con huella, checkpoints TC, Primary efectivo, oráculo `oracleState`, digests para APPLY_THEN_THROW y F12-a, hooks pasivos |
-| S-P1 | `docs/runtime/g3b1-cert-snippets/S-P1-emitter-p1.md` | P1 | Observador de `socket.emit` (paso transparente), observador de respuestas, CIM, envío por `createGroundDropCanvasHandler` con tx fijo, corte F14 |
+| S-PRIM | `docs/runtime/g3b1-cert-snippets/S-PRIM-primary-gm-a.md` | GM-A | Wrappers reversibles por instancia (`Scene#setFlag`, `game.settings.set`, `Actor#deleteEmbeddedDocuments`, `fromUuid`, `socket.emit`), presets por caso, vinculación pasiva del tx, REJECT / APPLY_THEN_THROW (con confirmación por digest de GM-B antes de lanzar) / HOLD (sin API de reanudación), retención de respuesta F12-a con `confirmDurable` reforzado (receipt `completed` + mismo Ground, Q-7), digest de delete solo `ABSENT_PROVEN`, modo X3 de dos contendientes correlacionados por `requestId` y tx, `hostsCurrent()` (identidad frente a `game.scenes.get`/`game.actors.get`, Q-2), export y restauración por identidad |
+| S-READ | `docs/runtime/g3b1-cert-snippets/S-READ-reader-gm-b.md` | GM-B | Lector de solo lectura: Scene flags Authority/Public y `groundCommandReceipts`, setting `mtrol.tradeRuntime` (reserva `ground:<tx>`), Actor/Item fuente con huella, checkpoints TC, Primary efectivo, oráculo `oracleState`, IDs vinculados a la corrida, listas iniciales enumeradas de BASELINE (tx, receipts, Authority/Public, reservas) y `newSinceBaseline`, fuente `EXACT`/`CHANGED`/`ABSENT_PROVEN`/`UNREADABLE`/`UNBOUND`/`ABSENT_UNPROVEN`, `freshProof` (frescura acreditada, no etiqueta), digests para APPLY_THEN_THROW y F12-a, hooks pasivos |
+| S-P1 | `docs/runtime/g3b1-cert-snippets/S-P1-emitter-p1.md` | P1 | Observador de `socket.emit` (paso transparente), observador de respuestas, CIM correlacionado (`GROUND_GM_REQUIRED`) + constatación de la instancia del adaptador (Q-3), `captureIntent` previo al envío, envío por `createGroundDropCanvasHandler` con tx fijo, `resendIntent` por `requestPrimaryGM` (§12.11.1), corte F14 preservado (`recoverCut`) |
 
 Reglas comunes en `docs/runtime/g3b1-cert-snippets/README.md`. Las referencias [H] de cada hook figuran en la cabecera de cada snippet.
 
-**Secuencia estándar de un bloque A+C (resumen):** `LQ` → `status` → (restore §6.2 si corresponde) → `prepare --unpause` → `LQ` → baseline (§7.2) → S-READ `begin`/`watch` en GM-B → S-PRIM `begin`/`arm` en GM-A (y S-P1 si el caso lo autoriza) → inducción → observaciones BOUNDARY / intermedias → (relevo o reload según el caso) → POST_RECOVERY y FINAL → export de todos los registros → `restore()` o destrucción de la pestaña → `LQ` → `status`.
+**Secuencia estándar de un bloque A+C (resumen):** `LQ` → `status` → (restore §6.2 solo con el permiso de §4.8) → `prepare --unpause` → `LQ` → S-READ `begin` (IDs de la corrida) y baseline (§7.2, listas iniciales) → `watch` en GM-B → S-PRIM `begin`/`arm` en GM-A (`arm` verifica `hostsCurrent()`) (y S-P1 si el caso lo autoriza: `begin` → `loadAdapter` con CIM → `captureIntent`) → inducción → observaciones BOUNDARY / intermedias → (relevo o reload según el caso) → POST_RECOVERY y FINAL → export de todos los registros → `restore()` o destrucción de la pestaña → `LQ` → `status`.
 
-## 16. Puntos que requieren confirmación de Codex
+## 16. Puntos de Codex: dictamen (QA 2026-12-18) y tratamiento en v1.1
 
-| ID | Punto | Efecto si no se confirma |
-|---|---|---|
-| Q-1 | [H] La escritura del ledger (`settings.set(tradeRuntime)`) no pasa por `persistAtBoundary`: la guarda corre dentro del `mutator` y la escritura después de que éste resuelve (`shared-reservation-ledger.js:379`; `trade-runtime-repository.js:116`, `:126–131`). Para HOLD no cambia nada (no hay despacho). Se registra porque R2.1 B.2 describe la guarda "inmediatamente antes, sin `await` intermedio" | Solo afecta a F13-a{k}.2, que ya es BLOCKED |
-| Q-2 | Los wrappers se instalan sobre la **instancia** (Scene de la corrida, Actor fuente, `game.settings`, `game.socket`) y `globalThis.fromUuid`; el código resuelve esas mismas instancias (`ground-commands.js:437–438`, `:446`; `ground-receipt-scope.js:54`). Confirmar que Foundry 14.365 no recrea la instancia de Scene/Actor en un update | Si se recrea, el caso afectado queda BLOCKED (`restore()` lo detecta por identidad) |
-| Q-3 | CIM de S-P1: importar `/systems/mtrol/scripts/core/socket-requests.js` y `/systems/mtrol/scripts/ground/ground-drop-adapter.js` debe resolver a la instancia ya cargada; el control con `mtrolGroundInspect` (denegado a jugadores, sin efectos) lo acredita para `socket-requests.js`. Confirmar que el import del adaptador no crea una segunda instancia de `ground-commands.js`/`runtime-foundation.js` | X1–X3, F12 y F14 quedan BLOCKED |
-| Q-4 | F14: P1 (jugador) recibe `updateScene` con `flags.mtrol.groundCommandReceipts` de `Runtime`, y navegar P1 a `about:blank` equivale al cierre de la pestaña (desconexión del socket) | F14 BLOCKED si no hay ventana observable |
-| Q-5 | Una corrida puede acreditar F{x} y F13-a{k}.1 (y X5 con F13-a3) si contiene todas las evidencias de ambos, emitiendo dos veredictos | Si no se acepta, se ejecutan por separado (más restores) |
-| Q-6 | Drop iniciado por el propio Primary GM-A: el adaptador emite a sí mismo (`ground-drop-adapter.js:52`; `socket-requests.js:68–76`). La corrida válida de GM se hace desde GM-B; el caso GM-A queda como observación | Sin efecto en la matriz |
-| Q-7 | Digest de APPLY_THEN_THROW: se compara la proyección `{revision, registro del tx}` del `arg` con la relectura de GM-B. Si Foundry fusiona objetos en `setFlag` (merge en servidor) y el `arg` elimina claves, el digest diferiría → BLOCKED (fail-closed) | Falsos BLOCKED posibles, nunca falsos PASS |
-| Q-8 | Auxiliares de fixture para F0 (`G-EQ`, `G-Q2`, `G-SYN`): no figuran en el fixture de R2.1; se exige decisión expresa para incluirlos en la baseline | F0-R2/R3/R4 BLOCKED |
-| Q-9 | Restore en frío manual con `robocopy /MIR` sobre el mundo autorizado (PLAT-01A no tiene `restore`) y verificación por manifiesto antes y después | Sin aprobación, solo se ejecutan casos sin efectos durables (F0-R) |
-| Q-10 | F15-c: cerrar la pestaña de GM-A entre `stop` y `start` para destruir el contexto con HOLD | F15-c BLOCKED |
-| Q-11 | `docs/runtime/plat01a-usage.md:59` indica borrar a mano un `.recover` huérfano; este procedimiento lo prohíbe bajo el TEE (§2.8, §5.3) | Sin efecto: prevalece la regla más restrictiva |
+| ID | Punto (v1.0) | Dictamen de Codex | Tratamiento en v1.1 |
+|---|---|---|---|
+| Q-1 | La escritura del ledger (`settings.set(tradeRuntime)`) no pasa por `persistAtBoundary`: la guarda corre dentro del `mutator` y la escritura después | Confirmado el `await`. HOLD no despacha. Protección del escritor vivo sin acreditar; reproducción B-P1-01 | Excepción de autoridad del ledger documentada (§1, §9 W4/W9/W19 y nota b, §9.1) y aplicada a F1-a, F1-b, F3, F8-b, F9-a/b, F13-a2/a8, X4, X5. F13-a{k}.2 BLOCKED (todas). Sin CAS ni fencing servidor. Referencia a `LEDGER-AUTH-01`; motor derivado a MASTER |
+| Q-2 | Wrappers sobre la **instancia** (Scene, Actor, `game.settings`, `game.socket`, `globalThis.fromUuid`); confirmar que 14.365 no recrea Scene/Actor en un update | Condicional a V14.365. `restore` comparaba el método del objeto guardado, no la instancia vigente. Comparar además `game.scenes.get` y `game.actors.get` con los hosts retenidos. Sin identidad, BLOCKED | S-PRIM `hostsCurrent()`: compara `game.scenes.get(sceneId)`, `game.actors.get(actorId)`, `game.settings`, `game.socket` con los hosts retenidos; se invoca al armar, en cada snapshot BOUNDARY/FINAL y dentro de `restore()`. Discrepancia → `HOST_IDENTITY_MISMATCH`, caso BLOCKED (§14.1) |
+| Q-3 | CIM de S-P1 con `mtrolGroundInspect` | CIM insuficiente: aceptaba cualquier `ok:false` distinto de timeout, y sin GM `socket-requests.js:30–40` devuelve eso sin emitir. Exigir denegación `GROUND_GM_REQUIRED` correlacionada con solicitud y respuesta reales y constatar la instancia del adaptador antes de usarla | S-P1 `loadAdapter`: exige `SOCKET_OUT` `mtrolGroundInspect` con `requestId` R, `SOCKET_RESP` del mismo R con `reasonCode === "GROUND_GM_REQUIRED"` (`ground-commands.js:119–128`; propagado por `sockets.js:62–84`) y respuesta de `requestPrimaryGM` igual; luego constata la instancia del adaptador (§15, S-P1). Si no, BLOCKED |
+| Q-4 | F14: P1 recibe `updateScene` del receipt; navegar a `about:blank` equivale a cerrar la pestaña | Navegar solo vale si GM-A confirma USER disconnected antes de RESPONSE_OUT y existe TC no terminal al corte. CUT es local a P1: preservarlo fuera de la página antes de perder contexto y exigir observación propia de GM-B. Si no, BLOCKED | §12.13: las tres evidencias obligatorias; `CUT` en consola preservada y `sessionStorage` antes de navegar (`recoverCut()`); S-READ registra el estado del tx en `WATCH userConnected` |
+| Q-5 | Una corrida puede acreditar F{x} y F13-a{k}.1 (y X5 con F13-a3) | Sí, con evidencia completa y veredictos independientes; sin duplicar recuento de escrituras ni confundir causas | §12.12 actualizado |
+| Q-6 | Drop iniciado por el propio Primary GM-A | Sí al control GM-B. GM-A solo observación | §3.5 actualizado; sin efecto en la matriz |
+| Q-7 | Digest de APPLY_THEN_THROW por proyección `{revision, registro del tx}` | Aceptable con revisión, tx, entidad y transición exactas; diferencia o atribución incierta bloquea. Exceptuar el digest débil de delete (B-P1-04). Para F12-a exigir receipt existente `completed` y éxito del mismo Ground además del hash | §10.2; digest de delete solo con `ABSENT_PROVEN` (S-READ/S-PRIM); `confirmDurable` exige receipt existente, `completed`, respuesta retenida `ok: true` y mismo `groundId`, además del digest (S-PRIM) |
+| Q-8 | Auxiliares `G-EQ`, `G-Q2`, `G-SYN` | Requieren aprobación expresa de baseline; sin ella F0-R2/R3/R4 BLOCKED | §4.10, §7.1, §14.3 |
+| Q-9 | Restore en frío con `robocopy /MIR` y verificación por manifiesto | No autorizar el espejo actual (B-P1-03) | §6.2 reescrito (identidad y hash del manifiesto contra el acta, inventario no vacío y exacto en ambos sentidos, rutas confinadas sin enlaces, destino revalidado, salida de copia y verificación posterior) y **compuerta**: sin permiso separado no se ejecuta ningún restore (§4.8) |
+| Q-10 | F15-c: cerrar GM-A entre `stop` y `start` | Sí al orden parada confirmada → destrucción de GM-A → arranque, sin reanudar HOLD. F15-c solo persistencia limpia. No instalar S-P1 para F15-c | §12.14 corregido ("export de S-PRIM y S-READ"); §3.3 excluye F15-c de S-P1 |
+| Q-11 | `plat01a-usage.md:59` indica borrar a mano un `.recover` huérfano | Prevalece la prohibición de borrar `.recover` bajo TEE. Bloquear y escalar | §2.8 y §5.3: nunca se borra; se bloquea y se escala |
 
 ## 17. Registro de cambios
 
 | Versión | Fecha | Cambio |
 |---|---|---|
 | 1.0 | 2026-12-18 | Versión inicial (DEC-R2-03, solo redacción). Incorpora R2.1 frente B y R2.2 G1–G3 y §6. Estado PROCEDURE_READY_FOR_QA; no ejecutado |
+| 1.1 | 2026-12-18 | R2 (G3B1-CERT-01 R2, autorizado por Dirección): corrige **exclusivamente** los hallazgos de QA de procedimiento de Codex (sección B). Solo documentación; sin cambios de motor. Snippets `g3b1-snippets/2`. Estado PROCEDURE_READY_FOR_QA; no ejecutado |
+
+### 17.1 Mapa hallazgo → cambio (v1.1)
+
+| Hallazgo Codex | Cambio | Dónde |
+|---|---|---|
+| **B-P1-01** frontera local del ledger | Excepción de autoridad del ledger: guarda dentro del mutador asíncrono, escritura tras `await`, sin revalidación al despachar, `tradeRuntime` fuera de `persistAtBoundary`; sin extrapolar la guarda de `Scene#setFlag`; F13-a{k}.2 BLOCKED (todas; R8/R9 no cubren k = 2, 8); sin CAS ni fencing servidor; referencia a `LEDGER-AUTH-01`; clasificación de escrituras del ledger cerca de un relevo | §1 (garantía), §4.7, §9 (W4, W9, W19, nota b), **§9.1**, §12.2 (F1-a, F1-b), §12.4 (F3), §12.9 (F8-b, F9-a/b), §12.12 (a2, a8, F13-a{k}.2), §13 (X4, X5), §16 Q-1 |
+| **B-P1-02** replay imposible tras borrar la fuente | Intent real capturado antes del envío (`captureIntent`, `INTENT_CAPTURED`); reenvío por el servicio real `requestPrimaryGM(GROUND_SOCKET_ACTION.DROP, intent, {transactionId})` (`ground-drop-adapter.js:51–55`; `socket-requests.js:24–78`) con mismo tx y payload; F12-c varía solo una posición válida; nunca se recrea el Item; exige entrada al Primary y resultado del receipt; sin autorización → BLOCKED | §3.3, §4.9, **§12.11** (F12-b, F12-c, **§12.11.1**), §12.13 (F14), §13 (X2), §14.3; S-P1 |
+| **B-P1-03** restore sin verificación exacta | Identidad y hash del manifiesto contra el acta; inventario no vacío y exacto en ambos sentidos; rutas canónicas confinadas sin enlaces/reparse; destino revalidado justo antes; incertidumbre → bloqueo antes de copiar; salida de `robocopy` ∈ {0–3} y verificación posterior exacta; **compuerta Q-9** (no autorizado, permiso separado) | §4.8, §5.1, §6.1, **§6.2**, §8.1 |
+| **B-P1-04** evidencia de lectura falsa | Digest de delete solo con `ABSENT_PROVEN` (Actor y colección legibles, IDs vinculados, presencia previa exacta); estados `UNREADABLE`/`UNBOUND`/`ABSENT_UNPROVEN`; sin evidencia no se confirma el retorno perdido; BASELINE con listas iniciales enumeradas y `newSinceBaseline`; frescura acreditada por `freshProof` (no etiqueta) | §7.2, §8.2, §10.2, §11.2, §12.5 (F4-b), §14.1; S-READ, S-PRIM |
+| **B-P2-05** inventario 79 vs 80 | F1–F5 = 10 (no falta ninguna unidad frente a R2.1 §5.1); total 79 = 67 evaluables + 12 BLOCKED por diseño | §14.5 |
+| **B-P2-06** X3 invalida su evidencia | Solo en X3: dos contendientes previstos correlacionados por `requestId` y tx; tercer tx → BLOCKED; exactamente una reserva ganadora y cero efectos del perdedor; `TX_AMBIGUOUS` se mantiene en todos los demás casos | §13 (X3), §14.1; S-PRIM (modo X3) |
+| **Q-1…Q-11** | Dictámenes incorporados tal como los escribió Codex | §16 (columna "Tratamiento en v1.1") |
+| **Controles y límites** (LQ) | `ItemNotFoundException` tras detectar presencia → `UNREADABLE` `AFTER_PRESENT` (bloquea); solo la ausencia inicial acredita ABSENT | §5.2, §5.3 |
