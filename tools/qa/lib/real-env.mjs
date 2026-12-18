@@ -301,15 +301,17 @@ export function openCdpSession(wsUrl, { timeoutMs = 15000, confirmTimeoutMs = 50
         if (r?.exceptionDetails) throw typed("PROTOCOL", r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "excepción");
         return r?.result?.value;
       },
-      close() {
+      // R7 (A-P1-01): close({confirmTimeoutMs}) acepta el presupuesto del escenario para esta confirmación.
+      close({ confirmTimeoutMs: closeBudgetMs } = {}) {
         if (closePromise) return closePromise;
+        const budgetMs = Number.isFinite(closeBudgetMs) && closeBudgetMs > 0 ? closeBudgetMs : confirmTimeoutMs;
         closePromise = new Promise(res => {
           const already = closeState.closed;
           closeState.requested = true;
           closeState.requestedAt = Date.now();
           if (already) { res(snapshot()); return; } // PREMATURE_DISCONNECT u OPEN_FAILED: el pedido no lo convierte en limpieza
           resolveClose = res;
-          confirmTimer = setTimeout(() => { if (!closeState.closed) closeState.kind = "CLOSE_UNCONFIRMED"; finishClose(); }, confirmTimeoutMs);
+          confirmTimer = setTimeout(() => { if (!closeState.closed) closeState.kind = "CLOSE_UNCONFIRMED"; finishClose(); }, budgetMs);
           fail(typed("CLOSED", "CDP cerrado"));
           try { ws.close(); } catch { /* el plazo de confirmación decide */ }
         });

@@ -224,11 +224,12 @@ const probeOk = (res, nonce) => !!res && typeof res === "object" && res.fnPresen
 
 // Cierre confirmado (A-S1): sólo REQUESTED_CLOSE_CONFIRMED cuenta como cierre. close() debe devolver una promesa que
 // resuelve con closeState; sin ella, o sin resolución dentro del plazo de respaldo, CLOSE_UNCONFIRMED.
-async function closeConfirmed(env, s, backstopMs, pollMs) {
+async function closeConfirmed(env, s, backstopMs, pollMs, budgetMs) {
   const current = () => { try { return plain(s?.closeState) ?? {}; } catch { return {}; } };
   if (!s) return { kind: "OPEN_FAILED" };
   let p;
-  try { p = s.close(); } catch (error) { return { ...current(), kind: isPremature(current()) ? "PREMATURE_DISCONNECT" : "CLOSE_UNCONFIRMED", error: errInfo(error) }; }
+  // R7 (A-P1-01): el presupuesto configurado del escenario viaja al adaptador (close({confirmTimeoutMs})).
+  try { p = Number.isFinite(budgetMs) ? s.close({ confirmTimeoutMs: budgetMs }) : s.close(); } catch (error) { return { ...current(), kind: isPremature(current()) ? "PREMATURE_DISCONNECT" : "CLOSE_UNCONFIRMED", error: errInfo(error) }; }
   if (!p || typeof p.then !== "function") {
     const st = current();
     return { ...st, kind: isPremature(st) ? "PREMATURE_DISCONNECT" : "CLOSE_UNCONFIRMED", note: "close() sin promesa de confirmación (contrato A-S1 ausente)" };
@@ -241,6 +242,12 @@ async function closeConfirmed(env, s, backstopMs, pollMs) {
   if (!done || !st || typeof st !== "object" || typeof st.kind !== "string") return { ...current(), kind: "CLOSE_UNCONFIRMED", note: "sin confirmación dentro del plazo" };
   const out = plain(st);
   if (out.kind === "REQUESTED_CLOSE_CONFIRMED" && !(out.closed === true && out.requested === true)) return { ...out, kind: "CLOSE_UNCONFIRMED", note: "closeState incoherente" };
+  // Puntualidad (R7, A-P1-01): el plazo de respaldo no la acredita; sólo closedAt − requestedAt ≤ presupuesto configurado.
+  if (out.kind === "REQUESTED_CLOSE_CONFIRMED" && Number.isFinite(budgetMs)) {
+    const lag = Number.isFinite(out.closedAt) && Number.isFinite(out.requestedAt) ? out.closedAt - out.requestedAt : null;
+    if (lag == null || lag < 0 || lag > budgetMs) return { ...out, kind: "CLOSE_UNCONFIRMED", budgetMs, note: lag == null ? "cierre sin requestedAt/closedAt legibles (puntualidad no probada)" : `cierre fuera de plazo (${lag} ms > ${budgetMs} ms)` };
+    return { ...out, budgetMs };
+  }
   return out;
 }
 
@@ -289,7 +296,7 @@ class Instruments {
       const args = Array.isArray(p?.args) ? p.args : null;
       if (!args || !args.length) return;
       const tag = args[0]?.value;
-      if (tag === BARRIER_TAG) { this.markers.push({ stream, seq: ++this.seq, runId: args[1]?.value ?? null, markerStream: args[2]?.value ?? null, nonce: args[3]?.value ?? null }); return; }
+      if (tag === BARRIER_TAG) { this.markers.push({ stream, seq: ++this.seq, at: this.env.clock.now(), runId: args[1]?.value ?? null, markerStream: args[2]?.value ?? null, nonce: args[3]?.value ?? null }); return; }
       if (tag !== TRACE_TAG) return;
       let record;
       try { record = JSON.parse(String(args[1]?.value)); } catch { record = undefined; }
@@ -367,22 +374,40 @@ class Instruments {
   visibleSince(mark) { return this.visibility.filter(v => v.seq > mark && v.state !== "hidden" && !v.afterCutoff); }
   tracesSince(mark) { return this.traces.filter(t => t.seq > mark); }
   traceSessions() { return this.sessions.filter(r => r.role === "trace" && r.s); }
-  // Cierre de cada flujo de traza por su marcador único (sin reintento), dentro de confirmTimeoutMs.
+  // Cierre de cada flujo de traza por su marcador único (sin reintento), dentro de confirmTimeoutMs (R7, A-P1-01):
+  // el plazo de cada barrera empieza ANTES de su despacho; la espera del evaluate y del marcador está acotada por
+  // ese plazo; se registra despacho y llegada por flujo y sólo cuenta un marcador llegado en ≤ confirmTimeoutMs.
   async closeStreams(confirmTimeoutMs) {
-    const want = {};
+    const budget = Number(confirmTimeoutMs);
+    const want = {}, timing = {};
+    const find = stream => this.markers.find(m => m.stream === stream && m.runId === this.runId && m.markerStream === stream && m.nonce === want[stream]) ?? null;
+    const waitUntil = async (cond, deadline) => {
+      for (let i = 0; i < 5 && !cond(); i++) await null;
+      while (!cond() && this.env.clock.now() < deadline) await this.env.clock.sleep(this.pollMs);
+    };
     for (const rec of this.traceSessions()) {
       const nonce = `${this.runId}:barrier:${rec.stream}`;
       want[rec.stream] = nonce;
-      try { await rec.s.evaluate(barrierExpr({ runId: this.runId, stream: rec.stream, nonce })); } catch { /* el plazo decide */ }
+      const dispatchAt = this.env.clock.now();
+      const deadline = dispatchAt + budget;
+      timing[rec.stream] = { dispatchAt, deadline, arrivedAt: null, budgetMs: budget };
+      let settled = false;
+      try { Promise.resolve(rec.s.evaluate(barrierExpr({ runId: this.runId, stream: rec.stream, nonce }))).then(() => { settled = true; }, () => { settled = true; }); } catch { settled = true; }
+      await waitUntil(() => settled || !!find(rec.stream), deadline);
     }
-    const find = stream => this.markers.find(m => m.stream === stream && m.runId === this.runId && m.markerStream === stream && m.nonce === want[stream]) ?? null;
-    const deadline = this.env.clock.now() + confirmTimeoutMs;
-    while (true) {
-      const found = { P1: find("P1"), Primary: find("Primary") };
-      const missing = ["P1", "Primary"].filter(k => !found[k]);
-      if (!missing.length || this.env.clock.now() >= deadline) return { found, missing };
-      await this.env.clock.sleep(this.pollMs);
+    const streams = ["P1", "Primary"];
+    const last = Math.max(...streams.map(k => timing[k]?.deadline ?? -Infinity));
+    await waitUntil(() => streams.every(k => find(k)), Number.isFinite(last) ? last : this.env.clock.now());
+    const found = {}, missing = [], late = [];
+    for (const k of streams) {
+      const m = find(k), t = timing[k];
+      if (m && t) t.arrivedAt = m.at;
+      const onTime = !!m && !!t && Number.isFinite(budget) && Number.isFinite(m.at) && m.at - t.dispatchAt <= budget;
+      found[k] = onTime ? m : null;
+      if (!m) missing.push(k);
+      else if (!onTime) { late.push(k); missing.push(k); }
     }
+    return { found, missing, late, timing };
   }
   // VIS_CUTOFF (R2.2 A1.3.3): tras ambos marcadores, lectura final por S1 con el oyente todavía activo.
   async visCutoff(hiddenMark, markers) {
@@ -408,7 +433,7 @@ class Instruments {
     return ok;
   }
   // Retirada (A.1, en finally): control nonceC → removeBinding → negativo nonceR → VIS_OFF → trazas → cierres.
-  async teardown(backstopMs) {
+  async teardown(backstopMs, budgetMs) {
     const out = { binding: null, visOff: null, traceRestored: true, sessions: [], ok: false };
     const b = this.restores.get("binding");
     const probes = { C: null, remove: null, R: null };
@@ -423,7 +448,7 @@ class Instruments {
       const r = this.restores.get(rec.name);
       if (r) out.traceRestored = (await this.runRestore(r)) && out.traceRestored;
     }
-    for (const rec of this.sessions) if (!rec.closeState) rec.closeState = await closeConfirmed(this.env, rec.s, backstopMs, this.pollMs);
+    for (const rec of this.sessions) if (!rec.closeState) rec.closeState = await closeConfirmed(this.env, rec.s, backstopMs, this.pollMs, budgetMs);
     out.sessions = this.sessions.map(r => ({ name: r.name, profile: r.profile, targetId: r.targetId ?? null, ...r.closeState }));
     for (const s of out.sessions) if (s.kind !== "REQUESTED_CLOSE_CONFIRMED") this.errors.push({ what: s.name, error: `sesión CDP sin cierre confirmado (${s.kind})` });
     // I_BIND termina con el cierre confirmado de S1: recién entonces se clasifica el binding.
@@ -750,7 +775,7 @@ async function moveStep(env, run, def, rec) {
 // desde el rechazo → cierre de cada flujo por su marcador único → lectura final → recálculo único sobre
 // [marca, marcador de cada flujo] → VIS_CUTOFF. La barrera no prueba causalidad absoluta (OBSERVABILITY_LIMITATION).
 const traceUser = r => r.userId ?? r.initiatingUserId ?? r.requestingUserId ?? null;
-function recalcM3(run, def, mark, markers) {
+function recalcM3(run, def, mark, markers, timing = null) {
   const { cfg, binding: b, instruments } = run;
   const inWindow = t => !!markers[t.stream] && t.seq > mark && t.seq < markers[t.stream].seq;
   const win = instruments.traces.filter(inWindow);
@@ -761,7 +786,11 @@ function recalcM3(run, def, mark, markers) {
   const vals = own.filter(t => t.record.stage === "MOVEMENT_VALIDATE_RESULT");
   const contradicting = own.filter(t => COMMIT_STAGE.test(String(t.record.stage)) && !(typeof t.record.transactionId === "string" && run.txIds.has(t.record.transactionId)));
   const value = { pre: pres.length, val: vals.length, extra: Math.max(0, pres.length - 1) + Math.max(0, vals.length - 1), contradicting: contradicting.length,
-    malformed: malformed.length, markers: { P1: markers.P1?.seq ?? null, Primary: markers.Primary?.seq ?? null }, window: traceRows(win), result: "UNPROVEN" };
+    malformed: malformed.length, markers: { P1: markers.P1?.seq ?? null, Primary: markers.Primary?.seq ?? null }, mark,
+    // Ventana conservada con seq y flujo de cada fila (R7, A-P1-02): verifyRun re-deriva la cardinalidad desde acá.
+    window: win.map(t => ({ seq: t.seq, stream: t.stream, ...traceRows([t])[0] })),
+    barrier: Object.fromEntries(["P1", "Primary"].map(k => [k, timing?.[k] ? { dispatchAt: timing[k].dispatchAt, arrivedAt: markers[k]?.at ?? timing[k].arrivedAt ?? null, budgetMs: timing[k].budgetMs } : null])),
+    result: "UNPROVEN" };
   let ok = pres.length === 1 && vals.length === 1 && contradicting.length === 0 && malformed.length === 0;
   if (ok) {
     const [p] = pres, [v] = vals, pr = p.record, vr = v.record;
@@ -831,11 +860,11 @@ async function rejectStep(env, run, def, rec) {
   }
   // Cierre de flujos por marcador único (traza P1 y traza Primary), sin orden global entre conexiones.
   const streams = await instruments.closeStreams(run.ctx.timeouts.confirmTimeoutMs);
-  if (streams.missing.length) abort("REJECTION_UNPROVEN", "Sin marcador de cierre de flujo dentro de confirmTimeoutMs (sin reintento).", { step: def.id, markerTimeout: streams.missing, trace: rec.trace });
+  if (streams.missing.length) abort("REJECTION_UNPROVEN", "Sin marcador de cierre de flujo dentro de confirmTimeoutMs (sin reintento; llegada medida desde el despacho de la barrera).", { step: def.id, markerTimeout: streams.missing, markerLate: streams.late, barrier: streams.timing, trace: rec.trace });
   const d = await observe();
   if (d.some(r => !TERMINAL.has(r.status))) abort("SCENARIO_PENDING", "Transacciones pendientes tras el rechazo.", { step: def.id, receiptsDelta: d });
   // Recálculo único sobre la ventana completa: cualquier PREUPDATE/VALIDATE adicional o traza de commit invalida.
-  const m3 = recalcM3(run, def, mark, streams.found);
+  const m3 = recalcM3(run, def, mark, streams.found, streams.timing);
   rec.trace = m3.value.window;
   run.ev.record("M3_REJECTION", { step: def.id, target: { profile: run.mover.profile, targetId: run.mover.targetId }, value: m3.value });
   if (!m3.ok) abort("REJECTION_UNPROVEN", "Rechazo no demostrado en la ventana completa [marca, marcador de cada flujo] (traza adicional, contradictoria o ilegible).", { step: def.id, recalculation: m3.value });
@@ -1044,7 +1073,7 @@ function finishReport(env, config, { ctl, metrics, scenario, extraChecks }) {
   const checks = [...(Array.isArray(ctl.base?.checks) ? ctl.base.checks : []), ...extraChecks, ...lockChecks(scenario), ...failureChecks];
   // Verificador final (A.4): READY sólo si verifyRun recalcula todo el contenido obligatorio desde la evidencia.
   let verification;
-  try { verification = verifyRun(scenario.evidence); } catch (error) { verification = { ready: false, causes: [{ step: null, code: "NO_EVIDENCE", cause: `verifyRun lanzó: ${errInfo(error).message}` }], invalidated: [], contents: {} }; }
+  try { verification = verifyRun(scenario.evidence, { runId: scenario.runId }); } catch (error) { verification = { ready: false, causes: [{ step: null, code: "NO_EVIDENCE", cause: `verifyRun lanzó: ${errInfo(error).message}` }], invalidated: [], contents: {} }; }
   scenario.verification = verification;
   const invalidatedPass = [];
   for (const inv of verification.invalidated) {
@@ -1257,7 +1286,8 @@ export function readyGate(run, scenario) {
 async function cleanup(env, run, scenario, instruments) {
   const r = scenario.residual;
   const backstop = Math.max(Number(run.ctx.timeouts.confirmTimeoutMs) || 0, SESSION_CONFIRM_MS) + run.pollMs;
-  const t = await instruments.teardown(backstop);
+  const budget = Number(run.ctx.timeouts.confirmTimeoutMs);
+  const t = await instruments.teardown(backstop, Number.isFinite(budget) && budget > 0 ? budget : undefined);
   r.binding = t.binding;
   r.bindingStub = t.binding.stub ?? null;
   r.cdp = { scope: CDP_SCOPE, sessions: t.sessions };
@@ -1293,7 +1323,8 @@ async function cleanup(env, run, scenario, instruments) {
   scenario.visibility = instruments.visibility.map(({ at, state, initial, afterCutoff }) => ({ at, state, ...(initial ? { initial: true } : {}), ...(afterCutoff ? { afterCutoff: true } : {}) }));
   run.ev.record("CLEANUP", { step: "CLEANUP", phase: "CLEANUP", session: { id: instruments.vis?.name ?? null, contextId: instruments.ctxId },
     value: { binding: t.binding.state, bindingReasons: Array.isArray(t.binding.reasons) ? t.binding.reasons : [], stub: r.bindingStub, visOff: t.visOff === true, traceRestored: t.traceRestored === true,
-      sessions: t.sessions.map(x => ({ name: x.name, kind: x.kind })), blankAbsent: r.blankTabClosed === true, scope: CDP_SCOPE } });
+      sessions: t.sessions.map(x => ({ name: x.name, profile: x.profile ?? null, targetId: x.targetId ?? null, kind: x.kind,
+        requestedAt: x.requestedAt ?? null, closedAt: x.closedAt ?? null, budgetMs: x.budgetMs ?? null })), blankAbsent: r.blankTabClosed === true, scope: CDP_SCOPE } });
   const reader = run.primary ?? run.mover;
   if (reader && run.snapExpr) {
     // Procedencia: la lectura final pasa por la misma compuerta 5/5 que el resto de la corrida (si hubo vínculo).
@@ -1346,7 +1377,7 @@ async function cleanup(env, run, scenario, instruments) {
 // Recalcula una sola vez, al final, todo el contenido obligatorio para READY desde la evidencia congelada. No usa
 // el estado de los pasos: un paso COMPLETED_NO_ABORT sin su evidencia no es READY. Una contradicción posterior
 // (receipt adicional vinculado al trayecto de un paso) invalida ese paso.
-export function verifyRun(evidence) {
+export function verifyRun(evidence, { runId: expectedRunId = null } = {}) {
   const causes = [];
   const invalidated = [];
   const contents = {};
@@ -1410,7 +1441,100 @@ export function verifyRun(evidence) {
   }
   for (const inv of invalidated) { contents[inv.step.toLowerCase()] = false; causes.push({ step: inv.step, code: inv.code, cause: inv.cause }); }
   need("lock", one("LOCK_RELEASE", "LOCK")?.state === "RELEASED", "LOCK", "CLEANUP_UNCONFIRMED", "lock no RELEASED (sólo ENOENT acredita la liberación)");
+  verifyEquivalence(evidence, { cfg, moves, m3, cut, cl, res, f, expectedRunId }, (key, step, code, reason, cause) => {
+    contents[key] = false;
+    causes.push({ step, code, reason, cause });
+  });
   return { ready: causes.length === 0, causes, invalidated, contents };
+}
+
+// R7 (A-P1-02): equivalencia de la evidencia, no sólo conteo de filas. Cruza identidades esperadas con observadas
+// (3 sesiones distintas por perfil+targetId+id, 5 perfiles distintos esperados), runId y seq con su procedencia,
+// plazos (barreras y cierres ≤ confirmTimeoutMs), marcadores de M3 contra VIS_CUTOFF y re-deriva la cardinalidad
+// de M3 desde la ventana conservada. Cada contradicción tiene su causa específica (reason).
+const EVIDENCE_ORDER = [["RUN_CONFIG", null, "PRECONFIG"], ["LOCK_OWNERSHIP", "LOCK", "LOCK_IDENTITY"], ["PHASE0", "PHASE0", "PHASE0"], ["F_BASELINE", "F", "F"],
+  ["B_BLANK", "B", "B"], ["B_HIDDEN", "B", "B"], ["MOVE", "M1", "M1"], ["MOVE", "M2", "M2"], ["M3_CALL", "M3", "M3"], ["M3_REJECTION", "M3", "M3"],
+  ["VIS_CUTOFF", "M3", "M3"], ["V", "V", "V"], ["CLEANUP", "CLEANUP", "CLEANUP"], ["RESIDUAL", "RESIDUAL", "CLEANUP"], ["LOCK_RELEASE", "LOCK", "LOCK_DIAGNOSIS"]];
+function verifyEquivalence(evidence, { cfg, moves, m3, cut, cl, res, f, expectedRunId }, reject) {
+  const rows = evidence.filter(e => e && typeof e === "object");
+  const str = v => typeof v === "string" && v.length > 0;
+  const fin = Number.isFinite;
+  const budget = Number(cfg?.confirmTimeoutMs);
+  // runId: todas las filas ligadas a la corrida (la del informe si se conoce; si no, la de RUN_CONFIG).
+  const runId = str(expectedRunId) ? expectedRunId : rows.find(e => e.kind === "RUN_CONFIG")?.runId;
+  const foreign = rows.filter(e => !str(runId) || e.runId !== runId);
+  if (rows.length !== evidence.length || foreign.length) reject("provenance", "RUN", "NO_EVIDENCE", "RUN_ID_MISMATCH", `filas de evidencia no ligadas al runId de la corrida (${foreign.map(e => e.kind).join(", ") || "ilegibles"})`);
+  // seq estrictamente creciente, `at` no decreciente, y orden/fase coherentes con la procedencia (paso → fase).
+  let seqOk = rows.every((e, i) => Number.isInteger(e.seq) && (i === 0 || e.seq > rows[i - 1].seq));
+  const ats = rows.map(e => Date.parse(e.at));
+  if (!ats.every((t, i) => fin(t) && (i === 0 || t >= ats[i - 1]))) seqOk = false;
+  let prev = -Infinity;
+  for (const [kind, step, phase] of EVIDENCE_ORDER) {
+    const xs = rows.filter(e => e.kind === kind && (kind !== "MOVE" || e.step === step));
+    if (xs.length !== 1) continue;
+    const [x] = xs;
+    if (x.step !== step || x.phase !== phase || !(x.seq > prev)) seqOk = false;
+    prev = Math.max(prev, x.seq);
+  }
+  if (!seqOk) reject("provenance", "RUN", "NO_EVIDENCE", "SEQ_INCONSISTENT", "seq no estrictamente creciente o inconsistente con la procedencia (orden de pasos/fases)");
+  const tgt = (kind, step) => rows.find(e => e.kind === kind && (step === undefined || e.step === step))?.target ?? null;
+  const mover = tgt("MOVE", "M1"), primary = tgt("F_BASELINE", "F");
+  const sameT = (a, b) => !!a && !!b && str(a.profile) && str(a.targetId) && a.profile === b.profile && a.targetId === b.targetId;
+  const moverSteps = [tgt("B_HIDDEN", "B"), tgt("MOVE", "M2"), tgt("M3_CALL", "M3"), tgt("M3_REJECTION", "M3"), tgt("VIS_CUTOFF", "M3")];
+  const primarySteps = [tgt("V", "V"), tgt("RESIDUAL", "RESIDUAL")];
+  const idsOk = sameT(mover, mover) && sameT(primary, primary) && mover.profile !== primary.profile && moverSteps.every(t => sameT(t, mover)) && primarySteps.every(t => sameT(t, primary));
+  if (!idsOk) reject("provenance", "RUN", "NO_EVIDENCE", "TARGET_IDENTITY_MISMATCH", "targets de los pasos inconsistentes (P1 en B/M1–M3/VIS_CUTOFF, Primary en F/V/RESIDUAL)");
+  // Tres sesiones esperadas, distintas, por perfil+targetId+id; misma S1 (id y contextId) en B_HIDDEN, VIS_CUTOFF y CLEANUP.
+  if (cl) {
+    const obs = Array.isArray(cl.sessions) ? cl.sessions : [];
+    const expected = idsOk ? [[`trace@${mover.profile}`, mover], [`trace@${primary.profile}`, primary], [`visibility@${mover.profile}`, mover]] : null;
+    const names = obs.map(x => x?.name);
+    const sessOk = !!expected && obs.length === 3 && new Set(names).size === 3 &&
+      expected.every(([name, t]) => obs.filter(x => x?.name === name && x.profile === t.profile && x.targetId === t.targetId).length === 1);
+    const s1 = rows.filter(e => ["B_HIDDEN", "VIS_CUTOFF", "CLEANUP"].includes(e.kind)).map(e => e.session ?? {});
+    const s1Ok = s1.length === 3 && idsOk && s1.every(x => x.id === `visibility@${mover.profile}` && x.contextId != null && x.contextId === s1[0].contextId);
+    if (!sessOk || !s1Ok) reject("cleanup", "CLEANUP", "CLEANUP_UNCONFIRMED", "SESSION_IDENTITY_MISMATCH",
+      "sesiones observadas distintas de las tres esperadas (traza P1, traza Primary, visibilidad P1/S1) por perfil, targetId e id de sesión");
+    const late = obs.filter(x => !(fin(budget) && fin(x?.requestedAt) && fin(x?.closedAt) && x.closedAt - x.requestedAt >= 0 && x.closedAt - x.requestedAt <= budget));
+    if (late.length) reject("cleanup", "CLEANUP", "CLEANUP_UNCONFIRMED", "CLOSE_LATE", `cierre confirmado fuera de confirmTimeoutMs o sin tiempos legibles (${late.map(x => x?.name).join(", ")})`);
+  }
+  // Cobertura 5/5: los cinco perfiles esperados (F) distintos, y exactamente los mismos en RESIDUAL.
+  if (res) {
+    const want = Array.isArray(f?.clients) ? f.clients.map(c => c?.profile) : [];
+    const got = Array.isArray(res.clients) ? res.clients.map(c => c?.profile) : [];
+    const n = cfg?.profiles ?? PROFILE_COUNT;
+    const ok = want.length === n && new Set(want).size === n && want.every(str) && got.length === n && new Set(got).size === n && want.every(p => got.includes(p)) &&
+      (!idsOk || (want.includes(mover.profile) && want.includes(primary.profile)));
+    if (!ok) reject("residual", "RESIDUAL", "BINDING_DRIFT", "RESIDUAL_PROFILES_MISMATCH", "RESIDUAL sin los cinco perfiles esperados distintos (duplicados o ajenos)");
+  }
+  if (!m3) return;
+  // Marcadores de M3 cotejados con VIS_CUTOFF y con la marca de la ventana; llegada dentro del plazo.
+  const mk = m3.markers ?? {}, ck = cut?.markers ?? {};
+  const markersOk = Number.isInteger(m3.mark) && ["P1", "Primary"].every(k => Number.isInteger(mk[k]) && mk[k] > m3.mark && mk[k] === ck[k]);
+  if (!markersOk) reject("m3", "M3", "REJECTION_UNPROVEN", "M3_MARKER_MISMATCH", "marcadores de cierre de M3 inconsistentes con VIS_CUTOFF o con la marca de la ventana");
+  const b = m3.barrier ?? {};
+  const barrierOk = ["P1", "Primary"].every(k => fin(budget) && fin(b[k]?.dispatchAt) && fin(b[k]?.arrivedAt) && b[k].arrivedAt - b[k].dispatchAt >= 0 && b[k].arrivedAt - b[k].dispatchAt <= budget);
+  if (!barrierOk) reject("m3", "M3", "REJECTION_UNPROVEN", "BARRIER_LATE", "marcador de cierre de flujo sin despacho/llegada legibles o llegado fuera de confirmTimeoutMs");
+  // Cardinalidad re-derivada desde la ventana conservada (no desde los contadores derivados).
+  const win = Array.isArray(m3.window) ? m3.window : [];
+  if (!win.length) { reject("m3", "M3", "REJECTION_UNPROVEN", "M3_WINDOW_EMPTY", "ventana de M3 vacía: el rechazo no se puede re-derivar"); return; }
+  const binding = f?.binding ?? {};
+  const token = `Scene.${binding.sceneId}.Token.${binding.tokenId}`;
+  const txs = new Set([moves.M1?.transactionId, moves.M2?.transactionId].filter(str));
+  const inside = win.every(r => r && Number.isInteger(r.seq) && ["P1", "Primary"].includes(r.stream) && Number.isInteger(m3.mark) && r.seq > m3.mark && Number.isInteger(mk[r.stream]) && r.seq < mk[r.stream]) &&
+    new Set(win.map(r => r.seq)).size === win.length;
+  const own = win.filter(r => r?.tokenUuid === token && (r.initiatingUserId === binding.userId || r.initiatingUserId == null));
+  const pres = own.filter(r => r.stage === "MOVEMENT_PREUPDATE_ENTER"), vals = own.filter(r => r.stage === "MOVEMENT_VALIDATE_RESULT");
+  const commits = own.filter(r => COMMIT_STAGE.test(String(r.stage)) && !(str(r.transactionId) && txs.has(r.transactionId)));
+  let winOk = inside && pres.length === 1 && vals.length === 1 && commits.length === 0 && m3.pre === 1 && m3.val === 1 && m3.extra === 0 && m3.contradicting === 0;
+  if (winOk) {
+    const [p] = pres, [v] = vals, to = moves.M1?.route?.to;
+    winOk = p.seq < v.seq && p.stream === "P1" && v.stream === "P1" && idsOk && p.profile === mover.profile && v.profile === mover.profile &&
+      p.initiatingUserId === binding.userId && v.initiatingUserId === binding.userId && !!cfg && !!to &&
+      p.originX === cfg.originX && p.originY === cfg.originY && p.destinationX === to.x && p.destinationY === to.y &&
+      v.allowed === false && v.reason === "MOVEMENT_INSUFFICIENT" && v.distance === 1;
+  }
+  if (!winOk) reject("m3", "M3", "REJECTION_UNPROVEN", "M3_WINDOW_CONTRADICTION", "la ventana conservada de M3 no re-deriva exactamente un PREUPDATE y un VALIDATE de rechazo de P1 dentro de [marca, marcador del flujo]");
 }
 
 export const _internal = { STEP_IDS, StepAbort, hasGrant, recalcM3, diagnoseLock, proveLockOwnership };
