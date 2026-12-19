@@ -696,7 +696,7 @@ test("HUD-01 R2 DEC-08: Dharma cancelado o acción no elegible no ejecuta la acc
   assert.equal(noDice.sheet.calls.length, 0);
 });
 
-test("HUD-01 R2 guardrail: la fórmula de atributo y las claves Dharma replican la plantilla de la hoja", () => {
+test("HUD-01 R2 guardrail: la fórmula de atributo (vía preparación común API-01) y las claves Dharma replican la plantilla de la hoja", () => {
   const template = source("templates/actors/personaje-sheet.html");
   for (const attribute of model.ACTION_HUD_ATTRIBUTES) {
     assert.ok(template.includes(`data-mtrol-action-key="attribute:${attribute}" data-mtrol-formula="1d10 + {{system.atributos.${attribute}}}"`), attribute);
@@ -705,7 +705,10 @@ test("HUD-01 R2 guardrail: la fórmula de atributo y las claves Dharma replican 
   const sheet = source("scripts/sheets/actors/personaje-sheet.js");
   assert.match(sheet, /_getDharmaActionControl\(event\) \{\s*return event\?\.currentTarget\?\.closest\?\.\("\.mtrol-dharma-action"\)/);
   assert.match(sheet, /this\._mtrolPreparedDharmaSpends = new Map\(\)/);
-  assert.match(sheet, /const formula = `1d10 \+ \$\{valor\}`;/);
+  // API-01 (Dirección 19/12): la hoja ya no replica el literal; consume la preparación pura común,
+  // cuya fórmula base de atributo es la misma que la plantilla (`1d10 + {{system.atributos.X}}`).
+  assert.match(sheet, /const formula = prepareActionEvaluation\(\{ actor: this\.actor, attribute: attr \}\)\.formula\.effective;/);
+  assert.match(source("scripts/actions/action-evaluation.js"), /baseFormula = `1d10 \+ \$\{value\}`;/);
   assert.match(sheet, /selectDharmaSpendForRoll\(\{/);
 });
 
