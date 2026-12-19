@@ -5,6 +5,7 @@ import {
   isMtrolObject,
   normalizeEquippedFlag
 } from "../items/item-invariants.js";
+import { createItemTransferSnapshot, reconstructItemTransferData } from "../items/item-transfer-data.js";
 import { transactionCoordinator } from "../runtime/runtime-foundation.js";
 import { authorityService } from "../core/authority-service.js";
 import { sharedReservationLedger, tradeReceiptScope } from "./trade-runtime-repository.js";
@@ -68,24 +69,128 @@ function reservationMatches(session, participantKey, entry) {
   );
 }
 
-function transferableItemData(item, quantity) {
-  const data = clone(item.toObject?.() ?? item);
-  delete data._id;
-  delete data.id;
-  delete data.uuid;
-  delete data.parent;
-  delete data.actor;
-  delete data.ownership;
-  delete data.folder;
-  delete data.sort;
-  delete data._stats;
-  delete data.flags;
+// ST-H1: reconstrucción compartida (item-transfer-data.js) con lista cerrada de
+// cambios: cantidad, estado de uso a false, remapeo sólo de efectos
+// autorreferentes, metadatos de documento omitidos (salvo procedencia) y
+// marcas transitorias omitidas. slot, cooldown, procedencia y flags de
+// terceros viajan verbatim.
+const INCOMING_DATA_VERSION = 2;
 
-  data.system = clone(data.system ?? {});
-  data.system.cantidad = quantity;
-  data.system.equipado = false;
-  data.system.slot = "";
+function transferableItemData(item, quantity, destinationItemUuid) {
+  const snapshot = createItemTransferSnapshot(item);
+  const { data } = reconstructItemTransferData(snapshot, {
+    destinationItemUuid,
+    preserveProvenanceStats: true,
+    stripTransientFlags: true
+  });
+  // Sin system.cantidad y q = 1 se omite (misma regla que el snapshot Ground).
+  // La cantidad ya se validó contra la fuente en prepare.
+  if (Object.hasOwn(data.system, "cantidad") || quantity !== 1) data.system.cantidad = quantity;
   return data;
+}
+
+// FX-INV-3: _id destino determinista por (executionId, entryKey), elegido en
+// prepare y persistido en el plan antes de cualquier efecto.
+const ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+function hash53(text, seed) {
+  let h1 = 0xdeadbeef ^ seed;
+  let h2 = 0x41c6ce57 ^ seed;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+function base62(value, length) {
+  let rest = value;
+  let out = "";
+  for (let index = 0; index < length; index += 1) {
+    out += ID_ALPHABET[rest % 62];
+    rest = Math.floor(rest / 62);
+  }
+  return out;
+}
+
+function deterministicItemId(key, salt = 0) {
+  return base62(hash53(key, 1 + salt), 8) + base62(hash53(key, 7919 + salt), 8);
+}
+
+function chooseTargetItemId(executionId, entryKey, targetActor, taken) {
+  for (let salt = 0; salt < 32; salt += 1) {
+    const candidate = deterministicItemId(`${executionId}|${entryKey}`, salt);
+    if (!taken.has(candidate) && !targetActor.items?.get?.(candidate)) {
+      taken.add(candidate);
+      return candidate;
+    }
+  }
+  throw new Error("No se pudo elegir un id estable para el Item destino.");
+}
+
+function tradeMarkMatches(item, executionId, entryKey) {
+  const mark = item?.flags?.mtrol?.tradeTransfer;
+  return mark?.executionId === executionId && mark?.entryKey === entryKey;
+}
+
+function stateAmbiguous(message) {
+  const error = new Error(message);
+  error.reasonCode = "TRADE_STATE_AMBIGUOUS";
+  return error;
+}
+
+// v2: el crédito se localiza por el _id persistido y se acepta sólo con la
+// marca de esta ejecución (nunca por id solo).
+function creditedItemV2(entry, executionId, entryKey, checkpointItemId = null) {
+  // El id del checkpoint `credit:` es evidencia durable de lo creado; ambos
+  // candidatos exigen la marca de esta ejecución.
+  const item = entry.targetActor.items?.get?.(entry.targetItemId) ??
+    (checkpointItemId ? entry.targetActor.items?.get?.(checkpointItemId) : null) ?? null;
+  if (!item) return null;
+  if (!tradeMarkMatches(item, executionId, entryKey)) {
+    throw stateAmbiguous("El Item destino con el id del plan no lleva la marca de esta ejecución.");
+  }
+  return item;
+}
+
+const FIDELITY_IGNORED = [/^_id$/, /^flags\.mtrol\.tradeTransfer(?:\.|$)/, /^effects\.\d+\._id$/];
+
+function fidelityMismatch(expected, actual, path = "") {
+  if (expected && typeof expected === "object") {
+    if (!actual || typeof actual !== "object") return path || "<root>";
+    for (const key of Object.keys(expected)) {
+      const childPath = path ? `${path}.${key}` : key;
+      if (FIDELITY_IGNORED.some(pattern => pattern.test(childPath))) continue;
+      const mismatch = fidelityMismatch(expected[key], actual[key], childPath);
+      if (mismatch) return mismatch;
+    }
+    return null;
+  }
+  return Object.is(expected, actual) ? null : (path || "<root>");
+}
+
+function referencedByEquipment(actor, itemId) {
+  return Object.values(actor?.system?.equipamiento ?? {}).some(value =>
+    value === itemId || (value && typeof value === "object" && Object.values(value).includes(itemId))
+  );
+}
+
+function assertCreditFidelity(entry, credit) {
+  const current = entry.targetActor.items?.get?.(credit.id) ?? credit;
+  if (normalizeEquippedFlag(current.system?.equipado) || current.system?.equipadaCombate === true ||
+      referencedByEquipment(entry.targetActor, current.id)) {
+    throw new Error("El Item destino conserva referencias de equipamiento.");
+  }
+  if (entry.incomingDataVersion !== INCOMING_DATA_VERSION) return;
+  const mismatch = fidelityMismatch(entry.incomingData, current.toObject?.() ?? current);
+  if (mismatch) {
+    const error = new Error(`El Item destino no coincide con los datos transferidos (${mismatch}).`);
+    error.reasonCode = "TRADE_ITEM_FIDELITY_MISMATCH";
+    throw error;
+  }
 }
 
 function sourceSnapshot(item) {
@@ -124,7 +229,12 @@ function serializePlan(plan) {
       sourceQuantity: entry.sourceQuantity,
       remainingQuantity: entry.remainingQuantity,
       snapshot: clone(entry.snapshot),
-      incomingData: clone(entry.incomingData)
+      incomingData: clone(entry.incomingData),
+      ...(entry.incomingDataVersion === INCOMING_DATA_VERSION ? {
+        incomingDataVersion: entry.incomingDataVersion,
+        targetItemId: entry.targetItemId,
+        targetItemUuid: entry.targetItemUuid
+      } : {})
     }))
   };
 }
@@ -166,6 +276,7 @@ export async function prepareTradeTransferPlan({
     throw new Error("Ambas confirmaciones deben corresponder a la revisión vigente.");
   }
   if (typeof resolveActor !== "function") throw new Error("Falta el resolvedor de Actors.");
+  requiredString(executionId, "executionId");
 
   const actors = {};
   for (const key of PARTICIPANT_KEYS) {
@@ -181,6 +292,7 @@ export async function prepareTradeTransferPlan({
   }
 
   const entries = [];
+  const takenTargetIds = new Set();
   for (const participantKey of PARTICIPANT_KEYS) {
     const rivalKey = participantKey === "participantA" ? "participantB" : "participantA";
     const sourceActor = actors[participantKey];
@@ -210,7 +322,13 @@ export async function prepareTradeTransferPlan({
         throw new Error("La cantidad real ya no cubre la oferta.");
       }
 
+      const entryKey = `${entries.length}:${participantKey}:${item.uuid}`;
+      const targetItemId = chooseTargetItemId(executionId, entryKey, targetActor, takenTargetIds);
+      const targetItemUuid = `${targetActor.uuid}.Item.${targetItemId}`;
+      const incomingData = transferableItemData(item, quantity, targetItemUuid);
+      incomingData._id = targetItemId;
       entries.push({
+        entryKey,
         participantKey,
         sourceActor,
         targetActor,
@@ -219,7 +337,10 @@ export async function prepareTradeTransferPlan({
         sourceQuantity,
         remainingQuantity: sourceQuantity - quantity,
         snapshot: sourceSnapshot(item),
-        incomingData: transferableItemData(item, quantity)
+        incomingData,
+        incomingDataVersion: INCOMING_DATA_VERSION,
+        targetItemId,
+        targetItemUuid
       });
     }
   }
@@ -298,9 +419,7 @@ async function verifyCommittedPlan(plan, mutations) {
     if (!current || getItemQuantity(current) !== created.entry.quantity) {
       throw new Error("La cantidad final del Item destino no coincide con el plan.");
     }
-    if (normalizeEquippedFlag(current.system?.equipado) || String(current.system?.slot ?? "")) {
-      throw new Error("El Item destino conserva referencias de equipamiento.");
-    }
+    assertCreditFidelity(created.entry, current);
   }
 
   for (const actor of Object.values(plan.actors)) {
@@ -333,6 +452,7 @@ async function verifyPlanState(plan, checkpoints = {}, createdForEntry = new Map
     if (!credit || getItemQuantity(credit) !== entry.quantity) {
       throw new Error("La cantidad final del Item destino no coincide con el plan.");
     }
+    assertCreditFidelity(entry, credit);
   }
 }
 
@@ -403,17 +523,25 @@ export class TradeTransferCoordinator {
       sources: []
     };
     const createdForEntry = new Map();
+    const dispatchedV2 = [];
 
     try {
       for (const [index, entry] of plan.entries.entries()) {
         const entryKey = entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
         const checkpointName = `credit:${entryKey}`;
-        let created = transferredItem(
-          entry.targetActor,
-          plan.executionId,
-          entryKey,
-          existingCheckpoints[checkpointName]?.itemId
-        );
+        const v2 = entry.incomingDataVersion === INCOMING_DATA_VERSION;
+        let created = v2
+          ? creditedItemV2(entry, plan.executionId, entryKey, existingCheckpoints[checkpointName]?.itemId)
+          : transferredItem(
+            entry.targetActor,
+            plan.executionId,
+            entryKey,
+            existingCheckpoints[checkpointName]?.itemId
+          );
+        if (v2 && !created && existingCheckpoints[checkpointName]) {
+          // Crédito ya confirmado y ausente ahora: ausencia externa, nunca se recrea.
+          throw stateAmbiguous("El Item destino confirmado ya no está en el Actor.");
+        }
         const existedBefore = Boolean(created);
         if (!created) {
           const incomingData = clone(entry.incomingData);
@@ -426,10 +554,13 @@ export class TradeTransferCoordinator {
             sourceItemUuid: entry.item.uuid,
             quantity: entry.quantity
           };
+          if (v2) dispatchedV2.push({ entry, entryKey });
           [created] = await entry.targetActor.createEmbeddedDocuments(
             "Item",
             [incomingData],
-            { render: false, mtrolTradeExecutionId: plan.executionId }
+            v2
+              ? { keepId: true, render: false, mtrolTradeExecutionId: plan.executionId }
+              : { render: false, mtrolTradeExecutionId: plan.executionId }
           );
         }
         if (!created?.id) throw new Error("Foundry no devolvió el Item destino creado.");
@@ -497,6 +628,17 @@ export class TradeTransferCoordinator {
       };
       return result;
     } catch (cause) {
+      // ACK perdido del create v2: el Item pudo aplicarse sin retorno. Se relee
+      // por id + marca y, si es de esta ejecución, entra en el rollback dirigido.
+      for (const { entry, entryKey } of dispatchedV2) {
+        if (createdForEntry.has(entryKey)) continue;
+        const applied = entry.targetActor.items?.get?.(entry.targetItemId) ?? null;
+        if (!applied || !tradeMarkMatches(applied, plan.executionId, entryKey)) continue;
+        mutations.created.push({ actor: entry.targetActor, item: applied, entry });
+        const ids = mutations.createdByActor.get(entry.targetActor) ?? [];
+        ids.push(applied.id);
+        mutations.createdByActor.set(entry.targetActor, ids);
+      }
       let rollbackError = null;
       try {
         await rollbackMutations(mutations);

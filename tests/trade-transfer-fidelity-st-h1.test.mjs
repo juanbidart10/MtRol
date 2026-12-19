@@ -177,7 +177,8 @@ test("H1-09 oráculo de diff: sólo cambian rutas de la lista cerrada; mutación
     assert.ok(before.has(path), `ruta agregada: ${path}`);
   }
   // Mutación: cada hoja conservada del fixture viaja idéntica a la reconstrucción.
-  const conserved = [...before.keys()].filter(path => !allowedDiff(path) && path !== "system.cantidad" && path !== "system.equipado");
+  const conserved = [...before.keys()].filter(path => !allowedDiff(path) && !["type", "system.cantidad", "system.equipado"].includes(path));
+  assert.ok(conserved.length > 30, "la mutación cubre las hojas conservadas del fixture");
   for (const path of conserved) {
     const mutated = swordSource();
     const keys = path.split(".");
