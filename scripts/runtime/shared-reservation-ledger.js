@@ -38,7 +38,11 @@ export function reservationFingerprint({ domain, actorUuid, itemUuid, quantity, 
 }
 
 export class SharedReservationLedger {
-  constructor({ repository = null, now = () => Date.now(), authority = null } = {}) {
+  constructor({ repository = null, now = () => Date.now(), authority = null, isolatedTestDouble = false } = {}) {
+    // R3.1: `isolatedTestDouble` es un doble explícito de test aislado; nunca
+    // se declara en scripts/ (guardrail). No otorga autoridad: con un
+    // repositorio de producción la escritura sin scope sigue rechazándose.
+    this.isolatedTestDouble = isolatedTestDouble === true;
     this.repository = repository; this.now = now; this.authority = authority; this.reservations = new Map(); this.mutations = new Map(); this.quarantines = new Map(); this.ownerDeleteAuthorizations = new Map(); this.reservationGuards = new Map(); this.queue = Promise.resolve();
   }
   setAuthorityService(authority) { this.authority = authority; return this; }
@@ -404,10 +408,19 @@ export class SharedReservationLedger {
   // (AuthorityScope, p. ej. del pase de recovery) tiene prioridad; con
   // `authorityContext` se valida contra el servicio configurado o, si falta, el
   // servicio por defecto (fallo cerrado) y contra la identidad local: sólo el
-  // Primary firmante puede escribir. Sin contexto ni scope: contrato ordinario.
+  // Primary firmante puede escribir. Sin contexto ni scope: rechazo AUTHORITY_CONTEXT_REQUIRED (R3.1).
   #scopeFor({ authorityContext = null, authority = null } = {}) {
     if (authority instanceof AuthorityScope) return authority;
-    if (!authorityContext) return null;
+    // R3.1 (Q-C4): toda mutación del ledger es autoritativa. Sin AuthorityScope
+    // ni authorityContext se rechaza aquí, antes de encolar y de persistir. La
+    // excepción sin contexto del repositorio NO aplica al ledger.
+    if (!authorityContext) {
+      if (this.isolatedTestDouble) return null;
+      throw new AuthorityBoundaryError(
+        "Mutación del ledger sin AuthorityScope ni contexto de autoridad del Primary.",
+        "AUTHORITY_CONTEXT_REQUIRED"
+      );
+    }
     const service = this.authority ?? defaultAuthorityService;
     // Sin el constructor: la forma del contexto la valida el propio servicio
     // (mismo criterio que antes), no el scope.

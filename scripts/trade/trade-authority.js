@@ -626,7 +626,7 @@ export async function recoverTradeTransactionsAuthoritative() {
     draft.recovery.lastRunAt = Date.now();
     draft.recovery.lastResult = required.length ? "recovery-required" : "recovered";
     draft.recovery.requiredTradeIds = required;
-  });
+  }, { legacyUnscopedWriter: "trade.recovery.marker" }); // R3.1: escritor legado H5 inventariado (opción B)
   return { recovered, required };
 }
 
