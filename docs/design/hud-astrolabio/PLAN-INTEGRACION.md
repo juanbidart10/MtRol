@@ -149,3 +149,108 @@ Cada fase es un commit RED + GREEN revisable por separado, con `npm test` y CI v
 | 4 | Paquete de QA runtime (procedimiento + evidencias) — ejecución BLOCKED hasta autorización. | 0,5 día |
 
 Total estimado: 3–4,5 días de implementación, sin contar runtime.
+
+---
+
+## Delta R1 · Resoluciones de Dirección D-01…D-13 (19/12/2026)
+
+Fuente: comentario de Dirección en PR #25 (`issuecomment 7872661969`, sobre `94b2369`). **Dictamen**: GO para remitir este plan a QA preventiva independiente de Codex; **NO-GO** para implementar, integrar, publicar o certificar runtime antes de sus gates. Este delta **no reescribe** las secciones 1–7: las enmienda por referencia. Donde el cuerpo y el delta difieran, prevalece el delta.
+
+**Preguntas abiertas de la sección 5: todas resueltas** por D-01…D-13 de abajo (la columna «Pregunta a Dirección» queda como histórico). Fase 0 de la sección 7 pasa a: «Resoluciones recibidas (R1) → QA preventiva de Codex de plan + Delta R1» (brief: `BRIEF-CODEX-QA-PREVENTIVA.md`).
+
+Numeración de tests: `T1`…`T12` = sección 6.1; `T13+` = nuevos de este delta. Todos RED → GREEN en `tests/hud-astrolabio-*.test.mjs` salvo indicación.
+
+### D-01 · Atajos: prevalece DEC-07
+- **Decisión**: 1–0, Alt+1/2/3, `[`/`]`, Alt+H vía `game.keybindings`, reasignables. Q–P y F1–F10 solo como opciones configurables compatibles con la gestión de conflictos de Foundry; sin captura global ni cambio automático de presets. W y demás reservadas no se pisan. La placa muestra el **binding efectivo** (HUD-02).
+- **Cambia**: §2 (placa de atajo), §3.1 (`action-hud-keybindings.js` deja de estar en «NO tocar» **solo** para exponer el binding efectivo / presets opcionales no por defecto; `action-hud-key-guard.js` sigue intocado), §4 (HUD-02 pasa a obligatorio en fase 3), fase 3.
+- **Tests**: T13 placa = `game.keybindings.get("mtrol", <acción>)` formateado (incluye reasignación y binding vacío → placa vacía, no número de ranura). T14 registro por defecto idéntico a DEC-07 (snapshot de `editable`); ningún default en Q–P/F1–F10. T15 atajos reservados: la tabla de defaults de Foundry v14 (W/A/S/D, Q/E, flechas, Tab, Escape, Space, Delete, Ctrl+C/V/Z…) no coincide con ningún default de `mtrol` → fallo si se agrega uno. T16 sin `keydown` en `document`/`window` agregado por el Astrolabio (guardrail estático).
+- **BLOCKED-Codex**: ninguno. Si se ofrecen presets Q–P/F1–F10, se definen como bindings alternativos que el usuario elige en «Configurar controles»; no hay UI propia de presets en este lote.
+
+### D-02 · Pestañas = bancos
+- **Decisión**: rótulos por defecto «Combate / Competencias / Utilidades», editables con `renameBank` (límite 24) por usuario/actor; 10 espacios por banco; contenido no restringido.
+- **Cambia**: §2 (pestañas 345/529/755 = bancos 0/1/2, icono fijo por posición, texto = rótulo del banco), `lang/*` (defaults i18n), fase 2.
+- **Tests**: T17 banco sin rótulo → default i18n por índice; con rótulo → texto escapado (T8) y truncado a 24 sin mutar el flag. T18 cualquier tipo de descriptor admitido en cualquier banco (sin filtro por pestaña). T19 renombrar en actor A no afecta actor B ni otro usuario (aislamiento).
+
+### D-03 · Override de tema
+- **Decisión**: se conserva `auto/physical/magical/hybrid`, exclusivamente visual; `auto` deriva del dominio canónico de clase, nunca de la acción.
+- **Cambia**: §2 (familia), T4 se amplía.
+- **Tests**: T4b override cambia solo rutas de arte/gema; el contexto de acciones, costes y `describeAction` es idéntico (deep-equal) con y sin override.
+
+### D-04 · Layout por usuario + actor
+- **Decisión**: `{x,y,scale,lock}` por usuario+actor; `x,y` normalizados 0–1, `scale` 0,5–1,3, Centrar/Reset; persistencia **solo al soltar/confirmar**. Se preservan el flag de asignaciones y `actionHudEnabled` global por usuario. Sin migración destructiva; fallback seguro al esquema anterior (`actionHudPosition {left,top}`).
+- **Cambia**: §3.1 (`action-hud-storage.js` aprobado), §6.3 (reversión: clave propia), fase 3 (+0,5 día confirmado). Riesgo ALTO (persistencia).
+- **Ubicación**: subclave nueva `flags.mtrol.actionHud.layout.<actorId>` en el User (no dentro de `actors.<actorId>`, para no reescribir asignaciones). Escritura vía `user.setFlag` con ruta acotada a esa subclave.
+- **Tests**: T20 `pointermove` × N → 0 escrituras; `pointerup` → exactamente 1 escritura de la subclave de layout. T21 escritura de layout no toca `actors.*` ni `actionHudEnabled` (diff de rutas escritas). T22 sanitizado: NaN/negativos/>1 → clamp; `scale` fuera de rango → clamp; objeto corrupto → fallback. T23 sin layout nuevo pero con `actionHudPosition` px → convierte a normalizado **en lectura** sin escribir ni borrar el setting viejo. T24 aislamiento: usuario U1/actor A ≠ U1/actor B ≠ U2/actor A. T25 `lock:true` → arrastre inerte (0 escrituras) pero Centrar/Reset disponibles por ajustes.
+
+### D-05 · Tema `neutral`
+- **Decisión**: piezas violeta **sin** gema de familia; no se atribuye `magical` al personaje.
+- **Cambia**: §2 (mapa de familia: `neutral → violeta / sin gema`).
+- **Tests**: T4c `neutral` → piezas violeta, nodo de gema ausente (no oculto con CSS), `data-theme="neutral"` (no `magical`); cualquier lectura de tema por otros módulos sigue devolviendo `neutral`.
+
+### D-06 · Retrato como asa de arrastre
+- **Decisión**: el retrato arrastra solo si no está bloqueado; se mantiene una asa/alternativa accesible; no se cambia el clic de ficha sin contrato.
+- **Cambia**: §2 (retrato), fase 3. La asa `__handle` existente se conserva (foco teclado; flechas mueven con paso fijo y Enter/soltar confirma → 1 escritura, coherente con D-04).
+- **Tests**: T26 retrato con `lock:false` inicia arrastre; con `lock:true` no. T27 clic simple en retrato sin desplazamiento → no abre ficha ni ejecuta nada (comportamiento actual sin contrato nuevo). T28 asa accesible: `role`, `aria-label`, foco visible, movimiento por teclado + confirmación.
+
+### D-07 · Quemar Dharma desde el medallón
+- **Decisión**: comando explícito desde panel desplegable del medallón (612,17 · 57×57), sin modificar la geometría 1280×400 ni mover piezas; panel externo a la composición, accesible por teclado/foco, cierra con Escape, no reemplaza ni omite la confirmación/cancelación nativa.
+- **Cambia**: §2 (medallón deja de ser solo arte: zona activa transparente sobre su caja), §3.1 (plantilla + app), fase 3. El interruptor de la barra de herramientas actual (`data-action="toggleDharma"`) se traslada al panel con el mismo `data-action` y el mismo handler (DEC-08).
+- **Tests**: T29 la constante de geometría sigue deep-equal a `geometria.json` (T1) con el panel abierto y cerrado. T30 abrir panel → foco al primer control; Tab confinado al panel; Escape cierra y devuelve foco al medallón; Escape no se propaga a Foundry mientras el panel está abierto. T31 armar Dharma desde el panel → mismo handler/argumentos que la ruta actual (espía); la siguiente ranura abre el selector nativo `_onPrepareDharma`; cancelar desarma sin gasto. T32 render del panel sin efectos (T9).
+- **BLOCKED-Codex (no se improvisa; requiere dictamen antes de fase 3)**:
+  - **B-07a** Hit-target: 57×57 a escala 0,5 = 28,5 px. Cumple WCAG 2.5.8 (24 px) pero no 2.5.5 (44 px). ¿Se acepta, o se agranda la zona activa sin cambiar el arte (rompe «no mover piezas» solo en la caja interactiva)?
+  - **B-07b** Panel externo: el elemento de la app mide `1280s × 400s`. ¿El panel es un nodo hijo con `overflow: visible` o una aplicación/popover separada? En HUD pegado al borde superior el panel puede salir de pantalla: ¿regla de volteo (arriba/abajo) aceptable?
+  - **B-07c** Ranura utilitaria `BURN_DHARMA` (DEC-06/DEC-08): ¿se conserva como tipo de ranura además del panel, o el panel pasa a ser la única ruta? El plan propone conservarla (no se retira capacidad existente) con estado armado sincronizado.
+  - **B-07d** Escape: Foundry usa Escape para cerrar ventanas/deseleccionar. Consumirlo solo con panel abierto y foco dentro — confirmar que no colisiona con `action-hud-key-guard` ni con la precedencia `PRIORITY`.
+  - **B-07e** Superposición: la caja del medallón (612–669, 17–74) queda dentro de la del astrolabio; verificar contra las capturas que la zona activa no intercepta eventos del retrato (550–730, 82–262) ni de las pestañas.
+
+### D-08 · Equipar / mover
+- **Decisión**: se mantienen paleta/`configMode` y DnD existentes; sin selector contextual por clic derecho en este lote.
+- **Cambia**: §2 (equipar), fase 2. El icono `equipar.svg` solo se usa como botón del modo config existente.
+- **Tests**: T33 `contextmenu` sobre ranura → sin efecto del Astrolabio (no `preventDefault`, no menú propio). T34 DnD paleta→ranura y ranura→ranura llama a `setSlot`/`moveSlot` existentes (espías R4/R5).
+
+### D-09 · Oculto
+- **Decisión**: con el HUD oculto, los atajos de acciones quedan inactivos; Alt+H es la excepción para reabrir. Validar macros nativas y foco, no solo el retorno del handler.
+- **Cambia**: §2 («volver a mostrar»), §6.1 T10, §6.2 (UAT).
+- **Tests**: T35 oculto → 1–0/Alt+1/2/3/`[`/`]` devuelven `false` (no consumidos) y el evento llega a la barra de macros nativa (doble con `ui.hotbar`/`game.macros` espiado: se invoca la macro nativa del número). T36 Alt+H oculto → muestra y foco no queda atrapado en el HUD; con foco en input/textarea/contenteditable → no consumido (guard de formulario).
+
+### D-10 · Arco de cooldown
+- **Decisión**: con duración total válida → arco proporcional + contador real. Sin duración calculable → no se dibuja arco; candado/estado + tooltip del motor.
+- **Cambia**: §2 (overlays), T6 y T12.
+- **Tests**: T6b `configured` 0/ausente/NaN con `available:false` → `arc=null`, overlay = candado, tooltip = `availability.humanReason` de `describeAction`. T12b nunca arco + candado simultáneos.
+
+### D-11 · Autoridad
+- **Decisión**: merge y publicación **exclusivamente** por Juan/Bauti como responsable humano del proyecto, con autorización expresa en el hilo. ChatGPT propone criterios, Claude MASTER implementa, Codex audita; ninguna aprobación técnica (incl. `PREVENTIVE_QA_PASS` o CI verde) implica merge. El punto 5 de `MASTER.md` («decisión posterior de Bauti») se lee en ese sentido; `MASTER.md` no se edita (inmutable).
+- **Cambia**: §4 (gate de merge), §7 (cada fase termina en PR draft; sin merge).
+
+### D-12 · Empaquetado
+- **Decisión**: `mtrol.zip` no distribuye `docs/design/hud-astrolabio/`, el HTML de simulación, las 9 capturas, actas, el ZIP fuente (`MT-HUD-MASTER.zip`) ni archivos de QA; solo assets runtime y código necesario. Probar el contenido real del ZIP y regresiones de empaquetado.
+- **Hallazgo (estado actual del repo)**: **no existe script ni workflow de empaquetado**. `system.json.download` apunta a `releases/latest/download/mtrol.zip`; `.github/workflows/ci.yml` solo valida manifiestos y corre `npm test`; `mtrol.zip` está en `.gitignore` y se arma **a mano** (último registrado: 453 396 771 bytes, `docs/architecture/phase-6-cycles-legacy-closure-report.md`), es decir, sin política de exclusión verificable. Hay además ZIP versionados en la raíz y en `assets/` (ASSET-01, tarea aparte; no se tocan).
+- **Cambia**: §3.1 (nuevo, MASTER-owned, en PR propio previo a cualquier release, no en las fases del HUD), §4 (bloqueo de release), fase 4.
+- **Check a agregar** (RED → GREEN, sin publicar nada):
+  1. `tools/release/package-manifest.json`: **lista de inclusión** (allowlist) de raíces runtime (`system.json`, `template.json`, `scripts/`, `templates/`, `styles/`, `lang/`, `assets/`, `packs/` si aplica…) + lista de exclusión explícita.
+  2. `tools/release/build-package.mjs`: arma `mtrol.zip` desde `git ls-files` filtrado por el manifiesto (no desde el working tree) y emite el listado + SHA-256.
+  3. `tests/release-package-contents.test.mjs` (`node --test`, corre en CI): sobre la lista calculada por el builder, falla si aparece alguna ruta que coincida con `^docs/`, `^docs/design/hud-astrolabio/`, `referencia/`, `\.zip$`, `MT-HUD-Interactivo\.html`, `^tools/qa/`, `^tests/`, `SHA256SUMS`, `RECEPCION\.md`, `PLAN-INTEGRACION\.md`, `BRIEF-.*\.md`; y falla si **falta** algún asset runtime referenciado por el Astrolabio (`assets/ui/hud/astrolabio/*`, 37 archivos) o cualquier plantilla `templates/**/*.html` (el filtro de HTML es por ruta, nunca por extensión: las plantillas Handlebars son runtime).
+  4. Verificación del artefacto real antes de adjuntarlo a un release: `unzip -Z1 mtrol.zip | grep -E '^(mtrol/)?(docs/|tests/|tools/qa/)|\.zip$|MT-HUD-Interactivo\.html|referencia/'` → **debe estar vacío**; y `unzip -Z1` ⊇ allowlist runtime. Registro del SHA-256 y tamaño en el handoff.
+- **BLOCKED**: release y adjunto del ZIP hasta autorización expresa de Juan/Bauti (D-11). El builder no sube nada.
+
+### D-13 · Utilidades Preparar / Finalizar
+- **Decisión**: reutilizar iconos aprobados existentes; sin piezas nuevas. Las acciones siguen los handlers nativos y sus permisos.
+- **Cambia**: §2 (ranuras `utility`): Preparar = `icons/svg/clockwork.svg`, Finalizar turno = `icons/svg/door-exit.svg`, Quemar Dharma (ranura, si B-07c la conserva) = `icons/svg/fire.svg` — los ya definidos en `UTILITY_DEFINITIONS` de `action-hud-actions.js` (archivo que sigue en «NO tocar»).
+- **Tests**: T37 el contexto del Astrolabio toma `img` de la definición existente (sin rutas nuevas). T38 Finalizar turno sin permiso → mismo rechazo nativo (espía), sin atajo alternativo.
+
+### Condiciones adicionales
+1. **Orden de apilado**: #25 está sobre #23 → #22 → #15. El diff acumulado no se interpreta como propio; la QA se hace por SHA de cada dependencia (#15 `2eb8e65`, #22 `5ae2f91`, #23 `4fbdd77`). Rebase/composición solo con autorización; nada se integra fuera de orden.
+2. **Conservación visual**: pixel/geometría contra las 9 capturas de `referencia/` (3 familias × 3 pestañas) en fase 2: captura headless a escala 1 del Astrolabio con datos fijos, comparación por geometría (cajas de `geometria.json`, tolerancia 0 px en posición/tamaño) y por píxel (umbral a fijar con Codex, Q-A3). El HTML de simulación es referencia visual, **no** motor: no se porta su lógica salvo `place()` como función pura ya listada.
+3. **QA preventiva de Codex antes de fases 1–4**, con matriz RED/GREEN (T1–T38), accesibilidad (roles/ARIA, foco visible, orden de Tab, Escape, contraste del texto sobre arte, hit-targets, `prefers-reduced-motion` para arco/transiciones), guard de formulario (T36), aislamiento de preferencias (T19, T21, T24), atajos reservados (T15, T16), SVG IDs (T7), efectos cero en render (T9, T32) y empaquetado (D-12).
+4. **UAT** en mundo Foundry **aislado** después de los gates (QA preventiva PASS + fases GREEN + CI), con 3 personajes: físico, mágico e híbrido (más uno `neutral` para D-05 si se dispone), URL local y manual de acceso entregados a Dirección; registro PASS/FAIL/BLOCKED por ítem de §6.2. Ejecución BLOCKED hasta autorización y entorno (PLAT-01A).
+5. **Aprobación humana final** (D-11) antes de cualquier publicación.
+6. Ningún merge, cambio en `main`, `system.json` (versión incluida) ni release sin autorización expresa.
+
+### Fases (§7) tras R1
+| Fase | Cambios por R1 |
+| --- | --- |
+| 0 | Resoluciones recibidas; QA preventiva de Codex (plan + Delta R1). Gate: `PREVENTIVE_QA_PASS` por fase. |
+| 1 | + T4b/T4c/T6b, mapa `neutral` (D-05), sanitizado de layout como función pura (T22–T23). |
+| 2 | + pestañas/bancos (D-02, T17–T19), overlays D-10, D-08 (T33–T34), D-13 (T37), conservación vs 9 capturas. |
+| 3 | + layout D-04 (T20–T25), retrato/asa D-06 (T26–T28), Dharma D-07 (T29–T32, tras resolver B-07a…e), HUD-02/D-01 (T13–T16), oculto D-09 (T35–T36), T38. |
+| 4 | + paquete UAT (3 personajes) y check de empaquetado D-12 en PR propio MASTER (no mezclado con el HUD). |
