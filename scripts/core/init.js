@@ -135,6 +135,7 @@ import { authorityService } from "./authority-service.js";
 import { integrationObservability } from "./integration-observability.js";
 import { registerTradeRuntimeSetting } from "../trade/trade-runtime-repository.js";
 import { registerGroundCanvasLayer } from "../ground/ground-canvas-renderer.js";
+import { registerMtrolActionHud } from "../ui/hud.js";
 
 // =========================
 // INIT MTROL
@@ -285,6 +286,7 @@ export async function initMtrol() {
   registerOppositionChatHandler();
   registerResolvedDamageChatHandler();
   registerMtrolPremiumRollCards();
+  registerMtrolActionHud();
 
   // =========================
   // PATCH TEMPORAL

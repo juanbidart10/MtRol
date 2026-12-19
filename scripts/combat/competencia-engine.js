@@ -13,79 +13,25 @@ import {
 } from "../integrations/sequencer.js";
 
 import {
-  MTROL_CATEGORIES,
-  normalizarCategoria
+  MTROL_CATEGORIES
 } from "../core/categories.js";
-
-import {
-  resolveActionDefinition as getActionDefinitionFromItem
-} from "../actions/action-definition-resolver.js";
 
 import {
   getActionGuard
 } from "./turn-system.js";
 import { logger } from "../utils/logger.js";
-import { getCanonicalDamageFormula } from "../actions/combat-ability-policy.js";
 import {
-  appendModifiersToFormula,
-  normalizeContextualModifiers,
-  validateCanonicalFormula
-} from "../actions/combat-ability-policy.js";
+  getCompetenciaRollFormula,
+  prepareActionEvaluation
+} from "../actions/action-evaluation.js";
 
 // =========================
 // HELPERS
 // =========================
+// HUD-ENGINE-API: la preparación no aleatoria (fórmula, modificadores, validación,
+// objetivo requerido) vive en `prepareActionEvaluation`, compartida con la lectura.
 
-export function getCompetenciaRollFormula(item, {
-  categoria = normalizarCategoria(
-    item?.system?.categoria ?? MTROL_CATEGORIES.COMPETENCIA
-  ),
-  formulaFallback = null
-} = {}) {
-
-  const formulaManual =
-    item.system?.formula?.toString().trim() ||
-    item.system?.formulaTirada?.toString().trim() ||
-    "";
-
-  if (formulaManual) return formulaManual;
-
-  if (categoria === MTROL_CATEGORIES.COMPETENCIA) {
-    return formulaFallback;
-  }
-
-  return "";
-
-}
-
-function requiereTarget(categoria, danioFormula) {
-
-  return [
-    MTROL_CATEGORIES.COMBATE,
-    MTROL_CATEGORIES.CONTRAATAQUE,
-    MTROL_CATEGORIES.HECHIZO,
-    MTROL_CATEGORIES.BASICO
-  ].includes(categoria) && !!danioFormula;
-
-}
-
-function requiereTargetConfigurado(item, categoria, danioFormula) {
-
-  if (getActionDefinitionFromItem(item).requiresOpposition) {
-    return true;
-  }
-
-  if (item.system?.requiresTarget === true || item.system?.requiresTarget === "true") {
-    return true;
-  }
-
-  if (item.system?.requiresOpposition === true || item.system?.requiresOpposition === "true") {
-    return true;
-  }
-
-  return requiereTarget(categoria, danioFormula);
-
-}
+export { getCompetenciaRollFormula };
 
 // =========================
 // RESOLVER COMPETENCIA
@@ -136,33 +82,31 @@ export async function resolverCompetencia({
     return null;
   }
 
-  const nivel =
-    Number(item.system?.nivel ?? 1);
-
-  const categoria =
-    normalizarCategoria(item.system?.categoria ?? MTROL_CATEGORIES.COMPETENCIA);
-
-  const danioFormula =
-    getCanonicalDamageFormula(item);
-
-  const formulaTiradaBase =
-    getCompetenciaRollFormula(
-      item,
-      {
-        categoria,
-        formulaFallback
-      }
-    );
-  const normalizedRollModifiers = normalizeContextualModifiers(rollModifiers, {
+  const prepared = prepareActionEvaluation({
+    actor,
+    item,
+    mode: actionMode,
+    targetToken,
+    rollModifiers,
+    formulaFallback,
+    user: game.user ?? null,
     allowGmOnly: game.user?.isGM === true
   });
-  const formulaTirada = formulaTiradaBase
-    ? appendModifiersToFormula(formulaTiradaBase, normalizedRollModifiers)
-    : "";
-  if (formulaTiradaBase) {
-    const validation = validateCanonicalFormula(formulaTiradaBase, { label: "formula" });
-    if (!validation.valid) {
-      ui.notifications.warn(`Configuración inválida de ${item.name}: ${validation.errors.join(" ")}`);
+
+  const nivel =
+    prepared.nivel;
+
+  const categoria =
+    prepared.categoria;
+
+  const danioFormula =
+    prepared.damage.formula;
+
+  const normalizedRollModifiers = prepared.inputs.rollModifiers;
+  const formulaTirada = prepared.formula.effective;
+  if (prepared.formula.configured) {
+    if (!prepared.formula.valid) {
+      ui.notifications.warn(`Configuración inválida de ${item.name}: ${prepared.formula.errors.join(" ")}`);
       return null;
     }
   }
@@ -187,7 +131,7 @@ export async function resolverCompetencia({
   // TARGET
   // =========================
 
-  if (actionMode !== "movement" && requiereTargetConfigurado(item, categoria, danioFormula) && !targetToken) {
+  if (actionMode !== "movement" && prepared.requiresTarget && !targetToken) {
     ui.notifications.warn(
       `Seleccioná un objetivo antes de usar ${item.name}.`
     );
