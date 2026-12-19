@@ -164,3 +164,44 @@ Lectura de código en `develop@ee7ed4d` (sin cambios en `scripts/`) y reproducci
 | ST-H2 | **P1** (recomendado; R1: P2) | M | `consumable-service.js:178–180` sólo exige `game.user.isGM`; `useConsumable` ejecuta la ruta autoritativa en cualquier GM (`:297–303`); `runActorResourceTransaction` llama `transactionCoordinator.execute` **sin** `authority` ni `authorityContext` (`actor-resource-service.js:100–107` → `transaction-coordinator.js:131–137`: `assertAuthority = () => true`); escrituras absolutas desde la copia local (`actor-resource-service.js:225, 245`; `consumable-service.js:146, 160–162`); locks sólo en memoria por cliente (`:30–32`, `:256–281`) | **Demostrado (actualización perdida) con ≥ 2 GM conectados:** el Primary procesa el uso de un jugador y un GM no Primary usa el mismo consumible del mismo Actor dentro de la ventana de replicación → ambos leen `cantidad = N` y PV `= h` y escriben `N−1` / `h+a` absolutos: **dos usos, una unidad debitada y una restauración perdida** (conservación violada). Con S1, el mismo patrón pisa un merge/split del Primary sobre la pila (ST-INV-1). Replay del mismo `transactionId`: **no** duplica (receipt durable `resource.consumable`); sí duplica un reintento del usuario tras timeout/ACK perdido (nuevo `transactionId`, `:293`) y un replay con cambio de scope combate↔actor (`actor-resource-service.js:94`) | items (consumibles), actors (recursos), STACKS | Ruta autoritativa sólo en el Primary (despacho local si el GM es Primary, socket si no), `authority` en el TC, marca `stackDebits.<tx>` en el decremento, `transactionId` estable reutilizado por el cliente en el reintento | 0,5 dA (A2, dentro de S1) + 0,2 dA (tx estable) | **Sí, a STACKS-01 S1** (y al modo merge de PICKUP-01, que se activa con S1). No bloquea W3-INFRA, ATTR ni el pickup `create` |
 | ST-H3 | P3 | M | `item-invariants.js:53–96`, `:181–199`: `cantidad` decimal o cadena numérica se acepta como válida | Pilas con cantidades fraccionarias o en texto; ambigüedad en división/merge | items, MIG-150 | S1 las declara no apilables; MIG-150 normaliza con informe | 0,2 dA | No |
 | ST-H4 | P3 | P | No hay campo de mejoras en el modelo (`template.json`, `objeto-sheet.html`); `durability-engine.js` vacío | El criterio «mejoras» de la definición aprobada no tiene dato propio hoy | items | La clave cubre cualquier campo futuro de `system`/`flags` por exclusión; registrar para el diseño de mejoras | 0 dA | No |
+
+## Delta R3 · QA Codex Wave 3
+
+Origen: QA preventiva Codex Wave 3 (19/12/2026, `STACKS_01_S1_PREVENTIVE_QA = CHANGES_REQUIRED`) sobre PR #16 `d5d290f` y autorización de Dirección: GO a clasificación pura y pruebas S1 condicionada a resolver la procedencia; NO-GO a mutaciones hasta STK-01/02, ST-FIX y LEDGER-AUTH-01. Este delta **no reescribe** el brief; lo no citado sigue vigente.
+
+### STK-01 · P1 · capacidad parcial no serializa escrituras absolutas
+
+**Evidencia Codex.** Con N=5, `reserve` (`shared-reservation-ledger.js:141–156`) aceptó split de 2 y Trade de 3 sobre la misma fuente (correcto para capacidad), pero dos escritores pueden preparar `N−2` y `N−3` desde el mismo N: dos escrituras absolutas 3 y 2 no representan un débito de 5. Al crear q=2 antes del débito la suma física es 7 y la reserva en la fuente no impide usar la pila nueva.
+
+**Cambio requerido (normativo).**
+1. *Reemplaza D-STK-5.* Toda mutación **absoluta** de `system.cantidad` (split, merge, adjust, consumo, Trade parcial, crédito merge de PICKUP) toma, además de la reserva de capacidad, una **reserva integral de escritura** por Item (`writeLock: true` en la entrada del ledger, `domain` del dueño, `operationId`) que excluye cualquier otra reserva de escritura o capacidad sobre ese Item hasta `COMMITTED`/`RELEASED`/`ROLLED_BACK`. Exclusión común local al Primary (sin CAS de servidor).
+2. *Agrega.* **Orden determinista** fuente/destino: las reservas de escritura se toman en orden lexicográfico de `itemUuid` (evita interbloqueo entre merge A→B y B→A) y se liberan en orden inverso.
+3. *Agrega.* **Relectura en frontera:** el valor absoluto a escribir se calcula dentro de la frontera desde la relectura del documento, y se exige `cantidad === quantityBefore` registrado en el checkpoint; si no → `STACK_STATE_CHANGED` (antes del efecto) o `RECOVERY_REQUIRED` (después).
+4. *Agrega.* **Staging no utilizable:** el Item creado por split o crédito queda bajo reserva integral de escritura desde su `_id` determinista (reservada **antes** del create) hasta `COMMITTED`; consumo, Trade, drop y split lo rechazan por capacidad.
+5. *Agrega.* **Oráculo y reconciliación:** ST-INV-1 descuenta la copia de staging duplicada (unidades con marca `stackSplit`/`stackCredits` de una operación no `COMMITTED` cuya fuente aún no tiene `stackDebits` de esa operación) para no contar dos veces; la reconciliación es por `operationId` (marcas + reservas + receipt), nunca por cantidades sueltas.
+
+**Invariantes nuevos.** ST-INV-9: como máximo una reserva de escritura vigente por Item. ST-INV-10: ninguna escritura absoluta se calcula fuera de la frontera.
+
+**Tests nuevos (`tests/inventory-stack-commands.test.mjs`, `tests/inventory-stack-conservation.test.mjs`).** Split simultáneo con Trade y con consumo (uno gana, el otro sin efectos); dos créditos merge sobre el mismo destino; caída entre create y débito (staging protegido, oráculo sin doble conteo, forward por `operationId`); rollback; ajuste GM concurrente; merge cruzado A→B / B→A (sin interbloqueo).
+
+**Dependencias.** Integración de mutaciones bloqueada por ST-FIX (ST-H1 y ST-H2) y LEDGER-AUTH-01 (la reserva integral escribe `tradeRuntime`).
+
+### STK-02 · P2 · identidad de procedencia (regla vinculante)
+
+**Evidencia Codex.** Dos objetos iguales con distinto `_stats.duplicateSource` producen la misma clave; también dos `sourceId` distintos cuando `compendiumSource` está presente (D-STK-1 usa `??`). Al fusionar desaparece la procedencia exclusiva de la fuente.
+
+**Cambio requerido (normativo).** *Reemplaza D-STK-1 y D-STK-2 (cantidad).* `stackKey(item)` = fingerprint estable de:
+1. `type` (`objeto`/`item` → `objeto`) y categoría apilable (`system.tipoObjeto`);
+2. `_stats.compendiumSource` **y** `flags.core.sourceId` (legacy), **ambos** cuando estén presentes (nunca `??`), cada uno como campo propio (`null` si falta);
+3. `_stats.duplicateSource` (`null` si falta);
+4. `system` funcional normalizado, excluyendo **sólo**: `cantidad`, `equipado`, `equipadaCombate`, `slot`, `sort` (de documento), cooldown de runtime y `flags.mtrol.consumableDebit` (lista cerrada; un campo nuevo entra por defecto);
+5. `effects` normalizados: sin `_id`, sin `_stats`, `origin` autorreferente → `"self"`, ordenados por fingerprint;
+6. flags de terceros **opacas**, comparadas por igualdad profunda (sin interpretarlas), excluidas sólo las marcas transitorias del sistema ya listadas en D-STK-1;
+7. `name` e `img` se mantienen (necesarios, no suficientes).
+- Armas, armaduras y escudos **nunca** se apilan (además de los equipables de D-STK-2).
+- Cantidad apilable: **sólo entero positivo** (`Number.isSafeInteger(q) && q ≥ 1 && q ≤ MTROL_STACK_QUANTITY_MAX`); decimales, cadenas, 0, negativos y exceso → no apilable (`STACK_QUANTITY_INVALID`), sin coerción.
+- La implementación pura de la clave la hace el agente F con esta regla.
+
+**Tests nuevos (`tests/inventory-stack-key.test.mjs`).** Mutación de cada origen (`compendiumSource`, `sourceId`, ambos, `duplicateSource`) y de cada marca excluida (no cambia la clave); efectos con distinto orden (igual) y distinto contenido (distinta); flags de terceros con igual contenido y distinto orden de claves (igual) y distinto valor (distinta); no apilables; cantidades `1`, `2.5`, `"3"`, `0`, `-1`, `MAX`, `MAX+1`.
+
+**Sin cambios.** D-STK-3, D-STK-4, ST-INV-1..8, contrato S2 (diferido a 1.5.1), UI y auditoría. **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).

@@ -195,3 +195,43 @@ No quedan preguntas abiertas en este contrato.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | AT-H1 | P3 | P | `scripts/constants/attribute.js` vacío (0 bytes); la lista canónica está en `actors/progression-engine.js:5–15` y las etiquetas en `constants/attribute-fx.js` | Riesgo de una tercera lista divergente de atributos | constants, rolls, actors | ATTR importa `MTROL_PROGRESSION_ATTRIBUTE_KEYS`; no crear lista nueva; limpiar el archivo vacío en una tarea BAJO | 0,1 dA | No |
 | AT-H2 | P3 | M | `mtrolRoll` (`rolls/mtrol-rolls.js:83–393`) no devuelve el id del ChatMessage ni acepta flags del mensaje | Ningún dominio puede vincular de forma verificable una tirada nativa con una solicitud | rolls | Opciones aditivas `messageFlags` + retorno `messageId` (A1, dentro de ATTR) | 0,3 dA | Sí, a ATTR-INTERACTION-01 (resuelto dentro del alcance) |
+
+## Delta R3 · QA Codex Wave 3
+
+Origen: QA preventiva Codex Wave 3 (19/12/2026, `ATTR_INTERACTION_01_PREVENTIVE_QA = CHANGES_REQUIRED`) sobre PR #16 `d5d290f` y autorización de Dirección: GO a esquemas, reglas puras y pruebas; NO-GO a ejecución con efectos hasta AT-01..03 y W3-INFRA. Este delta **no reescribe** el brief; lo no citado sigue vigente.
+
+### AT-01 · P1 · autenticidad del resultado
+
+**Evidencia Codex.** El Primary acepta total y estado de la tarjeta creada por quien tira (`chat-card-assets.js:247–270`); coincidencia de autor, speaker, fórmula y `attemptId` no prueba que el total provenga del motor.
+
+**Cambio requerido (normativo).** *Reemplaza «Verificación del resultado (Primary)» y AT-INV-2.*
+1. **Resultado canónico único por intento, calculado bajo autoridad:** la tirada de una solicitud se evalúa en el **Primary** con el motor nativo (`mtrolRoll` con las entradas congeladas en `roll-begin`), que crea el ChatMessage (con `speaker` del Actor) y persiste `{ total, state, formula, terms }` en el participante. El cliente sólo envía la intención (`attr.roll-execute { requestId, participantKey, attemptId, dharmaSpend }`). No se acepta un total calculado por el cliente.
+2. **Entradas congeladas en `roll-begin`:** atributo, valor del atributo, fórmula normalizada (`buildAttributeRollFormula`), modificadores aplicables y su origen, `dharmaSpend` validado; se persisten en el participante y la ejecución usa sólo esas.
+3. **Rechazo antes de sumar o acreditar:** cualquier divergencia (total, estado, actor, fórmula, origen del mensaje) entre lo persistido y el mensaje → `ATTR_RESULT_UNVERIFIED`, el participante queda `rolling` con aviso al GM y nada se suma ni se acredita.
+4. Alternativa (sólo si el motor no puede ejecutarse en el Primary por la regla de Dharma del cliente): verificación contra evidencia independiente de confianza equivalente (p. ej. `Roll` serializado con `evaluate` reproducible verificado en el Primary); hasta que se demuestre, rige el punto 1.
+
+**Tests nuevos (`tests/attr-request-verification.test.mjs`).** Total, estado, actor, fórmula y origen alterados → rechazo sin suma; crítico (total nativo) y pifia (contribución 0) aceptados; mensaje de un cliente sin ejecución del Primary → ignorado.
+
+### AT-02 · P1 · un resultado aceptado no garantiza una sola ejecución
+
+**Evidencia Codex.** Dos clientes del mismo usuario obtienen el mismo `attemptId` y ejecutan `mtrolRoll` dos veces (`mtrol-rolls.js:140–153,189–195,258–284`); la segunda contribución se rechaza después de consumir Preparación o Dharma o aplicar karma. Igual con desconexión tras el efecto y antes del mensaje.
+
+**Cambio requerido (normativo).**
+1. **Derecho de ejecución por intento:** `attr.roll-execute` reserva en el almacén (frontera `persistAtBoundary`) `execution: { attemptId, status: "executing", startedAt }` **antes** de cualquier efecto (Dharma, Preparación, karma, dados). Un duplicado con el mismo `attemptId` recibe `ATTR_EXECUTION_IN_PROGRESS` o el resultado persistido, nunca otra ejecución.
+2. **Intento incierto:** `executing` sin resultado tras reinicio/relevo → el recovery busca el ChatMessage por `flags.mtrol.attributeRequest.attemptId`; si existe, lo adopta (con AT-01); si no existe pero hay evidencia de gasto (receipt de Dharma/Preparación de ese `attemptId`), RR con aviso al GM; **nunca se vuelve a tirar** automáticamente.
+3. Un solo gasto, un solo resultado y un solo consumo de turno por intento.
+
+**Tests nuevos.** Doble `roll-execute` concurrente (un gasto, un mensaje); cierre durante la tirada; reconexión con el mismo `attemptId`; fallo de creación del ChatMessage tras el gasto (RR, sin segunda tirada).
+
+### AT-03 · P1 · entrega durable y cancelación
+
+**Evidencia Codex.** Interrupción entre persistir `outcome` y marcar el handler `pending` deja resolución sin entrega; cancelación sin `outcome` no activa el handler que libera el Ground; una solicitud cerrada pendiente puede salir de las 200 retenidas.
+
+**Cambio requerido (normativo).**
+1. *Reemplaza el orden de «Resolución».* `outcome` terminal (incluida **cancelación**: `{ success: false, cancelled: true }`) y la obligación de entrega `outcome.handlers[originKind] = "pending"` se persisten en **la misma escritura**.
+2. *Reemplaza la compactación de «Almacén».* El recovery procesa los handlers `pending` **antes** de compactar; la compactación nunca poda una solicitud con handler `pending` ni con participante `executing`/`rolling` (se excluyen del cupo de 200).
+3. El handler recibe `requestId` y es idempotente; la reentrega con el mismo `requestId` no repite efectos.
+
+**Tests nuevos.** Interrupción en cada escritura (outcome, handler, presentación); reentrega con el mismo `requestId`; cancelación que libera el Ground vía handler; 201 cierres con un handler `pending` (no se poda); relevo A→B.
+
+**Sin cambios.** DEC-01..04, AT-INV-1, 3–7, semántica de dificultad, contribución por actor, suma cooperativa hasta objetivo o cierre GM, continuidad entre rondas, pifia a cero, consumo por fallo configurado, exención reactiva/fuera de combate; la tirada propia y el HUD básico no dependen de solicitudes del GM. Dependencia: W3-INFRA (TURN-01/02) para consumo de turno. **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).

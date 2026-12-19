@@ -301,3 +301,51 @@ No quedan preguntas abiertas en este contrato. Las elecciones técnicas nuevas (
 | PK-H2 | P2 | M | `ground-drop-adapter.js:48–56` siempre usa `requestPrimaryGM`; `socket-requests.js:24–76` emite con `game.socket.emit` sin camino local; `sockets.js:127` sólo procesa en el Primary. Foundry no reenvía `socket.emit` al emisor [I, verificar en runtime] | Si el usuario que suelta un objeto es el propio Primary GM, la solicitud no llega a nadie: dos timeouts y «No se pudo crear el Ground». Sin efectos (no hay daño de datos). PICKUP «GM en nombre de otros» tendría el mismo defecto | ground-drop-adapter, futuros adaptadores Ground | Despacho local cuando `authorityService.isPrimaryGM()` (como `endTurn`, `turn-system.js:1743–1749`) | 0,2 dA | Sí, a PICKUP-01 (GM en nombre de otros); no bloquea la release del drop |
 | PK-H3 | P3 | M | `dispatchGroundCommandLocal` (`ground-commands.js:947–954`) pone `transactionId` en el payload, que `validateDrop` rechaza por campo desconocido (`:91–92`, `:68–76`); sin él, el sobre queda sin `transactionId` | Helper inutilizable para `ground.drop` (no tiene llamadores en `scripts/`) | ground-commands | Separar `transactionId` del payload en el helper, o eliminarlo; PICKUP no lo usa | 0,1 dA | No |
 | PK-H4 | P3 | M | `scripts/integrations/item-piles.js:4–6` borra competencias de actores pila en cada cliente GM (`game.user.isGM`), no sólo en el Primary, sin frontera de autoridad | Borrados duplicados entre GMs (errores de documento inexistente) y escritura fuera del contrato ADR 0001 | integrations | Limitar al Primary y envolver en `authoritativeWrite` | 0,2 dA | No |
+
+## Delta R3 · QA Codex Wave 3
+
+Origen: QA preventiva Codex Wave 3 (19/12/2026, `PICKUP_01_PREVENTIVE_QA` y `GROUND_V1_COMPATIBILITY_QA = CHANGES_REQUIRED`) sobre PR #16 `d5d290f` y autorización de Dirección: conservar Ground v1; no habilitar automáticamente históricos sin procedencia o autorización expresa del GM; GO sólo a reglas puras de proximidad y elegibilidad. Este delta **no reescribe** el brief; lo no citado sigue vigente.
+
+### V1-01 · P1 · el booleano histórico no acredita autorización
+
+**Evidencia Codex.** Con los fixtures de `tests/ground-persistence-g1b1.test.mjs:57–90` (`REVEALED`, `ACTIVE`, Q=1, `pickupEnabled: true` en Authority y público) `detectGroundPairState` devuelve `MATCHED`: el esquema v1 admite `true` y la mutación pública también. El nuevo lector concedería recogida libre a un registro que nunca tuvo pickup ordinario. `false` tampoco prueba una solicitud especial previa.
+
+**Cambio requerido (normativo).**
+1. *Reemplaza «Semántica (sin campos nuevos)» y «Registros v1.4.3».* Ground v1 se conserva (`GROUND_SCHEMA_VERSION === 1`, sin campos nuevos en el registro). `pickupEnabled` **por sí solo nunca** habilita la recogida normal. Un Ground es elegible para pickup `normal` sólo si `pickupEnabled === true` **y** existe una de estas evidencias:
+   - (a) **Procedencia 1.5.0**: el receipt `ground.drop` completado de la Scene que creó ese `groundId` tiene `prepared.intendedPickupEnabled === true` y `prepared.pickupPolicyVersion === "1.5.0"` (campos del receipt, no del registro Ground), y el fingerprint de Authority del receipt coincide con el registro vigente en los campos de identidad (`groundId`, `itemSnapshot`); o
+   - (b) **Decisión GM durable**: registro auxiliar `flags.mtrol.groundPickupDecisions[groundId] = { groundId, revision, pickupEnabled, decidedBy, decidedAt, transactionId }` en la Scene, escrito por `ground.set-pickup` (GM, Primary, frontera R8), vinculado a `groundId` **y** a la revisión del Ground: `revision` = `groundAuthorityFingerprint` del registro de Authority vigente al decidir (excluido `pickupEnabled`, que la propia decisión fija; la revisión del envelope `revisions.authority` es por Scene y cambia con otros Ground, por eso no se usa). Una revisión distinta (el registro cambió después) invalida la decisión. No promueve el esquema; v1.4.3 lo ignora.
+2. *Agrega.* Sin evidencia válida: `pickupEnabled === true` → **no elegible**, `reasonCode: "PICKUP_LEGACY_UNVERIFIED"` (el GM puede habilitarlo con `ground.set-pickup`, que escribe la decisión (b)); `pickupEnabled === false` → modalidad `special` (solicitud al GM), sin suponer una solicitud previa. Ningún registro histórico se habilita automáticamente; no hay migración en lote implícita (MIG-150 sólo puede ofrecer una acción GM explícita que escribe decisiones (b)).
+3. *Elegibilidad pura (agente F).* `evaluatePickupEligibility({ authority, publicRecord, pairState, provenance, decision, viewer })` → `{ eligible, mode: "normal" | "special" | null, reasonCode }`, sin lecturas de Foundry. Códigos: `PICKUP_LEGACY_UNVERIFIED`, `GROUND_PICKUP_STATE_INVALID` (par no `MATCHED`/no `ACTIVE`), `GROUND_PICKUP_BUSY` (`PICKUP_PENDING`), `GROUND_PICKUP_HIDDEN` (jugador sin `REVEALED`), `GROUND_PICKUP_DECISION_STALE` (revisión distinta), `GROUND_PICKUP_QUANTITY_UNSUPPORTED`.
+4. *Downgrade.* Se mantiene la nota de release: resolver todas las operaciones pendientes antes de volver a v1.4.3. Un `PICKUP_PENDING` legible en v1.4.3 **no** implica recovery 1.5.0 en downgrade.
+
+**Invariantes nuevos.** PK-INV-11 (no habilitación implícita): ningún Ground sin evidencia (a) o (b) vigente es elegible para `normal`. PK-INV-12: la decisión GM vale sólo para su `groundId` y `revision`.
+
+**Tests nuevos (`tests/ground-pickup-eligibility.test.mjs`, puro).** Legacy `true` sin evidencia → `PICKUP_LEGACY_UNVERIFIED`; legacy `false` → `special`; Ground nuevo con procedencia 1.5.0 → `normal`; Scene importada (receipt ausente) → `PICKUP_LEGACY_UNVERIFIED`; decisión con revisión distinta → `GROUND_PICKUP_DECISION_STALE`; procedencia con fingerprint distinto (mismatch) → no elegible; `HIDDEN`/`INVISIBLE` para jugador → no elegible; autorización (OWNER/GM) fuera del puro, verificada en el comando; rollback: registros y decisiones validan con el validador v1.4.3 copiado; downgrade ignora `groundPickupDecisions`. Reemplaza el caso (3) de `ground-pickup-schema-compat`.
+
+### PK-01 · P1 · crédito especial después del avance
+
+**Evidencia Codex.** A obtiene autorización y supera la tirada; ATTR consume y avanza a B; el handler despacha `special:<authorizationTx>` y `prepare` vuelve a exigir actor activo: A falla con éxito legítimo.
+
+**Cambio requerido (normativo).**
+1. *Agrega al paso 1 de «Pickup especial».* El receipt de autorización persiste un **vínculo durable** `{ actorUuid, tokenUuid, sceneId, groundId, groundRevision, requestId, outcome, signature }` (firma original del turno al solicitar; `outcome` al resolverse).
+2. *Reemplaza el despacho del paso 3.* Sólo el **despacho interno derivado del éxito** (handler `ground-pickup-special` en el Primary, `transactionId = special:<authorizationTx>`, vínculo con `outcome.success === true` y `requestId` igual) hereda la validación de turno: `prepare` omite el paso 5 (combate) comparando con la firma original del vínculo, no con el combatiente activo. Se mantienen OWNER, visibilidad, proximidad (posición persistida vigente), estado del par y `groundRevision`.
+3. *Agrega.* Un `authorizationTx` en un sobre **externo** (socket de cliente) se rechaza `GROUND_PICKUP_AUTHORIZATION_INVALID` sin efectos; sólo el handler interno lo usa. El reintento reutiliza `special:<authorizationTx>` (idempotencia del TC).
+
+**Tests nuevos (`tests/ground-pickup-special.test.mjs`).** Éxito con relevo de turno antes y después del avance (acredita una vez); pifia y fracaso (sin crédito, Ground `ACTIVE`); rechazo GM; cancelación; replay del handler (un crédito); `authorizationTx` externo rechazado; cambio de revisión o de proximidad entre autorización y despacho → sin crédito, `cancelPickup`.
+
+### PK-02 · P1 de certificación · oráculo contradictorio
+
+**Evidencia Codex.** En P8 el crédito está confirmado y el Ground sigue `PICKUP_PENDING`: `W=0, D=0, E=0` aunque exista una unidad. Antes de confirmar, la ausencia tras create + consumo no distingue «nunca aplicado» de «crédito ya usado».
+
+**Cambio requerido (normativo).**
+1. *Reemplaza PK-INV-2.* `W + D + E = 1` con `E` = 1 **desde** `target-credit-confirmed` (crédito probado por relectura), contado exactamente una vez; `D` = 1 sólo mientras el crédito no está probado; tras confirmar, el Ground `PICKUP_PENDING` es staging y no cuenta.
+2. *Agrega (protección del staging).* Desde `target-credit-dispatching` hasta `capacity-committed`, el Item destino está **protegido**: reserva del ledger `domain: "ground-pickup-credit"` sobre `(actorUuid, targetItemUuid)` por la cantidad acreditada, para que consumo (ST-H2 lee el ledger), Trade, drop y borrado por comando fallen por capacidad. La reserva se escribe **antes** del efecto (LEDGER-AUTH-01 requerido).
+3. *Reemplaza la fila P7 (ausencia).* Ausencia del Item tras `target-credit-dispatching`: reenviar el create sólo si la protección del punto 2 está probada vigente (reserva `RESERVED/COMMITTING` releída) y no hay evidencia de consumo; en cualquier otro caso → **RR**, sin recrear a ciegas.
+
+**Tests nuevos (`tests/ground-pickup-recovery.test.mjs`).** P7 (rechazada vs aplicada con ACK perdido), P8 (oráculo E=1, W=D=0), P9, P10; intento de consumir/Trade/borrar el Item antes del checkpoint (rechazado por capacidad); ausencia sin protección probada → RR; ACK perdido del create.
+
+### PK-03 · P2 de aceptación
+
+**Cambio requerido.** *Reemplaza el criterio 7.* La regresión de publicación afectada por `intendedPickupEnabled` se acota a **F8–F12** del drop (tramo de publicación). Se conserva el inventario total F0–F15 con su estado vigente; las unidades ya aceptadas como `BLOCKED` siguen `BLOCKED` (nunca se reportan `PASS`) y se acompañan de riesgo explícito cuando proceda. Las limitaciones de certificación no se convierten en defectos del motor.
+
+**Sin cambios.** Modalidades `normal`/`special` (DEC-02/03), Q=1, ledger por Ground, fingerprint, `_id` estable y recuperación forward, merge separado del create, PK-INV-1, 3–10, matriz P0–P6 y P11–P16. «Sin GM» = sin decisión manual; se necesita Primary conectado. Dependencias: W3-INFRA (TURN-01/02), LEDGER-AUTH-01 y, para `special`, ATTR (AT-01..03). **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).
