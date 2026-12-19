@@ -8,8 +8,12 @@
 // pickup especial es NO-GO (PK-01 + ATTR). Esquema Ground v1 sin cambios (GROUND_SCHEMA_VERSION 1).
 //
 // V1-01: `pickupEnabled: true` heredado NO acredita por sí solo la recogida libre. Hace falta
-//   (a) evidencia de creación bajo la política 1.5.0 vinculada al groundId, o
-//   (b) decisión GM persistida vinculada a groundId + revisión actual.
+//   (a) evidencia de creación bajo la política 1.5.0 vinculada al groundId, a la operación de
+//       creación (procedencia), a la revisión y al fingerprint actuales, o
+//   (b) decisión GM persistida vinculada a groundId + revisión + fingerprint actuales.
+// PK-QA-01: autorización revocada, reemplazada o vencida → códigos explícitos.
+// PK-QA-02: modalidad normal/especial explícita (`classifyPickupModality`), visibilidad por rol y
+//   autorización GM del especial (que sigue NO-GO para ejecución).
 // Sin ninguna → PICKUP_LEGACY_UNVERIFIED (se conserva el bloqueo histórico).
 // Los códigos `PICKUP_*` los traduce la capa de comando a los `GROUND_PICKUP_*` del brief.
 
@@ -18,6 +22,7 @@ import { GROUND_LIFECYCLE, GROUND_VISIBILITY, detectGroundPairState } from "./gr
 
 export const MTROL_PICKUP_POLICY_VERSION = "1.5.0";
 export const MTROL_PICKUP_GM_DECISION_ENABLE = "enable-normal";
+export const MTROL_PICKUP_GM_DECISION_SPECIAL = "authorize-special";
 export const MTROL_PICKUP_MODES = Object.freeze(["normal", "special"]);
 
 const isPlainObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -82,44 +87,97 @@ function verdict(eligible, code, mode) {
   return Object.freeze({ eligible, code, mode });
 }
 
-function authorizationCode({ groundId, revision, policyEvidence, gmDecision }) {
-  if (isPlainObject(policyEvidence) && policyEvidence.policyVersion === MTROL_PICKUP_POLICY_VERSION) {
-    return policyEvidence.groundId === groundId ? null : "PICKUP_AUTHORIZATION_MISMATCH";
+// PK-QA-01: vigencia del registro de autorización. `status` ausente = vigente (registros previos);
+// `revoked`/`revokedAt` → revocada; `superseded`/`supersededBy` → reemplazada; otro estado → inválido.
+function currentnessCode(record) {
+  if (record.status === "revoked" || record.revokedAt !== undefined && record.revokedAt !== null) {
+    return "PICKUP_AUTHORIZATION_REVOKED";
   }
-  if (gmDecision === null || gmDecision === undefined) return "PICKUP_LEGACY_UNVERIFIED";
-  const bound = isPlainObject(gmDecision)
-    && gmDecision.groundId === groundId
-    && gmDecision.decidedByGM === true
-    && isNonEmptyString(gmDecision.decidedBy)
-    && gmDecision.decision === MTROL_PICKUP_GM_DECISION_ENABLE;
-  if (!bound) return "PICKUP_AUTHORIZATION_MISMATCH";
-  if (!isNonEmptyString(revision) || gmDecision.revision !== revision) return "PICKUP_AUTHORIZATION_REVISION_MISMATCH";
+  if (record.status === "superseded" || isNonEmptyString(record.supersededBy)) return "PICKUP_AUTHORIZATION_SUPERSEDED";
+  if (record.status !== undefined && record.status !== null && record.status !== "active") {
+    return "PICKUP_AUTHORIZATION_STATUS_INVALID";
+  }
   return null;
 }
 
+// PK-QA-01: vínculo exacto con el estado actual del Ground (revisión + fingerprint del registro de
+// Authority suministrados por quien llama). Cualquier diferencia = autorización vencida.
+function bindingCode(record, { revision, fingerprint }) {
+  if (!isNonEmptyString(revision) || record.revision !== revision) return "PICKUP_AUTHORIZATION_REVISION_MISMATCH";
+  if (record.fingerprint !== fingerprint) return "PICKUP_AUTHORIZATION_FINGERPRINT_MISMATCH";
+  return null;
+}
+
+function gmRecordCode(record, { groundId, decision }) {
+  const bound = isPlainObject(record)
+    && record.groundId === groundId
+    && record.decidedByGM === true
+    && isNonEmptyString(record.decidedBy)
+    && record.decision === decision;
+  return bound ? null : "PICKUP_AUTHORIZATION_MISMATCH";
+}
+
+function authorizationCode({ groundId, revision, fingerprint, provenance, policyEvidence, gmDecision }) {
+  const current = { revision, fingerprint };
+  if (isPlainObject(policyEvidence) && policyEvidence.policyVersion === MTROL_PICKUP_POLICY_VERSION) {
+    if (policyEvidence.groundId !== groundId) return "PICKUP_AUTHORIZATION_MISMATCH";
+    if (!isNonEmptyString(fingerprint)) return "PICKUP_FINGERPRINT_REQUIRED";
+    const stale = currentnessCode(policyEvidence) ?? bindingCode(policyEvidence, current);
+    if (stale) return stale;
+    // Procedencia: la evidencia de creación corresponde a la operación que creó este Ground.
+    if (!isNonEmptyString(provenance?.operationId) || policyEvidence.provenanceOperationId !== provenance.operationId) {
+      return "PICKUP_PROVENANCE_MISMATCH";
+    }
+    return null;
+  }
+  if (gmDecision === null || gmDecision === undefined) return "PICKUP_LEGACY_UNVERIFIED";
+  const mismatch = gmRecordCode(gmDecision, { groundId, decision: MTROL_PICKUP_GM_DECISION_ENABLE });
+  if (mismatch) return mismatch;
+  if (!isNonEmptyString(fingerprint)) return "PICKUP_FINGERPRINT_REQUIRED";
+  return currentnessCode(gmDecision) ?? bindingCode(gmDecision, current);
+}
+
+function viewerRole(viewer) {
+  return viewer?.isGM === true ? "gm" : "player";
+}
+
+// PK-QA-02: jugador sólo REVEALED; GM REVEALED o HIDDEN (INVISIBLE nunca es recogible).
+function isVisibleTo(record, role) {
+  if (record.visibility === GROUND_VISIBILITY.REVEALED) return true;
+  return role === "gm" && record.visibility === GROUND_VISIBILITY.HIDDEN;
+}
+
+function readPair(ground) {
+  try {
+    return detectGroundPairState(ground?.publicProjection ?? null, ground?.authorityRecord ?? null);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Elegibilidad del pickup (sin efectos). Normal: Actor OWNER, par Ground MATCHED, REVEALED, ACTIVE,
- * no pendiente, Q = 1, al alcance, `pickupEnabled` y autorización verificada (V1-01).
- * Especial: NO-GO → PICKUP_SPECIAL_NOT_AVAILABLE. El turno en combate lo decide la API de turnos
- * (bloqueada por TURN-01/02); no se evalúa aquí.
+ * Elegibilidad del pickup NORMAL (sin efectos). Actor OWNER (o viewer GM en nombre de cualquier
+ * personaje), par Ground MATCHED, visible para el viewer (jugador: REVEALED; GM: REVEALED/HIDDEN),
+ * ACTIVE, no pendiente, Q = 1, al alcance, `pickupEnabled` y autorización vigente vinculada a
+ * groundId + revisión + fingerprint (V1-01, PK-QA-01). Especial: NO-GO → PICKUP_SPECIAL_NOT_AVAILABLE
+ * (la clasificación detallada la da `classifyPickupModality`). El turno en combate lo decide la API de
+ * turnos (bloqueada por TURN-01/02); no se evalúa aquí.
  * @returns {{ eligible: boolean, code: string|null, mode: string|null }}
  */
 export function evaluatePickupEligibility({
-  mode = "normal", actor, token, grid, ground, pending = false, policyEvidence = null, gmDecision = null
+  mode = "normal", actor, token, grid, ground, pending = false, policyEvidence = null, gmDecision = null,
+  viewer = null
 } = {}) {
   if (mode === "special") return verdict(false, "PICKUP_SPECIAL_NOT_AVAILABLE", "special");
   if (mode !== "normal") return verdict(false, "PICKUP_MODE_INVALID", null);
-  if (actor?.isOwner !== true) return verdict(false, "PICKUP_NOT_OWNER", mode);
+  const role = viewerRole(viewer);
+  if (actor?.isOwner !== true && !(role === "gm" && actor)) return verdict(false, "PICKUP_NOT_OWNER", mode);
 
-  let pair;
-  try {
-    pair = detectGroundPairState(ground?.publicProjection ?? null, ground?.authorityRecord ?? null);
-  } catch {
-    return verdict(false, "PICKUP_GROUND_INVALID", mode);
-  }
+  const pair = readPair(ground);
+  if (!pair) return verdict(false, "PICKUP_GROUND_INVALID", mode);
   if (pair.status !== "MATCHED") return verdict(false, "PICKUP_PAIR_NOT_MATCHED", mode);
   const record = ground.authorityRecord;
-  if (record.visibility !== GROUND_VISIBILITY.REVEALED) return verdict(false, "PICKUP_NOT_VISIBLE", mode);
+  if (!isVisibleTo(record, role)) return verdict(false, "PICKUP_NOT_VISIBLE", mode);
   if (record.lifecycle === GROUND_LIFECYCLE.PICKUP_PENDING) return verdict(false, "PICKUP_BUSY", mode);
   if (record.lifecycle !== GROUND_LIFECYCLE.ACTIVE) return verdict(false, "PICKUP_NOT_ACTIVE", mode);
   if (pending !== false) return verdict(false, "PICKUP_BUSY", mode);
@@ -129,6 +187,73 @@ export function evaluatePickupEligibility({
   if (!proximity.withinReach) return verdict(false, proximity.code, mode);
 
   if (record.pickupEnabled !== true) return verdict(false, "PICKUP_NOT_ENABLED", mode);
-  const code = authorizationCode({ groundId: record.groundId, revision: ground.revision ?? null, policyEvidence, gmDecision });
+  const code = authorizationCode({
+    groundId: record.groundId,
+    revision: ground.revision ?? null,
+    fingerprint: ground.fingerprint ?? null,
+    provenance: record.provenance ?? null,
+    policyEvidence,
+    gmDecision
+  });
   return code ? verdict(false, code, mode) : verdict(true, null, mode);
+}
+
+function specialAuthorizationVerdict(record, ground, specialAuthorization) {
+  if (specialAuthorization === null || specialAuthorization === undefined) {
+    return Object.freeze({ valid: false, code: "PICKUP_SPECIAL_AUTHORIZATION_REQUIRED", authorizationTx: null });
+  }
+  const mismatch = gmRecordCode(specialAuthorization, { groundId: record.groundId, decision: MTROL_PICKUP_GM_DECISION_SPECIAL })
+    ?? (isNonEmptyString(specialAuthorization.authorizationTx) ? null : "PICKUP_AUTHORIZATION_MISMATCH");
+  const fingerprint = ground.fingerprint ?? null;
+  const code = mismatch
+    ?? (isNonEmptyString(fingerprint) ? null : "PICKUP_FINGERPRINT_REQUIRED")
+    ?? currentnessCode(specialAuthorization)
+    ?? bindingCode(specialAuthorization, { revision: ground.revision ?? null, fingerprint });
+  return Object.freeze({
+    valid: code === null,
+    code,
+    authorizationTx: code === null ? specialAuthorization.authorizationTx : null
+  });
+}
+
+/**
+ * PK-QA-02: clasificación explícita de la modalidad (sin efectos). La modalidad del Ground se deriva
+ * de `pickupEnabled` (brief R3, opción A): `true` → `normal`, `false` → `special`. Devuelve la
+ * modalidad, la solicitada, visibilidad para el viewer, si exige autorización GM, la verificación de
+ * esa autorización (especial) y si es ejecutable. El especial NUNCA es ejecutable en esta versión
+ * (NO-GO: PK-01 + ATTR) aunque la autorización sea válida. A un jugador no se le revela la modalidad
+ * de un Ground que no puede ver.
+ */
+export function classifyPickupModality(input = {}) {
+  const { mode = "normal", ground, viewer = null, specialAuthorization = null } = input;
+  const role = viewerRole(viewer);
+  const base = { requestedMode: MTROL_PICKUP_MODES.includes(mode) ? mode : null, viewerRole: role };
+  const result = fields => Object.freeze({
+    modality: null, visible: false, requiresGmAuthorization: false, authorization: null,
+    executable: false, code: null, ...base, ...fields
+  });
+  if (!base.requestedMode) return result({ code: "PICKUP_MODE_INVALID" });
+  const pair = readPair(ground);
+  if (!pair) return result({ code: "PICKUP_GROUND_INVALID" });
+  if (pair.status !== "MATCHED") return result({ code: "PICKUP_PAIR_NOT_MATCHED" });
+  const record = ground.authorityRecord;
+  if (!isVisibleTo(record, role)) return result({ code: "PICKUP_NOT_VISIBLE" });
+  const modality = record.pickupEnabled === true ? "normal" : "special";
+
+  if (modality === "normal") {
+    if (mode === "special") return result({ modality, visible: true, code: "PICKUP_MODALITY_MISMATCH" });
+    const eligibility = evaluatePickupEligibility(input);
+    return result({ modality, visible: true, executable: eligibility.eligible, code: eligibility.code });
+  }
+  if (mode === "normal") {
+    return result({ modality, visible: true, requiresGmAuthorization: true, code: "PICKUP_NOT_ENABLED" });
+  }
+  return result({
+    modality,
+    visible: true,
+    requiresGmAuthorization: true,
+    authorization: specialAuthorizationVerdict(record, ground, specialAuthorization),
+    executable: false,
+    code: "PICKUP_SPECIAL_NOT_AVAILABLE"
+  });
 }
