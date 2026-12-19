@@ -37,15 +37,15 @@ export const MTROL_STACK_CATEGORIES = Object.freeze({
 
 export const MTROL_NEVER_STACKABLE_TYPES = Object.freeze(["arma", "armadura", "escudo"]);
 
-const OBJECT_TYPES = new Set(["objeto", "item"]);
-const NEVER = new Set(MTROL_NEVER_STACKABLE_TYPES);
-const EXCLUDED_SYSTEM_FIELDS = new Set(["cantidad", "equipado", "equipadaCombate", "slot"]);
+const OBJECT_TYPES = Object.freeze(["objeto", "item"]);
+const NEVER = Object.freeze([...MTROL_NEVER_STACKABLE_TYPES]);
+const EXCLUDED_SYSTEM_FIELDS = Object.freeze(["cantidad", "equipado", "equipadaCombate", "slot"]);
 export const MTROL_STACK_EXCLUDED_MTROL_FLAGS = Object.freeze([
   "consumableDebit", "cooldown", "tradeTransfer", "groundPickup",
   "stackCredits", "stackDebits", "stackSplit", "groundDebits"
 ]);
-const EXCLUDED_MTROL_FLAGS = new Set(MTROL_STACK_EXCLUDED_MTROL_FLAGS);
-const EXCLUDED_EFFECT_FIELDS = new Set(["_id", "_stats", "sort"]);
+const EXCLUDED_MTROL_FLAGS = Object.freeze([...MTROL_STACK_EXCLUDED_MTROL_FLAGS]);
+const EXCLUDED_EFFECT_FIELDS = Object.freeze(["_id", "_stats", "sort"]);
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -105,9 +105,9 @@ export function isStackable(itemOrData) {
   const result = (stackable, reasonCode, category = null) => Object.freeze({ stackable, reasonCode, category });
   const data = readData(itemOrData);
   if (!data || !isPlainObject(data.system)) return result(false, "STACK_INVALID_DATA");
-  if (!OBJECT_TYPES.has(data.type)) return result(false, "STACK_TYPE_NOT_OBJECT");
+  if (!OBJECT_TYPES.includes(data.type)) return result(false, "STACK_TYPE_NOT_OBJECT");
   const tipo = normalizedTipoObjeto(data.system);
-  if (NEVER.has(tipo)) return result(false, "STACK_CATEGORY_NEVER");
+  if (NEVER.includes(tipo)) return result(false, "STACK_CATEGORY_NEVER");
   const category = Object.hasOwn(MTROL_STACK_CATEGORIES, tipo) ? MTROL_STACK_CATEGORIES[tipo] : null;
   if (!category) return result(false, "STACK_CATEGORY_UNKNOWN");
   if (data.system.equipable === true) return result(false, "STACK_EQUIPABLE");
@@ -132,7 +132,7 @@ function normalizeEffects(effects, data) {
       if (!isPlainObject(effect)) return serialize(effect);
       const copy = {};
       for (const [key, value] of Object.entries(effect)) {
-        if (EXCLUDED_EFFECT_FIELDS.has(key)) continue;
+        if (EXCLUDED_EFFECT_FIELDS.includes(key)) continue;
         copy[key] = key === "origin" && isSelfOrigin(value, data) ? "self" : value;
       }
       return serialize(copy);
@@ -150,7 +150,7 @@ function normalizeFlags(flags) {
       continue;
     }
     if (scope === "mtrol" && isPlainObject(value)) {
-      const rest = Object.fromEntries(Object.entries(value).filter(([key]) => !EXCLUDED_MTROL_FLAGS.has(key)));
+      const rest = Object.fromEntries(Object.entries(value).filter(([key]) => !EXCLUDED_MTROL_FLAGS.includes(key)));
       if (Object.keys(rest).length) out.mtrol = rest;
       continue;
     }
@@ -160,7 +160,7 @@ function normalizeFlags(flags) {
 }
 
 function normalizeSystem(system) {
-  return Object.fromEntries(Object.entries(system).filter(([key]) => !EXCLUDED_SYSTEM_FIELDS.has(key)));
+  return Object.fromEntries(Object.entries(system).filter(([key]) => !EXCLUDED_SYSTEM_FIELDS.includes(key)));
 }
 
 /**
