@@ -98,7 +98,12 @@ export class TradeRuntimeRepository {
     return this.read();
   }
 
-  async write(_target, nextRuntime, { expectedRevision } = {}) {
+  // LEDGER-AUTH-01 (opción A): con `writeGuard`/`authority` la escritura cruza
+  // `persistAtBoundary("tradeRuntime:settings.set")`. Desde la lectura hasta
+  // `game.settings.set` todo es síncrono: ningún `await` separa la comprobación
+  // de revisión, la revalidación de autoridad y la escritura efectiva. Sin
+  // scope es el contrato ordinario previo. Sin CAS ni fencing servidor.
+  async write(_target, nextRuntime, { expectedRevision, writeGuard = null, authority = null } = {}) {
     const current = this.read();
     const expected = expectedRevision ?? Number(nextRuntime?.revision ?? current.revision);
     if (current.revision !== expected) {
@@ -112,14 +117,17 @@ export class TradeRuntimeRepository {
     }
     const next = normalizeTradeRuntime(nextRuntime);
     next.revision = current.revision + 1;
-    if (globalThis.game?.settings?.set) {
-      await game.settings.set("mtrol", TRADE_RUNTIME_SETTING, clone(next));
-    }
-    this.fallback = clone(next);
-    return normalizeTradeRuntime(next);
+    const payload = clone(next);
+    return persistAtBoundary({ writeGuard, authority }, "tradeRuntime:settings.set", async () => {
+      if (globalThis.game?.settings?.set) {
+        await game.settings.set("mtrol", TRADE_RUNTIME_SETTING, payload);
+      }
+      this.fallback = clone(next);
+      return normalizeTradeRuntime(next);
+    });
   }
 
-  async mutate(_target, mutator, { maxRetries = this.maxRetries } = {}) {
+  async mutate(_target, mutator, { maxRetries = this.maxRetries, writeGuard = null, authority = null } = {}) {
     // The original caller receives the rejection; this catch only releases the
     // serialization queue so a later, independent operation is not poisoned.
     const operation = this.queue.catch(() => undefined).then(async () => {
@@ -129,7 +137,7 @@ export class TradeRuntimeRepository {
         const draft = clone(current);
         const value = await mutator(draft, { revision: current.revision, attempt });
         try {
-          const runtime = await this.write(this.target, draft, { expectedRevision: current.revision });
+          const runtime = await this.write(this.target, draft, { expectedRevision: current.revision, writeGuard, authority });
           return { runtime, value, attempts: attempt + 1 };
         } catch (error) {
           if (error.name !== "TradeRuntimeRevisionConflictError") throw error;
@@ -160,6 +168,7 @@ export const tradeReceiptScope = createReceiptScope(
   tradeRuntimeRepository.target,
   "trade-runtime"
 );
+import { persistAtBoundary } from "../runtime/persistence-boundary.js";
 import { createReceiptScope } from "../runtime/receipt-store.js";
 import { SharedReservationLedger } from "../runtime/shared-reservation-ledger.js";
 import { logger } from "../utils/logger.js";
