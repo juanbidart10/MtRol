@@ -17,6 +17,7 @@ function deepFreeze(value) {
 function potion(overrides = {}) {
   const base = {
     _id: "itemPotion0001",
+    uuid: "Actor.a1.Item.itemPotion0001",
     name: "Poción de vida",
     type: "objeto",
     img: "systems/mtrol/assets/items/pocion.webp",
@@ -215,11 +216,11 @@ test("STACKS S1 clave: campos excluidos no rompen la compatibilidad", async () =
   const swapped = potion();
   swapped.effects.reverse();
   assert.equal(stackKey(swapped), key, "orden de efectos no cuenta");
-  const moved = potion({ _id: "itemPotion0002" });
+  const moved = potion({ _id: "itemPotion0002", uuid: "Actor.b2.Item.itemPotion0002" });
   moved.effects[0].origin = "Actor.b2.Item.itemPotion0002";
   assert.equal(stackKey(moved), key, "origin auto-referente en otro Actor/Item normalizado");
-  const byUuid = potion({ uuid: "Actor.c3.Item.zzz" });
-  byUuid.effects[0].origin = "Actor.c3.Item.zzz";
+  const byUuid = potion({ uuid: "Actor.c3.Item.itemPotion0001" });
+  byUuid.effects[0].origin = "Actor.c3.Item.itemPotion0001";
   assert.equal(stackKey(byUuid), key, "origin = uuid propio normalizado");
 });
 
