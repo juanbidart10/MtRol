@@ -85,7 +85,7 @@ Fuera de alcance (ambas): cofres, contenedores, mercaderes NPC, botín avanzado,
 - Archivos S2 (A3): `ground-commands.js`, `ground-pickup-service.js`, `ground-lifecycle-service.js` (`completePartialPickup`), `ground-drop-adapter.js`, `ground-pickup-adapter.js`, tests `ground-partial-*`.
 
 ## Dependencias
-- S1: LEDGER-AUTH-01 integrado (reservas de dividir/fusionar/Trade escriben `tradeRuntime`); ST-H1 dentro de S1 (A4); consumo Primary-only (ST-H2) dentro de S1 (A2).
+- S1: LEDGER-AUTH-01 integrado (reservas de dividir/fusionar/Trade escriben `tradeRuntime`); **ST-FIX-01 integrado** (`wave3-st-fix-01.md`: ST-H1 y ST-H2, ratificados P1 por Dirección el 2026-12-19, extraídos de S1 a una corrección acotada); S1 agrega `consumableDebit` a las marcas transitorias de D-STK-1 y decide si adopta `stackDebits.<tx>` para consumibles (Q-1 de ST-FIX-01).
 - S1 ↔ PICKUP-01: sin archivos compartidos; la conexión es la inyección `resolveInventoryCredit` (composición MASTER).
 - S2: PICKUP-01 integrado + S1 integrado + re-certificación runtime de drop (G3B.2) y pickup.
 - MIG-150: normalización de `cantidad` legacy (decimal/cadena) y decisión sobre marcas residuales; impacto de esquema: ninguno en S1 (sólo flags nuevos); S2 no cambia `GROUND_SCHEMA_VERSION` (el campo `quantity` ya existe).

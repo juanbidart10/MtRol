@@ -3,9 +3,10 @@
 RIESGO: CRÍTICO (estado persistente nuevo vinculado a Token y Actor, autoridad, recovery ante cambio de escena, borrado de Token, reinicio y concurrencia; cambio de esquema Ground) · OWNER: A3 (lidera) + A5 (sólo consumo de turno / integración con ATTR por interfaz) · RAMA: `wave3/ground-move-01` · BASE: `develop@ee7ed4d` (re-basar tras PICKUP-01 y ATTR-INTERACTION-01) · **RELEASE OBJETIVO: 1.5.1** (fuera de 1.5.0 por alcance opción A; el contrato sigue disponible para revisión preventiva)
 REVISIÓN PREVENTIVA CODEX: requerida (decisiones: dónde vive el vínculo, seguimiento del Token por posición persistida, interrupción con soltado en la última posición válida)
 REVISIÓN DEL CONTRATO: R2 (2026-12-19) — alineado a DEC-01 (avance automático), DEC-02 c (transporte físico de objetos no almacenables), DEC-03 (autorización GM).
+REVISIÓN R3 (2026-12-19): PICKUP-01 R3 **no** introduce esquema Ground v2 en 1.5.0 (`normal`/`special` = `pickupEnabled` true/false con esquema v1). Por lo tanto el **primer** cambio de esquema Ground es de esta tarea (1.5.1): v2 = `pickupMode` (con `transport`) + `carry`. Las menciones a `pickupEnabled` como bloqueo temporal (solicitud pendiente, transporte) se re-derivan en la revisión preventiva de 1.5.1: la exclusión debe venir del lifecycle/`carryRequest`, porque desde 1.5.0 `pickupEnabled` expresa la modalidad.
 
 ## Decisiones de Dirección aplicadas
-- **DEC-02 c:** el transporte físico aplica a los objetos que el GM marca **no almacenables** (`pickupMode === "transport"`, esquema introducido por PICKUP-01 en 1.5.0). Tirada ≥ 7; **sin tiradas mientras se transporta**; soltarlo exige **una tirada nueva** para volver a transportarlo; ante muerte, cambio de escena o desaparición del Token, el objeto **queda en la última posición válida** (se elimina la alternativa `suspend` y el setting de política).
+- **DEC-02 c:** el transporte físico aplica a los objetos que el GM marca **no almacenables** (`pickupMode === "transport"`, esquema v2 introducido por esta tarea en 1.5.1; PICKUP-01 R3). Tirada ≥ 7; **sin tiradas mientras se transporta**; soltarlo exige **una tirada nueva** para volver a transportarlo; ante muerte, cambio de escena o desaparición del Token, el objeto **queda en la última posición válida** (se elimina la alternativa `suspend` y el setting de política).
 - **DEC-02 (turno):** el intento de transporte es una interacción de atributo configurada para consumir el turno: lo consume **también si falla**; el rechazo del GM antes de la tirada no consume.
 - **DEC-01:** el consumo avanza automáticamente al siguiente combatiente (lo ejecuta ATTR con el `turnOperationId` del intento; sin doble avance).
 - **DEC-03:** el transporte es una interacción especial: requiere autorización del GM.
@@ -24,7 +25,7 @@ Excluido: penalizaciones automáticas de movimiento (el GM fija restricciones na
 - Muerte: `states/death-engine.js` (estado `dead`/`defeated`, PV ≤ 0).
 
 ## Decisiones técnicas MASTER (para revisión preventiva)
-- **D-GM-1 Fuente única del vínculo:** el registro de Authority del Ground. `GROUND_SCHEMA_VERSION = 3` (v2 = `pickupMode`, PICKUP-01 en 1.5.0) agrega el campo obligatorio `carry: null | { actorUuid, tokenUuid, sceneId, since, operationId, lastValidPosition }`. El lector acepta v1 (`pickupMode: "normal"`, `carry: null`) y v2 (`carry: null`) y escribe siempre v3 al mutar; sin migración masiva previa (la promoción es perezosa y validada). La proyección pública agrega `carried: bool` (para el render y para ocultar «Recoger»); `pickupEnabled` se fuerza a `false` mientras `carried`.
+- **D-GM-1 Fuente única del vínculo:** el registro de Authority del Ground. `GROUND_SCHEMA_VERSION = 2` (primer cambio de esquema Ground; 1.5.0 sigue en v1, PICKUP-01 R3) agrega los campos obligatorios `pickupMode ∈ { "normal", "special", "transport" }` y `carry: null | { actorUuid, tokenUuid, sceneId, since, operationId, lastValidPosition }`. El lector acepta v1 (`pickupMode` = `pickupEnabled ? "normal" : "special"`, `carry: null`), sin pérdida para todo registro escrito por 1.4.3 o 1.5.0. El envelope tiene versión única por Scene (`ground-repository.js:70–74`): la promoción es por Scene, en una sola escritura en cola R8, idempotente y validada; una Scene promovida queda ilegible para 1.5.0/1.4.3 (`GROUND_SCHEMA_UNSUPPORTED`, sin pérdida de datos): mitigación y nota de release «sin downgrade» a definir en el contrato 1.5.1. La proyección pública agrega `carried: bool` (para el render y para ocultar «Recoger»); `pickupEnabled` se fuerza a `false` mientras `carried`.
 - **D-GM-2 Unicidad por personaje sin segundo registro:** no se escribe nada en el Actor. «Un objeto por personaje» se verifica escaneando los registros Authority de todas las Scenes (`carry.actorUuid`) dentro de una clave de serialización del TC por Actor (`serializationKey: "ground-carry:<actorUuid>"`). Así no hay dos documentos que reconciliar.
 - **D-GM-3 Seguimiento por posición persistida, no por animación:** el Primary escucha `updateToken` y, si cambia `x`/`y` de `_source` del Token portador, encola `ground.carry-follow` con la posición derivada de `persistedPosition` (ADR 0002): mismo punto relativo que al iniciar el transporte (por defecto, el centro del Token). Idempotente: la posición objetivo se recalcula desde el Token cada vez; coalescencia por `groundId` (sólo se aplica la última). No usa animación ni `x`/`y` preparados.
 - **D-GM-4 Restricciones espaciales:** mientras se transporta, el objeto ocupa la posición del Token, que ya fue validada por Foundry (muros para jugadores) y por MtRol en combate (`validateTurnMovement`); no se agrega otra validación de colisión para el objeto. El reposicionamiento libre del GM valida sólo los límites de la Scene (`scene.dimensions.sceneRect`); el GM puede ubicar objetos detrás de muros como cualquier documento. Soltar usa la posición persistida del Token (siempre válida). Si Dirección entiende «respetar muros» también para el reposicionamiento del GM, se agrega `checkCollision` desde la última posición del objeto como validación opcional (no cambia el modelo).
@@ -89,15 +90,15 @@ Sin setting de política. Un único manejador `handleCarryInterruption(ground, c
 - PICKUP-01 integrado (`isGroundWithinReach`, recovery por comando, interactividad del renderer, condición de exclusión en el pickup).
 - ATTR-INTERACTION-01 integrado (`createAttributeRequest`, outbox; extensión `turnOperationId`).
 - W3-INFRA (API de turno, `registerRecoveryStep`).
-- MIG-150: lectura v1/v2/v3 del esquema Ground y decisión de promoción perezosa vs en lote.
-- PICKUP-01 (1.5.0): esquema v2 con `pickupMode` (marca `transport` del GM).
+- MIG-150 (1.5.1): lectura v1→v2 del esquema Ground y decisión de promoción por Scene perezosa vs en lote.
+- PICKUP-01 (1.5.0, R3): sin esquema nuevo; `pickupEnabled` true/false = `normal`/`special`. La marca `transport` del GM la introduce esta tarea.
 - No depende de LEDGER-AUTH-01 (no reserva capacidad: el objeto no cambia de dueño). Sí debe coexistir con reservas `ground-pickup` (exclusión por lifecycle/`carry`).
 
 ## Ownership (lista cerrada)
 | Archivo | Agente |
 | --- | --- |
-| `scripts/ground/ground-schema.js` (v3, `carry`, `carried` público) | A3 |
-| `scripts/ground/ground-repository.js` (lectura v1/v2/v3) | A3 |
+| `scripts/ground/ground-schema.js` (v2, `pickupMode`, `carry`, `carried` público) | A3 |
+| `scripts/ground/ground-repository.js` (lectura v1→v2, promoción por Scene) | A3 |
 | `scripts/ground/ground-lifecycle-service.js` (`linkCarry`, `followCarry`, `releaseCarry`, `repositionGround`) | A3 |
 | `scripts/ground/ground-carry-service.js` (nuevo: solicitud, decisión, handler ATTR, interrupciones, recovery) | A3 |
 | `scripts/ground/ground-carry-hooks.js` (nuevo: `updateToken`, `deleteToken`, `updateActor`, `deleteActor`) | A3 |
@@ -113,7 +114,7 @@ Sin setting de política. Un único manejador `handleCarryInterruption(ground, c
 2. Movimiento del Token rechazado o revertido (rollback de movimiento R6): el seguimiento usa `_source` después del `updateToken` confirmado; un rollback produce otro `updateToken` que el seguimiento aplica igual (idempotente por valor).
 3. Primary sin la Scene renderizada: el seguimiento no usa canvas (sólo documentos), así que funciona; la validación de colisión del movimiento de MtRol en combate sí depende del canvas (GM-H1).
 4. Tokens no vinculados (synthetic): el vínculo es al `tokenUuid`; el Actor del portador es el `actor` del Token (`actorUuid` del ActorDelta). Igual que PICKUP: sólo Actors vinculados en 1.5.x (rechazo explícito `GROUND_CARRY_SYNTHETIC_UNSUPPORTED`).
-5. Promoción v1/v2→v3 con registros corruptos: se rechaza la escritura y se informa RR, nunca se reescribe sin validar.
+5. Promoción v1→v2 con registros corruptos: se rechaza la escritura y se informa RR, nunca se reescribe sin validar.
 6. ~~Cambio de política de interrupción~~: no aplica (DEC-02 c fija soltar en la última posición válida; sin estado `suspended`).
 
 ## Criterios de aceptación
@@ -123,11 +124,11 @@ Sin setting de política. Un único manejador `handleCarryInterruption(ground, c
 4. GM-INV-1 bajo concurrencia (dos personajes, un objeto; un personaje, dos objetos; pickup vs transporte).
 5. Reinicio del Primary con objetos transportados: posiciones reconciliadas con los Tokens.
 6. Cada fila de la tabla de interrupciones: el objeto queda en la última posición válida, sin vínculo; transportarlo de nuevo exige tirada nueva.
-7. Esquemas v1 y v2 legibles; v3 validado; G3B.1/PICKUP sin regresión.
+7. Esquema v1 (1.4.3 y 1.5.0) legible sin pérdida; v2 validado; G3B.1/PICKUP sin regresión.
 8. Fault injection de relevo en cada escritura.
 
 ## Tests (RED primero)
-`tests/ground-carry-schema.test.mjs` (v1/v2/v3), `tests/ground-carry-flow.test.mjs`, `tests/ground-carry-follow.test.mjs` (posición persistida vs animada, coalescencia, rollback de movimiento), `tests/ground-carry-interruptions.test.mjs` (soltado en última posición válida; tirada nueva para re-transportar), `tests/ground-carry-concurrency.test.mjs`, `tests/ground-carry-recovery.test.mjs`, `tests/ground-carry-turns.test.mjs`.
+`tests/ground-carry-schema.test.mjs` (v1→v2, promoción por Scene, idempotencia), `tests/ground-carry-flow.test.mjs`, `tests/ground-carry-follow.test.mjs` (posición persistida vs animada, coalescencia, rollback de movimiento), `tests/ground-carry-interruptions.test.mjs` (soltado en última posición válida; tirada nueva para re-transportar), `tests/ground-carry-concurrency.test.mjs`, `tests/ground-carry-recovery.test.mjs`, `tests/ground-carry-turns.test.mjs`.
 L2: `ground-*`, `attr-request-*`, `turn-*`, `authority-*`, `recovery-*`, `combat-movement*`.
 Runtime Foundry: transporte con un jugador fuera y dentro de combate; seguimiento con la pestaña oculta (animación detenida, ADR 0002); borrado del Token portador; muerte del portador; recarga del Primary transportando; dos jugadores pidiendo el mismo objeto; GM reposiciona un objeto transportado.
 
@@ -144,4 +145,4 @@ No quedan preguntas abiertas en este contrato.
 | ID | Sev. | Tipo | Evidencia | Impacto | Módulos | Corrección | Esfuerzo | ¿Bloquea? |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | GM-H1 | P3 | M | `turn-system.js:1090–1123` `movementCollides`: devuelve `false` si `tokenDocument.object` no existe (el Primary no tiene esa Scene renderizada) o si `checkCollision` lanza | En combate, la validación de muros de MtRol es fail-open en el Primary si no ve la Scene; Foundry sigue bloqueando a los jugadores en su cliente, así que el impacto es acotado | combat (movimiento) | Registrar el caso; opcional: validar con la geometría de muros de la Scene sin depender del canvas, o rechazar con motivo explícito | 0,5 dA (A5, tarea aparte) | No |
-| GM-H2 | P3 | P | `ground-schema.js:27–30` exige campos exactos y `schemaVersion` 1 (`:3`, `:107–110`) | Cualquier estado nuevo de Ground (modalidad de pickup en 1.5.0, transporte en 1.5.1) obliga a versionar el esquema y a leer versiones previas | ground, MIG-150 | v2 (`pickupMode`, PICKUP-01) y v3 (`carry`) con lectura retrocompatible (D-GM-1) | dentro de GROUND-MOVE | Sí, a GROUND-MOVE-01 (resuelto en el alcance) |
+| GM-H2 | P3 | P | `ground-schema.js:27–30` exige campos exactos y `schemaVersion` 1 (`:3`, `:107–110`) | Cualquier estado nuevo de Ground (transporte en 1.5.1; la modalidad de 1.5.0 se resolvió sin esquema, PICKUP-01 R3) obliga a versionar el esquema y a leer versiones previas | ground, MIG-150 | v2 (`pickupMode` + `carry`, 1.5.1) con lectura retrocompatible de v1 (D-GM-1); 1.5.0 no versiona (PICKUP-01 R3) | dentro de GROUND-MOVE | Sí, a GROUND-MOVE-01 (resuelto en el alcance) |
