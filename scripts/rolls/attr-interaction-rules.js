@@ -18,12 +18,12 @@ export const MTROL_ATTR_RESULT_STATES = Object.freeze(["normal", "critical", "fu
 export const MTROL_ATTR_ATTEMPT_OUTCOMES = Object.freeze(["success", "failure", "fumble", "aborted", "rejected"]);
 export const MTROL_ATTR_GM_ORIGIN = "gm";
 
-const SPEC_FIELDS = new Set(["kind", "description", "difficulty", "reactive", "participants", "turnPolicy", "origin", "turnOperationId"]);
-const PARTICIPANT_FIELDS = new Set(["actorUuid", "attribute"]);
-const ATTRIBUTES = new Set(MTROL_ATTR_REQUEST_ATTRIBUTES);
-const KINDS = new Set(MTROL_ATTR_REQUEST_KINDS);
-const STATES = new Set(MTROL_ATTR_RESULT_STATES);
-const ATTEMPTS = new Set(MTROL_ATTR_ATTEMPT_OUTCOMES);
+const SPEC_FIELDS = Object.freeze(["kind", "description", "difficulty", "reactive", "participants", "turnPolicy", "origin", "turnOperationId"]);
+const PARTICIPANT_FIELDS = Object.freeze(["actorUuid", "attribute"]);
+const ATTRIBUTES = Object.freeze([...MTROL_ATTR_REQUEST_ATTRIBUTES]);
+const KINDS = Object.freeze([...MTROL_ATTR_REQUEST_KINDS]);
+const STATES = Object.freeze([...MTROL_ATTR_RESULT_STATES]);
+const ATTEMPTS = Object.freeze([...MTROL_ATTR_ATTEMPT_OUTCOMES]);
 
 const isPlainObject = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const isNonEmptyString = value => typeof value === "string" && value !== "";
@@ -41,8 +41,8 @@ function validateParticipants(kind, participants) {
   const out = [];
   for (const participant of participants) {
     if (!isPlainObject(participant) || !isNonEmptyString(participant.actorUuid)) return { code: "ATTR_PARTICIPANTS_INVALID" };
-    if (Object.keys(participant).some(key => !PARTICIPANT_FIELDS.has(key))) return { code: "ATTR_UNKNOWN_FIELD" };
-    if (!ATTRIBUTES.has(participant.attribute)) return { code: "ATTR_ATTRIBUTE_INVALID" };
+    if (Object.keys(participant).some(key => !PARTICIPANT_FIELDS.includes(key))) return { code: "ATTR_UNKNOWN_FIELD" };
+    if (!ATTRIBUTES.includes(participant.attribute)) return { code: "ATTR_ATTRIBUTE_INVALID" };
     if (seen.has(participant.actorUuid)) return { code: "ATTR_PARTICIPANT_DUPLICATE" };
     seen.add(participant.actorUuid);
     out.push({ actorUuid: participant.actorUuid, attribute: participant.attribute });
@@ -76,8 +76,8 @@ function validateOrigin(origin, gmAuthorization) {
 export function validateAttributeRequestSpec(spec, context = {}) {
   if (!isPlainObject(spec)) return specReject("ATTR_SPEC_INVALID");
   if (context?.isGM !== true) return specReject("ATTR_GM_REQUIRED");
-  if (Object.keys(spec).some(key => !SPEC_FIELDS.has(key))) return specReject("ATTR_UNKNOWN_FIELD");
-  if (!KINDS.has(spec.kind)) return specReject("ATTR_KIND_INVALID");
+  if (Object.keys(spec).some(key => !SPEC_FIELDS.includes(key))) return specReject("ATTR_UNKNOWN_FIELD");
+  if (!KINDS.includes(spec.kind)) return specReject("ATTR_KIND_INVALID");
   const participants = validateParticipants(spec.kind, spec.participants);
   if (participants.code) return specReject(participants.code);
   if (!isNonNegativeSafeInteger(spec.difficulty)) return specReject("ATTR_DIFFICULTY_INVALID");
@@ -160,7 +160,7 @@ function contributionReject(code) {
 function validateResult(result) {
   if (!isPlainObject(result)) return "ATTR_RESULT_INVALID";
   if (result.source !== "canonical") return "ATTR_RESULT_NOT_CANONICAL";
-  if (!isNonNegativeSafeInteger(result.total) || !STATES.has(result.state)) return "ATTR_RESULT_INVALID";
+  if (!isNonNegativeSafeInteger(result.total) || !STATES.includes(result.state)) return "ATTR_RESULT_INVALID";
   return null;
 }
 
@@ -256,7 +256,7 @@ export function closeAttributeRequest(request, { mode, isGM } = {}) {
  */
 export function decideTurnConsumption(request, { attemptOutcome, inCombat } = {}) {
   const decision = (applicable, action, reasonCode) => Object.freeze({ applicable, action, reasonCode });
-  if (!ATTEMPTS.has(attemptOutcome)) return decision(false, "none", "ATTR_TURN_ATTEMPT_INVALID");
+  if (!ATTEMPTS.includes(attemptOutcome)) return decision(false, "none", "ATTR_TURN_ATTEMPT_INVALID");
   if (request?.reactive === true) return decision(false, "none", "ATTR_TURN_REACTIVE_EXEMPT");
   if (inCombat !== true) return decision(false, "none", "ATTR_TURN_OUT_OF_COMBAT");
   if (attemptOutcome === "aborted" || attemptOutcome === "rejected") return decision(true, "release", "ATTR_TURN_NO_ROLL");
