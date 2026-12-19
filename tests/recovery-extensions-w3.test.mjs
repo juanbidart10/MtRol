@@ -154,17 +154,17 @@ test("W3-G1 sin commands el recovery Ground sólo descubre ground.drop (comporta
   assert.deepEqual(result.requiredIds, []);
 });
 
-test("W3-G2 con commands se descubren los comandos indicados y se informa el comando al despachador", async () => {
+test("W3-G2 con commands se descubren los comandos indicados (la firma del despachador no cambia)", async () => {
   const calls = [];
   const result = await coordinator().recoverGroundTransactions([{ id: "scene-a" }], {
     isPrimaryGM: true,
     commands: ["ground.drop", "ground.pickup"],
     readRuntime: scene => groundRuntimes.get(scene.id),
-    recoverTransaction: async (sceneId, transactionId, _options, meta) => {
-      calls.push([sceneId, transactionId, meta?.command]);
+    recoverTransaction: async (sceneId, transactionId, ...rest) => {
+      calls.push([sceneId, transactionId, rest.length]);
     }
   });
-  assert.deepEqual(calls, [["scene-a", "tx-drop", "ground.drop"], ["scene-a", "tx-pickup", "ground.pickup"]]);
+  assert.deepEqual(calls, [["scene-a", "tx-drop", 1], ["scene-a", "tx-pickup", 1]]);
   assert.deepEqual(result.completedIds, ["tx-drop", "tx-pickup"]);
 });
 
@@ -191,9 +191,25 @@ test("W3-G4 el despachador delega ground.drop en recoverGroundDropTransaction", 
   const result = await groundCommands.recoverGroundTransaction("scene-a", "tx-d", deps, { command: "ground.drop" });
   assert.deepEqual(result, { transactionId: "tx-d", ok: true });
   assert.deepEqual(seen, [["scene-a", "tx-d"]]);
-  // Sin comando explícito se conserva ground.drop.
+  // Sin comando explícito se resuelve desde el receipt.
   const legacy = await groundCommands.recoverGroundTransaction("scene-a", "tx-e", deps);
   assert.deepEqual(legacy, { transactionId: "tx-e", ok: true });
+});
+
+test("W3-G5 sin comando explícito, un receipt de comando sin reconciliador no se aplica", async () => {
+  let executed = 0;
+  const deps = {
+    createReceiptTarget: sceneId => ({ sceneId }),
+    transactionCoordinator: {
+      get: () => ({ command: "ground.pickup", status: "applying" }),
+      execute: async () => { executed += 1; }
+    }
+  };
+  await assert.rejects(
+    groundCommands.recoverGroundTransaction("scene-a", "tx-p", deps),
+    error => error.reasonCode === "RECOVERY_REQUIRED"
+  );
+  assert.equal(executed, 0);
 });
 
 // --- Marcas de avance huérfanas (sólo lectura) ----------------------------
@@ -295,7 +311,7 @@ test("W3-W1 ready.js ejecuta las extensiones tras los cuatro pasos base y propag
 test("W3-W2 ready.js recupera Ground por despachador y comandos recuperables, y registra el paso de marcas", () => {
   const source = readFileSync(new URL("../scripts/core/ready.js", import.meta.url), "utf8");
   assert.match(source, /commands: GROUND_RECOVERABLE_COMMANDS/);
-  assert.match(source, /recoverGroundTransaction\(sceneId, transactionId, \{\}, \{ authority: options\.authority \?\? null, command: meta\?\.command \}\)/);
+  assert.match(source, /recoverGroundTransaction\(sceneId, transactionId, \{\}, \{ authority: options\.authority \?\? null \}\)/);
   assert.doesNotMatch(source, /recoverGroundDropTransaction/);
   assert.match(source, /registerRecoveryStep\("turn-advance-marks"/);
 });

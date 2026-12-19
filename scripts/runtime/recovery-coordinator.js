@@ -198,6 +198,7 @@ export class RecoveryCoordinator {
     isPrimaryGM = false,
     assertAuthority = null,
     authority = null,
+    commands = null,
     readRuntime,
     recoverTransaction,
     notify = null
@@ -207,12 +208,14 @@ export class RecoveryCoordinator {
     if (typeof readRuntime !== "function" || typeof recoverTransaction !== "function") {
       throw new TypeError("Ground recovery requiere lectura de Scene y reconciliador transaccional.");
     }
+    // W3-INFRA R3: comandos recuperables por opción; sin ella, sólo ground.drop.
+    const recoverable = new Set(Array.isArray(commands) ? commands.map(String) : ["ground.drop"]);
     const completedIds = [];
     const requiredIds = [];
     for (const scene of Array.from(scenes?.values?.() ?? scenes ?? [])) {
       const runtime = readRuntime(scene);
       for (const receipt of Object.values(runtime?.receipts ?? {})) {
-        if (receipt?.command !== "ground.drop" || receipt.status === "completed" ||
+        if (!recoverable.has(receipt?.command) || receipt.status === "completed" ||
             (receipt.status === "failed" && ["no-effects", "rolled-back"].includes(receipt.failureSafety))) {
           continue;
         }

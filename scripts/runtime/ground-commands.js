@@ -896,6 +896,29 @@ export function getGroundCommandForSocketAction(action) {
   return Object.hasOwn(SOCKET_COMMANDS, action) ? SOCKET_COMMANDS[action] : null;
 }
 
+// W3-INFRA R3: comandos Ground con reconciliador de recovery y despachador por
+// comando. Sin `command` explícito se resuelve desde el receipt de la Scene
+// (ausente: ruta ground.drop, que informa GROUND_RECEIPT_NOT_FOUND como antes).
+// Un comando sin reconciliador nunca se aplica: RECOVERY_REQUIRED.
+export const GROUND_RECOVERABLE_COMMANDS = Object.freeze([GROUND_COMMAND.DROP]);
+
+export async function recoverGroundTransaction(sceneId, transactionId, dependencyOverrides = {}, {
+  authority = null,
+  command = null
+} = {}) {
+  const resolved = command ?? resolveGroundReceiptCommand(sceneId, transactionId, dependencyOverrides);
+  if (resolved === GROUND_COMMAND.DROP) {
+    return recoverGroundDropTransaction(sceneId, transactionId, dependencyOverrides, { authority });
+  }
+  throw new GroundCommandError(`Recovery Ground sin reconciliador para ${resolved}.`, "RECOVERY_REQUIRED");
+}
+
+function resolveGroundReceiptCommand(sceneId, transactionId, dependencyOverrides) {
+  const dependencies = dependenciesWith(dependencyOverrides);
+  const receiptScope = dependencies.createReceiptTarget(validateSceneId(sceneId));
+  return dependencies.transactionCoordinator.get({ receiptScope }, transactionId)?.command ?? GROUND_COMMAND.DROP;
+}
+
 export async function recoverGroundDropTransaction(sceneId, transactionId, dependencyOverrides = {}, { authority = null } = {}) {
   const dependencies = dependenciesWith(dependencyOverrides);
   const receiptScope = dependencies.createReceiptTarget(validateSceneId(sceneId));
