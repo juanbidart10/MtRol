@@ -1,14 +1,22 @@
 # Brief — wave3/attr-interaction-01 (ATTR-INTERACTION-01: tiradas de atributo solicitadas por el GM)
 
-RIESGO: CRÍTICO en el núcleo (estado persistente nuevo de mundo, autoridad, recovery ante desconexión, contrato compartido con GROUND-MOVE-01); ALTO en presentación (chat, diálogos). El plan lo clasificaba ALTO; se eleva por criterio de AGENTS.md («persistencia, recovery, contratos compartidos») · OWNER: A5 (lidera; núcleo y turnos) + A1 (adaptación aditiva del motor de tiradas) · RAMA: `wave3/attr-interaction-01` · BASE: `develop@ee7ed4d`
-REVISIÓN PREVENTIVA CODEX: requerida (decisiones: almacén de solicitudes, verificación del resultado por ChatMessage, outbox de resultado para dominios)
+RIESGO: CRÍTICO en el núcleo (estado persistente nuevo de mundo, autoridad, recovery ante desconexión, contrato compartido con GROUND-MOVE-01); ALTO en presentación (chat, diálogos). El plan lo clasificaba ALTO; se eleva por criterio de AGENTS.md («persistencia, recovery, contratos compartidos») · OWNER: A5 (lidera; núcleo y turnos) + A1 (adaptación aditiva del motor de tiradas) · RAMA: `wave3/attr-interaction-01` · BASE: `develop@ee7ed4d` · RELEASE OBJETIVO: 1.5.0 (individual + cooperativa)
+REVISIÓN PREVENTIVA CODEX: requerida (decisiones: almacén de solicitudes, verificación del resultado por ChatMessage, outbox de resultado para dominios, autorización GM de interacciones especiales)
+REVISIÓN DEL CONTRATO: R2 (2026-12-19) — alineado a DEC-01..DEC-04 y, en lo que toca a la tirada, a DEC-05..08 (HUD).
+
+## Decisiones de Dirección aplicadas
+- **DEC-01:** el consumo de turno avanza automáticamente (API compartida, sin modos).
+- **DEC-02:** una interacción de atributo configurada para consumir el turno lo consume **también si la tirada falla** (fracaso o pifia). Se elimina `consumesTurnOnFailure`: `turnPolicy = { consumesTurn: bool }`. ATTR es la interfaz del pickup especial (PICKUP-01, 1.5.0) y del transporte (GROUND-MOVE-01, 1.5.1).
+- **DEC-03:** el jugador puede tirar atributos **por iniciativa propia** con las reglas nativas (tirada de hoja existente, sin crear solicitudes); además existen las solicitudes del GM; las interacciones especiales requieren autorización del GM (los dominios la implementan con la interfaz programática de este contrato).
+- **DEC-04:** la solicitud cooperativa queda activa hasta alcanzar la dificultad o hasta que el GM la cierre; **sin caducidad por ronda**; una contribución por participante; se resuelve automáticamente al alcanzar el objetivo; las contribuciones posteriores al cierre se rechazan con código explícito; la pifia anula sólo la contribución propia.
+- **DEC-05..08 (HUD, alineación):** el HUD (activo por defecto) expone «Preparar» y «Quemar Dharma»; la selección de Dharma/dados de la tirada de una solicitud replica la de la hoja, sin reglas alternativas.
 
 ## Objetivo
-Que el GM solicite tiradas de atributo (individuales y cooperativas), dentro y fuera de combate, usando los nueve atributos existentes y el motor de tiradas existente, con resolución registrada en chat, consumo de turno según configuración y una coordinación robusta entre turnos, desconexiones y cierre manual.
+Que el GM solicite tiradas de atributo (individuales y cooperativas), dentro y fuera de combate, usando los nueve atributos existentes y el motor de tiradas existente, con resolución registrada en chat, consumo de turno según configuración (con avance automático, también en fallo) y una coordinación robusta entre turnos, desconexiones y cierre manual. Las tiradas de atributo por iniciativa del jugador siguen la ruta nativa de la hoja (DEC-03).
 
 ## Alcance
 Incluido: modelo de solicitud individual y cooperativa; persistencia y autoridad; tirada por el motor nativo (crítico, pifia, Dharma/Karma, Preparación, efectos y orbes tal como hoy); suma cooperativa con anulación por pifia; resolución automática y cierre manual del GM; solicitudes reactivas; consumo de turno vía `wave3-turn-consume-api.md`; tarjetas de chat; interfaz programática para otros dominios (GROUND-MOVE-01).
-Excluido: atributos nuevos o derivados; reglas nuevas de dados; tiradas opuestas (`opposition.*` existente); HUD-01 (sólo se expone la API); que el jugador inicie solicitudes (pregunta abierta 3); recompensas o efectos automáticos del éxito (salvo el outbox para dominios).
+Excluido: atributos nuevos o derivados; reglas nuevas de dados (Dharma/dados replican la hoja); tiradas opuestas (`opposition.*` existente); HUD-01 (sólo se expone la API); la tirada de atributo por iniciativa propia del jugador (DEC-03: ya existe en la hoja, `_executeAtributoRoll`, y no crea solicitudes ni cambia de reglas); que el jugador cree solicitudes del GM (las interacciones especiales las pide al GM a través del dominio, p. ej. PICKUP especial, y el GM crea la solicitud); caducidad por ronda (DEC-04); recompensas o efectos automáticos del éxito (salvo el outbox para dominios).
 
 ## Estado real (develop@ee7ed4d)
 - Atributos canónicos: `MTROL_PROGRESSION_ATTRIBUTE_KEYS` (`actors/progression-engine.js:5–15`): resistencia, carisma, fuerza, inteligencia, voluntad, aura, percepcion, destreza, suerte; etiquetas en `constants/attribute-fx.js`. `constants/attribute.js` está vacío (AT-H1).
@@ -19,12 +27,12 @@ Excluido: atributos nuevos o derivados; reglas nuevas de dados; tiradas opuestas
 - Turnos: `getActionGuard` (`turn-system.js:690–776`); eventos semánticos `mtrolRoundEnd`/`mtrolTurnStart` emitidos por el Primary (`turn-system.js:1751–1795`).
 
 ## Invariantes
-- AT-INV-1: una sola tirada válida por participante y solicitud (`attemptId` único; tiradas posteriores se registran como «tardías» y no cuentan).
+- AT-INV-1: una sola contribución por participante y solicitud (`attemptId` único; un segundo mensaje del mismo participante o cualquier mensaje posterior al cierre se rechaza con código explícito y no cuenta, DEC-04).
 - AT-INV-2: el resultado proviene de un ChatMessage creado por el motor nativo con la vinculación de la solicitud; ningún resultado se acepta sólo por payload de socket.
 - AT-INV-3: pifia → contribución 0 de ese participante, sin afectar a los demás; crítico → se usa el total computado nativo.
-- AT-INV-4: éxito ⇔ `total ≥ dificultad` (individual) o `Σ contribuciones ≥ dificultad` (cooperativa).
+- AT-INV-4: éxito ⇔ `total ≥ dificultad` (individual) o `Σ contribuciones ≥ dificultad` (cooperativa). La cooperativa se resuelve con éxito en cuanto la suma alcanza la dificultad (DEC-04); nunca caduca por ronda.
 - AT-INV-5: la resolución se persiste una vez (`outcome` inmutable tras escribirse); su presentación y su outbox son idempotentes.
-- AT-INV-6: el turno sólo se consume a través de la API compartida y según la política de la solicitud; fuera de combate o reactiva, nunca.
+- AT-INV-6: el turno sólo se consume a través de la API compartida y según la política de la solicitud (`consumesTurn`: consume con éxito, fracaso o pifia, DEC-02; avance automático único, DEC-01); fuera de combate o reactiva, nunca; tirada abortada o rechazada por cierre, nunca.
 - AT-INV-7: sólo el Primary escribe el almacén (frontera `persistAtBoundary`, ADR 0001).
 
 ## Contrato
@@ -40,10 +48,11 @@ requests[requestId] = {
   status: "open" | "resolved" | "closed" | "cancelled",
   description, difficulty,                 // entero ≥ 0
   reactive: bool,                          // reactiva: fuera de turno, nunca consume
-  turnPolicy: { consumesTurn: bool, consumesTurnOnFailure: bool },
-  expiry: "manual" | "round-end",          // pregunta abierta 4 (sólo cooperativa)
+  turnPolicy: { consumesTurn: bool },      // DEC-02: si consume, consume también en fallo
+  // (R2) sin `expiry`: DEC-04 elimina la caducidad por ronda; cierre sólo por objetivo alcanzado o GM
   combatId: string | null,                 // combate al crearse (informativo)
   origin: { kind: "gm" | <dominio>, ref: string | null },
+  turnOperationId: string | null,          // claim abierto por el dominio (pickup especial, transporte)
   createdBy, createdAt, revision,
   participants[participantKey] = {
     actorUuid, attribute,                  // atributo ∈ MTROL_PROGRESSION_ATTRIBUTE_KEYS
@@ -51,7 +60,7 @@ requests[requestId] = {
     attemptId: string | null, rollingBy: userId | null, messageId: string | null,
     result: { total, state, contribution } | null,
     turn: { operationId, signature, claimed, outcome: "consumed" | "released" | "skipped" | null } | null,
-    late: [ { messageId, total, state } ]  // tiradas posteriores, no cuentan
+    rejected: [ { messageId, reasonCode, at } ]  // auditoría: mensajes rechazados (no cuentan)
   },
   outcome: null | { success, value, difficulty, resolvedBy: "auto" | "manual", closedBy, at, messageId,
                     handlers: { [originKind]: "pending" | "done" } }
@@ -62,11 +71,11 @@ Individual = un participante; cooperativa = 1..N participantes (mismo o distinto
 ### Comandos (registro de comandos + sockets; ejecución en el Primary)
 | Comando | Quién | Payload | Efecto |
 | --- | --- | --- | --- |
-| `attr.request-create` | GM | `{ kind, description, difficulty, participants: [{ actorUuid, attribute }], reactive, turnPolicy?, expiry? }` | Valida atributos y Actors; defaults: `consumesTurn = !reactive && combate activo`, `consumesTurnOnFailure = false`, `expiry = "manual"` (provisional). Persiste, publica la tarjeta de solicitud. |
+| `attr.request-create` | GM | `{ kind, description, difficulty, participants: [{ actorUuid, attribute }], reactive, turnPolicy? }` | Valida atributos y Actors; default `consumesTurn = !reactive && combate activo` (si consume, consume también en fallo, DEC-02). Un campo `expiry` se rechaza (`rejectUnknown`). Persiste, publica la tarjeta de solicitud. |
 | `attr.roll-begin` | OWNER del Actor participante o GM | `{ requestId, participantKey }` | Exige `open` y participante `pending` (o `rolling` del mismo usuario: devuelve el mismo `attemptId`). En combate y no reactiva: `claimTurnAction` con `operationId = attr:<requestId>:<participantKey>`; rechaza `ATTR_NOT_YOUR_TURN` si no es su turno. Devuelve `{ attemptId, formula, flavor, cardContext, messageFlags }`. |
-| `attr.roll-submit` | el cliente que tiró (o el hook del Primary) | `{ requestId, participantKey, attemptId, messageId }` | Verifica el mensaje (abajo), registra resultado, aplica turno del participante (cooperativa) y evalúa resolución automática. Idempotente por `attemptId`. |
+| `attr.roll-submit` | el cliente que tiró (o el hook del Primary) | `{ requestId, participantKey, attemptId, messageId }` | Verifica el mensaje (abajo), registra resultado, aplica turno del participante y evalúa resolución automática. Idempotente por `attemptId`. Solicitud no `open` → `ATTR_REQUEST_CLOSED` (DEC-04); participante ya `rolled`/`void` con otro `messageId` → `ATTR_CONTRIBUTION_DUPLICATE`; en ambos casos el mensaje se registra en `rejected` y se libera el claim del intento. |
 | `attr.roll-abort` | quien hizo `roll-begin` o GM | `{ requestId, participantKey, attemptId }` | Sólo si no existe mensaje vinculado a ese `attemptId`: participante → `pending`, `releaseTurnClaim`. Con mensaje existente se comporta como `roll-submit`. |
-| `attr.request-close` | GM | `{ requestId, mode: "resolve" \| "cancel" }` | `resolve`: pendientes → `absent` (contribución 0), `rolling` → se cierra sin esperar (su mensaje posterior queda en `late`); resuelve. `cancel`: sin `outcome` de éxito; libera claims. |
+| `attr.request-close` | GM | `{ requestId, mode: "resolve" \| "cancel" }` | `resolve`: pendientes → `absent` (contribución 0), `rolling` → se cierra sin esperar (su mensaje posterior se rechaza con `ATTR_REQUEST_CLOSED` y su claim se libera); resuelve con lo registrado. `cancel`: sin `outcome` de éxito; libera los claims de quienes no tiraron (los turnos ya consumidos por tiradas registradas quedan consumidos: la interacción existió). |
 | `attr.request-inspect` | GM | `{ requestId }` | Lectura. |
 
 ### Tirada (motor existente)
@@ -74,6 +83,8 @@ Individual = un participante; cooperativa = 1..N participantes (mismo o distinto
 - A1 extrae `buildAttributeRollFormula(actor, attribute)` (`scripts/rolls/attribute-roll.js`, nuevo) con la fórmula vigente `1d10 + <valor>`; la hoja puede adoptarla después (pedido a A2, no requerido).
 - El cliente que tira llama `mtrolRoll(formula, actor, flavor, { family: "check", categoryLabel: "Atributo", title, attributeRequest: true }, { dharmaSpend, messageFlags: { mtrol: { attributeRequest: { requestId, participantKey, attemptId } } } })`. No se llama `grantMovementFromResolvedRoll`: una solicitud del GM no es una tirada de movimiento.
 - Crítico, pifia, Dharma/Karma, Preparación, efectos y orbes: sin cambios; el resultado es `flags.mtrol.rollCard.total` / `state` del mensaje.
+- Selección de Dharma/dados (DEC-07/08): el botón «Tirar» de la tarjeta (y el slot del HUD-01) abre **el mismo diálogo de la hoja** para `dharmaSpend`; no hay reglas alternativas ni otra UI de dados.
+- Tirada por iniciativa propia (DEC-03): la hoja (y el HUD) siguen llamando `_executeAtributoRoll` con sus reglas nativas (guard de turno, movimiento para destreza/fuerza/aura/suerte); esa tirada no lleva `messageFlags` de solicitud y nunca se somete a una solicitud.
 
 ### Verificación del resultado (Primary)
 Un `messageId` se acepta si: existe en `game.messages`; `flags.mtrol.attributeRequest` coincide en `requestId`/`participantKey`/`attemptId`; `speaker.actor` es el Actor del participante; el autor es `rollingBy` o un GM; `flags.mtrol.rollCard.family === "check"` y la fórmula base corresponde a `buildAttributeRollFormula(actor, attribute)` evaluada con el valor actual (si el atributo cambió entre begin y submit se acepta con registro de aviso). `contribution = state === "fumble" ? 0 : total`.
@@ -82,31 +93,35 @@ Confianza: equivalente al modelo vigente (el cliente propietario evalúa sus dad
 
 ### Resolución
 - Individual: al registrar el único resultado. `success = state !== "fumble" && total ≥ difficulty`.
-- Cooperativa: automática cuando todos los participantes están `rolled` o `void`. `value = Σ contribution`; `success = value ≥ difficulty`. Manual: `attr.request-close` (`absent` aporta 0).
+- Cooperativa (DEC-04): **automática en cuanto `Σ contribution ≥ difficulty`** (éxito), sin esperar al resto; los participantes que no tiraron pasan a `absent` y sus claims se liberan. Si todos los participantes tiraron (`rolled`/`void`) sin alcanzar la dificultad, la solicitud **sigue abierta** (la tarjeta lo indica) hasta que el GM la cierre (`attr.request-close`, `resolve` → fracaso). No hay cierre por ronda ni por fin de combate. `absent` aporta 0.
 - Escritura única de `outcome` (y `status: "resolved"`); luego tarjeta de resolución (checkpoint `outcome.messageId`, idempotente por búsqueda previa con `flags.mtrol.attributeResolution.requestId`); luego outbox de handlers (abajo).
 
 ### Consumo de turno (vía API compartida)
-- Individual en combate, no reactiva: claim en `roll-begin`; en la resolución: éxito → `commitTurnConsumption` si `consumesTurn`; fallo → commit si `consumesTurnOnFailure`, si no `releaseTurnClaim`. Tirada abortada (el motor devuelve `null`, p. ej. Dharma inválido) → el cliente llama `attr.roll-abort` (`{ requestId, participantKey, attemptId }`) → participante vuelve a `pending` y se libera el claim.
-- Cooperativa: cada participante consume **su** turno al registrar su tirada, porque el resultado del grupo puede llegar en turnos de otros. Mapeo (interpretación MASTER de la regla aprobada, a validar en la revisión): contribución válida → commit si `consumesTurn`; pifia → commit si `consumesTurnOnFailure`, si no release.
+- Individual en combate, no reactiva: claim en `roll-begin` (o reutiliza `turnOperationId` del dominio); al registrar la tirada: si `consumesTurn` → `commitTurnConsumption` **con éxito, fracaso o pifia** (DEC-02), que consume y avanza (DEC-01); si no → `releaseTurnClaim`. Tirada abortada (el motor devuelve `null`, p. ej. Dharma inválido) → el cliente llama `attr.roll-abort` (`{ requestId, participantKey, attemptId }`) → participante vuelve a `pending` y se libera el claim (no hubo tirada).
+- Cooperativa: cada participante consume **su** turno al registrar su tirada (el resultado del grupo puede llegar en turnos de otros): si `consumesTurn` → commit para contribución válida **y para pifia** (DEC-02); si no → release. Una tirada rechazada por cierre (`ATTR_REQUEST_CLOSED`) o duplicada no consume (release del claim de ese intento).
+- Orden: el commit de turno se ejecuta **después** de persistir el resultado del participante (y, en individual, el `outcome`), para que el avance automático no deje la resolución a medias; si el avance falla, el recovery reintenta el commit (idempotente, sin doble avance).
 - Reactiva: sin claim; puede tirarse fuera del turno propio; no consume el turno siguiente (la API devuelve `applicable: false`).
 - Fuera de combate: sin claim.
-- El modo de consumo (agotar / avanzar) es el de la API (pregunta abierta 1).
+- Semántica de consumo: avance automático de la API (DEC-01; pregunta 1 RESUELTA).
 
 ### Coordinación (turnos, desconexión, cierre manual)
 | Situación | Comportamiento |
 | --- | --- |
 | Participante fuera de su turno (no reactiva) | `roll-begin` rechazado `ATTR_NOT_YOUR_TURN`; la solicitud sigue abierta y la tarjeta muestra «esperando su turno». |
 | Participante desconectado | La solicitud sigue abierta; al reconectar ve su tarjeta. El GM puede tirar por un Actor que controla (es OWNER) o cerrar manualmente. |
-| Desconexión entre `roll-begin` y el mensaje | Participante `rolling`. Si el mensaje existe → el hook del Primary lo somete. Si no existe, al volver el mismo usuario obtiene el mismo `attemptId` y puede tirar. Si cambia el turno, el claim queda `skipped`. |
+| Desconexión entre `roll-begin` y el mensaje | Participante `rolling`. Si el mensaje existe → el hook del Primary lo somete. Si no existe, al volver el mismo usuario obtiene el mismo `attemptId` y puede tirar. Si cambia el turno, el claim queda `skipped` (`TURN_ALREADY_ADVANCED`); una tirada posterior fuera de turno se rechaza `ATTR_NOT_YOUR_TURN` hasta su próximo turno. |
 | Desconexión tras el mensaje | El hook `createChatMessage` del Primary somete; sin pérdida. |
 | Reinicio del Primary / relevo | Paso de recovery `attribute-requests` (`registerRecoveryStep`, W3-INFRA): para cada participante `rolling`, buscar mensaje vinculado → someter; para claims con firma vencida → `releaseTurnClaim`/registrar `skipped`; reevaluar resolución automática; reintentar presentación y handlers `pending`. |
-| Cierre manual con participantes `rolling` | Se resuelve con lo registrado; un mensaje posterior va a `late` (visible en la tarjeta, no cuenta). |
-| Fin de ronda | Si `expiry === "round-end"`: en `mtrolRoundEnd` el Primary ejecuta el cierre `resolve`. Con `manual` (valor provisional), la solicitud sigue abierta en rondas siguientes. Pregunta abierta 4. |
+| Cierre manual con participantes `rolling` | Se resuelve con lo registrado; un mensaje posterior se rechaza `ATTR_REQUEST_CLOSED` (registrado en `rejected`, visible en la tarjeta, no cuenta, no consume). |
+| Objetivo alcanzado con participantes `rolling` | Igual que el cierre: resolución automática con éxito; mensajes posteriores `ATTR_REQUEST_CLOSED`. |
+| Fin de ronda | Sin efecto (DEC-04): la solicitud sigue abierta en rondas siguientes. No se escucha `mtrolRoundEnd`. |
 | Combate termina con la solicitud abierta | Sigue abierta; las tiradas restantes ya no consumen turno. |
-| Actor participante borrado | Participante `absent` con aviso; si todos los restantes están resueltos, resolución automática. |
+| Actor participante borrado | Participante `absent` con aviso (aporta 0); la solicitud sigue la regla DEC-04 (se resuelve al alcanzar la dificultad o la cierra el GM). |
 
 ### Interfaz para otros dominios (GROUND-MOVE-01)
-- `createAttributeRequest(spec, { authority })` (Primary, programática; misma validación que el comando; `origin: { kind, ref }` obligatorio para dominios; campo opcional `turnOperationId` para reutilizar un claim de turno que el dominio ya abrió, p. ej. GROUND-MOVE-01, en lugar de abrir uno nuevo en `roll-begin`).
+- `createAttributeRequest(spec, { authority })` (Primary, programática; misma validación que el comando; `origin: { kind, ref }` obligatorio para dominios; campo opcional `turnOperationId` para reutilizar un claim de turno que el dominio ya abrió, p. ej. PICKUP-01 especial (1.5.0) o GROUND-MOVE-01 (1.5.1), en lugar de abrir uno nuevo en `roll-begin`). Con `turnOperationId`, ATTR es el único que hace `commit`/`release` de ese claim según su regla (DEC-02); el dominio nunca hace un segundo commit.
+- Interacciones especiales (DEC-03): la autorización del GM la modela cada dominio (solicitud del jugador → decisión del GM → `createAttributeRequest`). ATTR no acepta solicitudes creadas por jugadores; `origin.kind` de dominio exige que la llamada venga del Primary desde un comando de dominio ya autorizado.
+- Consumidores registrados en 1.5.0: `ground-pickup-special` (PICKUP-01). En 1.5.1: `ground-carry` (GROUND-MOVE-01).
 - `registerAttributeRequestOutcomeHandler(originKind, handler)`: tras persistir `outcome`, el servicio marca `outcome.handlers[kind] = "pending"`, invoca `handler({ request, outcome }, { authority })` y marca `done`. El handler debe ser idempotente por `requestId` (el recovery lo reintenta mientras esté `pending`). No hay otro motor de tiradas ni otra ruta de resolución.
 
 ### Chat
@@ -119,7 +134,7 @@ Confianza: equivalente al modelo vigente (el cliente propietario evalúa sus dad
 - W3-INFRA (`wave3-turn-consume-api.md`): API de turno y `registerRecoveryStep`.
 - A1: cambio aditivo en `mtrol-rolls.js` (opciones `messageFlags`, retorno `messageId`) + `attribute-roll.js`. Sin cambios en `dice-engine.js` ni en reglas de dados.
 - No depende de LEDGER-AUTH-01 (no usa `tradeRuntime`).
-- Bloquea a GROUND-MOVE-01 (interfaz programática + outbox) y a HUD-01 (slots de atributo, según pregunta 3).
+- Bloquea a la modalidad `special` de PICKUP-01 (1.5.0), a GROUND-MOVE-01 (1.5.1) (interfaz programática + outbox) y a HUD-01 (slot de atributo: tirada nativa propia + lista de solicitudes pendientes, DEC-03).
 
 ## Ownership (lista cerrada)
 Directorio nuevo `scripts/interactions/` asignado a A5 para la ola 3 (registrar en AGENTS.md).
@@ -142,7 +157,7 @@ Paralelo con PICKUP-01: sin archivos comunes (la API de turno la commitea MASTER
 
 ## Riesgos y escenarios adversariales
 1. Jugador fabrica un mensaje con flags de vinculación sin tirar: el mensaje debe tener `rolls` y `rollCard` del motor; queda como riesgo residual igual al modelo actual (el cliente es dueño de su evaluación). No se amplía.
-2. Doble tirada por dos clientes del mismo jugador: `attemptId` único por participante; la segunda `roll-begin` del mismo usuario recibe el mismo `attemptId`; un segundo mensaje con el mismo `attemptId` va a `late`.
+2. Doble tirada por dos clientes del mismo jugador: `attemptId` único por participante; la segunda `roll-begin` del mismo usuario recibe el mismo `attemptId`; un segundo mensaje con el mismo `attemptId` se rechaza `ATTR_CONTRIBUTION_DUPLICATE` (registrado en `rejected`, no cuenta, no consume otro turno).
 3. Dos GM: sólo el Primary escribe; el otro GM opera por socket.
 4. Relevo entre registrar el resultado y escribir `outcome`: el nuevo Primary reevalúa la resolución desde el almacén (idempotente).
 5. Relevo entre `outcome` y el handler: outbox `pending` → reintento.
@@ -152,8 +167,8 @@ Paralelo con PICKUP-01: sin archivos comunes (la API de turno la commitea MASTER
 
 ## Criterios de aceptación
 1. Individual: éxito con total = dificultad; fracaso con total < dificultad; pifia = fracaso; crítico usa el total con cadena.
-2. Cooperativa: suma de válidas; pifia anula sólo a su participante; auto-resolución al último; cierre manual con ausentes; tardías no cuentan.
-3. Turno: individual en combate consume según `turnPolicy`; fallo no consume salvo `consumesTurnOnFailure`; reactiva fuera de turno no consume; fuera de combate nunca; tirada abortada libera.
+2. Cooperativa: suma de válidas; pifia anula sólo a su participante; auto-resolución con éxito **al alcanzar la dificultad** (aunque falten participantes); todos tiraron sin alcanzarla → sigue abierta hasta el cierre del GM; sin caducidad por ronda; cierre manual con ausentes; contribuciones posteriores al cierre rechazadas `ATTR_REQUEST_CLOSED`; segunda contribución del mismo participante rechazada `ATTR_CONTRIBUTION_DUPLICATE`.
+3. Turno: con `consumesTurn`, la tirada consume y avanza una sola vez **con éxito, fracaso o pifia** (DEC-01/DEC-02); sin `consumesTurn`, nunca; reactiva fuera de turno no consume; fuera de combate nunca; tirada abortada o rechazada libera. Con `turnOperationId` de dominio: un único commit (el de ATTR).
 4. Desconexión y reinicio en cada punto de la tabla de coordinación: sin pérdida de tiradas ni doble conteo.
 5. Fault injection de relevo en cada escritura del repositorio y de chat: cero escrituras tras el relevo.
 6. `mtrolRoll` sin las opciones nuevas: comportamiento y tests de A1 intactos (`dice-engine-characterization`, `roll-visualization-single-source`, `chat-roll-breakdown`, `dharma-*`).
@@ -161,17 +176,19 @@ Paralelo con PICKUP-01: sin archivos comunes (la API de turno la commitea MASTER
 8. Suite completa sin regresiones.
 
 ## Tests (RED primero)
-- `tests/attr-request-schema.test.mjs`, `tests/attr-request-repository.test.mjs` (frontera, revisión, relevo), `tests/attr-request-individual.test.mjs`, `tests/attr-request-cooperative.test.mjs`, `tests/attr-request-turns.test.mjs` (ambos modos de la API), `tests/attr-request-coordination.test.mjs` (tabla de coordinación completa), `tests/attr-request-outbox.test.mjs`, `tests/attr-roll-binding.test.mjs` (A1: `messageFlags` y `messageId`).
+- `tests/attr-request-schema.test.mjs`, `tests/attr-request-repository.test.mjs` (frontera, revisión, relevo), `tests/attr-request-individual.test.mjs`, `tests/attr-request-cooperative.test.mjs`, `tests/attr-request-turns.test.mjs` (consumo en éxito/fracaso/pifia, avance único, `turnOperationId` de dominio, release en abort/rechazo), `tests/attr-request-coordination.test.mjs` (tabla de coordinación completa), `tests/attr-request-outbox.test.mjs`, `tests/attr-roll-binding.test.mjs` (A1: `messageFlags` y `messageId`).
 - L2: `turn-*`, `combat-*`, `dharma-*`, `chat-*`, `authority-*`, `recovery-*`.
-- Runtime Foundry: GM + 2 jugadores; individual fuera de combate; individual en combate en ambos modos de turno; cooperativa con participantes en turnos distintos, una pifia y un crítico; jugador desconectado y reconectado; recarga del Primary con un participante `rolling`; Dice So Nice activo (sin doble animación).
+- Runtime Foundry: GM + 2 jugadores; individual fuera de combate; individual en combate con avance automático (éxito y fracaso consumen); cooperativa con participantes en turnos distintos, una pifia y un crítico, que alcanza el objetivo antes del último participante y que sobrevive a un cambio de ronda; tirada tras el cierre (rechazada); Dharma desde la tarjeta con el mismo diálogo de la hoja; jugador desconectado y reconectado; recarga del Primary con un participante `rolling`; Dice So Nice activo (sin doble animación).
 
 ## Estimación
 Individual 2,5 dA + cooperativa 2,5 dA + 2 rondas (confianza M).
 
 ## Preguntas abiertas a Dirección
-1. «Consumir el turno» (avanzar vs agotar): resuelto por la API compartida; ambos modos soportados.
-3. ¿El jugador puede tirar un atributo por iniciativa propia desde el HUD? El diseño no lo necesita: si la respuesta es sí, el slot del HUD usa la tirada de hoja existente (con `buildAttributeRollFormula`), sin crear solicitudes; si es no, el slot sólo lista y abre solicitudes pendientes del jugador.
-4. ¿Una solicitud cooperativa caduca al terminar la ronda? Soportado por `expiry` (`manual` | `round-end`); valor provisional `manual` (no pierde tiradas) hasta la decisión.
+1. ~~«Consumir el turno» (avanzar vs agotar).~~ **RESUELTA por DEC-01** (avance automático); regla de fallo **RESUELTA por DEC-02** (consume también en fallo).
+3. ~~¿Tirada de atributo por iniciativa propia?~~ **RESUELTA por DEC-03**: sí, con reglas nativas (tirada de hoja; el slot del HUD usa esa ruta y además lista/abre las solicitudes pendientes del jugador); las interacciones especiales requieren autorización del GM.
+4. ~~¿La cooperativa caduca al terminar la ronda?~~ **RESUELTA por DEC-04**: no; activa hasta alcanzar la dificultad o cierre del GM; `expiry` eliminado.
+
+No quedan preguntas abiertas en este contrato.
 
 ## Hallazgos
 | ID | Sev. | Tipo | Evidencia | Impacto | Módulos | Corrección | Esfuerzo | ¿Bloquea? |
