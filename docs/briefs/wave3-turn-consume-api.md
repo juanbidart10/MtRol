@@ -219,3 +219,35 @@ Reemplaza la sección «Punto de extensión de recovery (W3-INFRA)» en lo que l
 7. **Ownership adicional.** `scripts/runtime/turn-advance-recovery.js` (nuevo, MASTER; pasa a A5/A6 al integrar).
 
 **Sin cambios.** DEC-01/DEC-02; tabla «Semántica de fallo»; persistencia `turnConsumption`; TC-INV-1..5; TC-H1. **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).
+
+## Delta R4 · QA incremental Codex
+
+Origen: QA incremental independiente Codex Wave 3 (19/12/2026, `TURN_01_02_DELTA_QA = CHANGES_REQUIRED`) sobre PR #16 `f7b8443`. Sólo enmienda TURN-01 del Delta R3. **TURN-02 (líneas 193–204) queda aprobado y sin cambios** (cola común, claim previo durable, firma original, Preparar y Finalizar, excepción GM). La extensión de recovery R3 (aprobada, `W3_INFRA_RECOVERY_QA = PASS`, #20) no cambia: sigue siendo sólo lectura.
+
+### TURN-D01 · P1 · marca histórica indistinguible y revalidación tras `sent`
+
+**Hallazgo Codex (apéndice E).** Con el retorno de `nextTurn` suspendido se envió una llamada, la firma `C:1:0:A` persiste `advancing` (código actual `turn-advance-service.js:35–52` no escribe `sent`). El Delta R3 punto 3, primera viñeta (línea 175), permite liberar una marca `advancing` «sin `sent`»: sobre una marca escrita por el código actual (que nunca escribe `sent`) eso libera una marca cuyo `nextTurn` sí pudo enviarse; interrupción + reintento duplicaría el avance.
+
+**Cambio normativo.**
+1. *Enmienda el punto 2 (línea 173) — marcas del protocolo nuevo distinguibles.* Toda marca escrita por la ruta TURN-01 lleva `protocol: 2`. Ciclo: `advancing` (protocol 2) → `sent` (protocol 2) → `complete`/`superseded`/`uncertain`. Una marca **sin** `protocol: 2` es **legacy** (código ≤ R3, incluido el `develop` actual).
+2. *Enmienda el punto 3 (línea 175) — legacy no terminal = incierta.* La liberación por ausencia de `sent` aplica **sólo** a marcas `advancing` con `protocol: 2`. Una marca legacy no terminal (`advancing` u otro estado no `complete`) con firma vigente se clasifica `ORPHAN_ADVANCE_UNCERTAIN` y se trata como `sent`/`uncertain`: reporte al GM, nunca liberación ni `nextTurn` automáticos. Con firma distinta: `superseded` (higiene), como en R3.
+3. *Enmienda el punto 1 (línea 172) — orden exacto alrededor de `sent`.* `sent` se persiste con `await` (frontera `turnAdvance:setFlag`); **después** de que esa escritura resuelve, y sin otro `await`, el servicio: (a) recalcula la firma desde el Combat vivo; (b) ejecuta `authority.assert()`; (c) sólo si ambas pasan, invoca `combat.nextTurn()` en el mismo tick síncrono. Si (a) o (b) fallan tras `sent`, se intenta escribir `superseded` (firma cambió) o se deja `sent` (autoridad perdida); una marca `sent` restante es incierta (punto 2), nunca reenviable.
+4. *Agrega — límite declarado.* Sin evidencia del envío externo en vuelo (otro cliente que pulsa el avance nativo y cuyo `nextTurn` aún no llegó), **no se garantiza** diagnosticar todo doble avance; queda como riesgo residual documentado (ADR 0001, sin CAS/fencing de servidor). El servicio sólo garantiza TC-INV-7/8 para su propia ruta.
+
+**Invariantes.**
+- TC-INV-14: una marca sin `protocol: 2` nunca se libera ni habilita un `nextTurn` automático.
+- TC-INV-15: entre la resolución de la escritura `sent` y el envío de `nextTurn` no hay `await`; firma y autoridad se revalidan en ese intervalo.
+
+**Tests (`tests/turn-advance-reconcile-w3.test.mjs`, RED/GREEN).**
+| Caso | GREEN |
+| --- | --- |
+| T-D1 marca legacy `advancing` (sin `protocol`), firma vigente, sin lock local | `ORPHAN_ADVANCE_UNCERTAIN`; cero liberaciones; cero `nextTurn` |
+| T-D2 corte antes de `sent` (protocol 2, `advancing`) | liberable por recovery; `nextTurn` = 0 desde recovery |
+| T-D3 corte después de `sent` y antes de `nextTurn` | `sent` incierta; cero `nextTurn` automáticos |
+| T-D4 avance nativo de la misma firma durante el `setFlag` de `advancing` | sin `nextTurn` propio; `superseded`, `external: true` |
+| T-D5 avance nativo durante el `setFlag` de `sent` | revalidación (a) detecta; sin `nextTurn`; `superseded` |
+| T-D6 relevo A→B durante cada `setFlag` | (b) falla; sin `nextTurn` desde A; marca `sent`/`advancing` clasificada por B |
+| T-D7 retorno de `nextTurn` suspendido (escenario Codex E) | marca `sent`, contador `nextTurn` = 1; reintento → 0 envíos adicionales |
+Oráculo: `nextTurn` ≤ 1 por firma para la ruta propia; cero `nextTurn` desde recovery.
+
+**Sin cambios.** TURN-01 puntos 1–4 en lo no enmendado; TC-INV-7…9; TURN-02 completo (aprobado); extensión de recovery R3 (aprobada). **Estado:** `DESIGN_READY_FOR_PREVENTIVE_QA` (sólo este delta).

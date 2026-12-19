@@ -260,3 +260,34 @@ La propiedad de `tests/consumable-conservation-st-h2.test.mjs` agrega a sus inte
 **Sin cambios.** ST-H1 completo (FX-INV-1..3, tablas de conservación de propiedades, H1-01…10, H1-C1…C7); procesador único (punto 1); lectura fresca en la frontera (punto 3); store estable y `relatedScopes` (punto 6); tabla de recovery del punto 7; H2-01…12; errores `CONSUMABLE_STATE_CHANGED`, `NOT_PRIMARY_GM`, `TRADE_ITEM_FIDELITY_MISMATCH`; compatibilidad v1.4.3 (la flag de usuario `consumableIntents` es aditiva y v1.4.3 la ignora); riesgos R-1…R-6. Errores nuevos: `CONSUMABLE_INTENT_PENDING`, `CONSUMABLE_RECOVERY_PENDING` (ambos sin efectos). Ownership: `consumable-service.js` A2 (sin cambio); la escritura de `User.flags` se clasifica OL en la tabla de guardrails (MASTER, pedido por handoff).
 
 **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).
+
+## Delta R4 · QA incremental Codex
+
+Origen: QA incremental independiente Codex Wave 3 (19/12/2026, `ST_H2_DELTA_QA = CHANGES_REQUIRED`) sobre PR #16 `f7b8443`. Este delta **sólo** enmienda los puntos citados del Delta R3; todo lo demás del Delta R3 (separación dedup/cola por Actor, permiso antes de consultar el receipt, replay sin exigir el Item, scope heredado, H2-13…H2-22) queda vigente y aceptado por Codex. ST-H1 sin cambios de contrato (correcciones de implementación H1-QA-01/02/03 van en PR #21).
+
+### H2-D01 · P1 · identidad de transacción ligada al Actor y reanudación sin Item
+
+**Hallazgo Codex.** (1) Para un Owner de A y B, completar `tx` en A y reenviarla con `actorUuid = B` cambia el índice en vuelo (`actorUuid:transactionId`) y el store consultado (Actor B, sin receipt): la solicitud se trata como nueva; nada prueba el vínculo `tx ↔ A` (Delta R3 punto 1 y H2-17, líneas 226–228 y 251). (2) ACK perdido al consumir la última unidad (Q=1) + recarga: el Item ya no existe y el clic sobre él era la única reconciliación descrita (punto 3, línea 230; H2-18). (3) La tarjeta se busca por `transactionId` sin Actor (punto 5, línea 232).
+
+**Cambio normativo.**
+1. *Enmienda el punto 1 (línea 226) — vínculo comprobable antes de tratar una tx como nueva.* El `transactionId` de consumible se genera en el cliente con el Actor embebido: `consumable:<actorId>:<random16>` (`actorId` = `Actor.id` del payload). El Primary, **antes** de indexar en vuelo o consultar cualquier store: (a) exige que el prefijo coincida con `actorUuid` del payload; prefijo distinto o ausente → `TRANSACTION_CONFLICT`, `transactionNoEffects: true`, cero escrituras, sin consultar el store de otro Actor; (b) indexa el mapa en vuelo por `transactionId` **solo** (no por `actorUuid:transactionId`), con la huella `{ actorUuid, itemId, requestingUserId }` del punto 1; misma tx con otro `actorUuid` → `TRANSACTION_CONFLICT`. Un `transactionId` sin prefijo (cliente 1.4.3 o anterior a R4) se acepta **sólo** si no existe receipt con ese id en ningún Actor del índice de `relatedScopes` (punto 6) y se registra con su Actor; nunca se reasigna a otro Actor.
+2. *Enmienda el punto 3 (línea 230) — reconciliación por intención pendiente independiente del Item.* La intención durable `flags.mtrol.consumableIntents[<transactionId>] = { actorUuid, itemId, createdAt, status: "pending" }` (clave = `transactionId`; el índice `actorUuid:itemId → transactionId` del R3 se conserva como vista secundaria). Al iniciar el cliente (`ready`) y al reconectar el socket, el cliente **reenvía automáticamente** cada intención `pending` (mismo `transactionId`), exista o no el Item; el Primary resuelve por receipt (punto 2 del R3: replay sin exigir el Item). La intención se borra sólo con respuesta definitiva (lista del R3). Sin respuesta, queda `pending` y la hoja muestra «uso pendiente de confirmar» en el Actor, no en el Item.
+3. *Enmienda el punto 5 (línea 232) — tarjeta por Actor y tx.* La búsqueda previa a crear la tarjeta exige `flags.mtrol.consumableCard.transactionId === tx` **y** `actorUuid === actorUuid del receipt`. Si la búsqueda no puede completarse con certeza (colección de mensajes aún no lista, error de lectura), el Primary **no** crea tarjeta: persiste `cardPending: true` en el resultado (`amendCompletedResult`) y el recovery reintenta; nunca crea una segunda tarjeta por incertidumbre.
+4. *Agrega al punto 2 (línea 229) — autorización revocada.* En replay, el permiso del paso (c) se evalúa con el estado vigente. Permiso revocado → `CONSUMABLE_REPLAY_FORBIDDEN` (sin revelar el resultado, cero escrituras). El cliente marca la intención `status: "forbidden"` y deja de reenviarla automáticamente; el receipt sigue siendo la verdad para el GM.
+
+**Invariantes.**
+- FX-INV-13 (vínculo tx↔Actor): un `transactionId` de consumible pertenece a un único Actor, comprobable desde la propia identidad antes de cualquier lectura de store; jamás se resuelve contra el store de otro Actor.
+- FX-INV-14 (reanudación sin presencia): toda intención pendiente se reconcilia sin depender de que el Item exista ni de un clic.
+- FX-INV-12 se precisa: como máximo una tarjeta por `(actorUuid, transactionId)`; la incertidumbre de búsqueda nunca crea tarjeta.
+
+**Tests (RED sobre `develop` / GREEN), `tests/consumable-authority-st-h2.test.mjs`.**
+| Caso | GREEN | RED esperado |
+| --- | --- | --- |
+| H2-23 cruzado A/B: Owner de A y B, `tx` completada en A, reenvío con `actorUuid` B | `TRANSACTION_CONFLICT`, cero escrituras, sin lectura del store de B | se procesa como uso nuevo en B |
+| H2-24 cruzado concurrente: misma `tx` en vuelo para A y B | una ejecución (A); B `TRANSACTION_CONFLICT` | dos ejecuciones |
+| H2-25 última unidad + ACK perdido + recarga sin caché ni Item | al `ready` se reenvía `tx1`; `replayed: true`; una tarjeta; intención borrada | sin reconciliación posible |
+| H2-26 corte de tarjeta con búsqueda incierta | `cardPending: true`, cero tarjetas nuevas; recovery crea una sola | segunda tarjeta |
+| H2-27 autorización revocada antes del replay | `CONSUMABLE_REPLAY_FORBIDDEN`, sin resultado, intención `forbidden`, sin reenvío | revela resultado |
+| H2-28 tx legacy sin prefijo | aceptada sólo sin receipt previo en otro Actor | — |
+
+**Sin cambios.** Puntos 4, 6–9 del Delta R3; FX-INV-1…12 (salvo la precisión de FX-INV-12); H2-01…H2-22; ownership (`consumable-service.js` A2; `User.flags` OL). Errores nuevos: `CONSUMABLE_REPLAY_FORBIDDEN` (sin efectos). **Estado:** `DESIGN_READY_FOR_PREVENTIVE_QA` (sólo este delta).

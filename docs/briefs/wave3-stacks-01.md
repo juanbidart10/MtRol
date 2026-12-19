@@ -205,3 +205,35 @@ Origen: QA preventiva Codex Wave 3 (19/12/2026, `STACKS_01_S1_PREVENTIVE_QA = CH
 **Tests nuevos (`tests/inventory-stack-key.test.mjs`).** Mutación de cada origen (`compendiumSource`, `sourceId`, ambos, `duplicateSource`) y de cada marca excluida (no cambia la clave); efectos con distinto orden (igual) y distinto contenido (distinta); flags de terceros con igual contenido y distinto orden de claves (igual) y distinto valor (distinta); no apilables; cantidades `1`, `2.5`, `"3"`, `0`, `-1`, `MAX`, `MAX+1`.
 
 **Sin cambios.** D-STK-3, D-STK-4, ST-INV-1..8, contrato S2 (diferido a 1.5.1), UI y auditoría. **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).
+
+## Delta R4 · QA incremental Codex
+
+Origen: QA incremental independiente Codex Wave 3 (19/12/2026, `STACKS_S1_DELTA_QA = CHANGES_REQUIRED`) sobre PR #16 `f7b8443`. Sólo enmienda STK-01 del Delta R3. Orden lexicográfico (punto 2), relectura en frontera (punto 3), exclusión integral (punto 1) y **STK-02** quedan aceptados por Codex para el trabajo puro y sin cambios.
+
+### STK-D01 · P1 · reconciliación cuando la fuente ya se eliminó
+
+**Hallazgo Codex.** Merge de 2 sobre 3 (comando `inventory.stack-merge`, línea 59): tras acreditar 5 en el destino y borrar la fuente, antes de `COMMITTED`, no existe documento fuente que lleve `stackDebits`; la reconciliación del Delta R3 punto 5 (línea 181) descuenta 2 «por falta de marca» y produce 3 en vez de 5. Falta además la reserva de un id aún no creado (split, punto 4, línea 180), igual que PK-D01.
+
+**Cambio normativo.**
+1. *Enmienda el punto 5 (línea 181) — tres estados de la fuente, nunca inferidos de la ausencia de marca.* Para cada `operationId` no `COMMITTED`:
+   - **Fuente presente sin `stackDebits` de la operación** → débito no aplicado (el oráculo cuenta la fuente; el crédito con `stackCredits` de la operación se reconcilia forward o se revierte según la matriz).
+   - **Fuente ausente con borrado probado por evidencia durable de la operación**: checkpoint `source-delete-dispatching` (antes del efecto) **y** una de: ACK del delete registrado en `source-deleted`, o protección continua probada en la ventana (mismos criterios (a)–(c) de `wave3-pickup-01.md` Delta R4 punto 4, aplicados a la reserva `writeLock` de la fuente) → débito aplicado; forward a `COMMITTED` sin descontar.
+   - **Fuente ausente sin esa prueba** → **ambigua → RR** (sin descontar, sin recrear, sin acreditar).
+2. *Enmienda el punto 4 (línea 180) — pre-reserva del destino de split.* El Item nuevo de `inventory.stack-split` (id determinista) se protege con la **reserva de creación** definida en `wave3-pickup-01.md` Delta R4 (misma primitiva, `domain: "inventory-stack"`, `operationId` del comando), tomada antes del create y adoptada como `writeLock` del Item en la misma mutación al confirmar. El `reserve` actual no basta (rechaza `realQuantity = 0`).
+3. *Enmienda el punto 1 (línea 177) — adopción del `writeLock` por los escritores reales.* Lista cerrada de escritores que **deben** comprobar el `writeLock` antes de escribir `system.cantidad` o borrar: Trade (prepare y commit), consumo (`consumeOneUnit`, cuando S1 mutante entre; hasta entonces el consumo sólo lee la capacidad, ST-H2), Ground drop, pickup merge, comandos `inventory.stack-*`, borrado por comando. La edición directa de cantidad desde la hoja y escritores externos no están cubiertos: riesgo residual declarado; por eso la reconciliación exige evidencia positiva (punto 1) y nunca infiere de una ausencia.
+
+**Invariantes.**
+- ST-INV-11: la ausencia de un documento nunca equivale a «débito no aplicado» ni a «débito aplicado»; sólo la evidencia durable de la operación decide.
+- ST-INV-12: todo Item de staging aún inexistente está cubierto por una reserva de creación; nunca por una reserva de capacidad con `realQuantity = 0`.
+
+**Tests (`tests/inventory-stack-conservation.test.mjs`, RED/GREEN).**
+| Caso | GREEN |
+| --- | --- |
+| SD-1 merge 2→3, corte **antes** del delete de la fuente | fuente presente sin `stackDebits` → reconciliación sin doble crédito; total 5 |
+| SD-2 merge 2→3, corte **después** del delete, con `source-deleted` | forward a `COMMITTED`; total 5 (RED hoy: 3) |
+| SD-3 delete con ACK perdido, sin protección continua probada | RR; cero escrituras |
+| SD-4 delete con ACK perdido y protección continua probada | forward; total 5 |
+| SD-5 merge cruzado A→B / B→A concurrente | sin interbloqueo; uno gana; totales conservados |
+| SD-6 split: reserva de creación del destino antes del create; Trade/consumo sobre el id reservado | `ITEM_CREATION_PENDING`; sin efectos |
+
+**Sin cambios.** STK-01 puntos 1–3 en lo no enmendado; STK-02 completo; D-STK-3/4; ST-INV-1…10; S2 diferido. Integración de mutaciones sigue bloqueada por ST-FIX y LEDGER-AUTH-01 (y ahora por la primitiva de reserva de creación). **Estado:** `DESIGN_READY_FOR_PREVENTIVE_QA` (sólo este delta).

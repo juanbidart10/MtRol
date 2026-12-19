@@ -349,3 +349,37 @@ Origen: QA preventiva Codex Wave 3 (19/12/2026, `PICKUP_01_PREVENTIVE_QA` y `GRO
 **Cambio requerido.** *Reemplaza el criterio 7.* La regresión de publicación afectada por `intendedPickupEnabled` se acota a **F8–F12** del drop (tramo de publicación). Se conserva el inventario total F0–F15 con su estado vigente; las unidades ya aceptadas como `BLOCKED` siguen `BLOCKED` (nunca se reportan `PASS`) y se acompañan de riesgo explícito cuando proceda. Las limitaciones de certificación no se convierten en defectos del motor.
 
 **Sin cambios.** Modalidades `normal`/`special` (DEC-02/03), Q=1, ledger por Ground, fingerprint, `_id` estable y recuperación forward, merge separado del create, PK-INV-1, 3–10, matriz P0–P6 y P11–P16. «Sin GM» = sin decisión manual; se necesita Primary conectado. Dependencias: W3-INFRA (TURN-01/02), LEDGER-AUTH-01 y, para `special`, ATTR (AT-01..03). **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).
+
+## Delta R4 · QA incremental Codex
+
+Origen: QA incremental independiente Codex Wave 3 (19/12/2026, `PICKUP_DELTA_QA = CHANGES_REQUIRED`) sobre PR #16 `f7b8443`. Sólo enmienda PK-02 del Delta R3. **V1-01 (líneas 309–323, `GROUND_V1_DELTA_QA = PASS`), PK-01 y PK-03 quedan aprobados y sin cambios.** El oráculo de P8 (PK-02 punto 1, línea 341: `E` desde la confirmación) también queda aceptado.
+
+### PK-D01 · P1 · reserva previa de un destino inexistente y ausencia ambigua
+
+**Hallazgo Codex (apéndice E, reproducido en `develop`).** `SharedReservationLedger.reserve` (`shared-reservation-ledger.js:142–156`) calcula `used + quantity > realQuantity`; con el Item destino aún inexistente (`realQuantity = 0`) reservar Q=1 se rechaza («Cantidad no disponible: existe una reserva incompatible.»). PK-02 punto 2 (línea 342) exige esa reserva «antes del efecto», cosa que el ledger actual **no soporta**; la reserva sobre el Ground (checkpoint 2, línea 85) no protege el destino. En P7 (punto 3, línea 343), «reserva vigente y sin evidencia de consumo» no excluye una baja externa sin cobertura.
+
+**Cambio normativo — primitiva nueva «reserva de creación».** *Enmienda PK-02 puntos 2 y 3 (líneas 342–343).* La protección del staging de un destino que aún no existe **no** es una reserva de capacidad; es una primitiva distinta que debe implementarse (LEDGER-AUTH-01 o tarea derivada), no una configuración del `reserve` actual.
+
+1. **Identidad.** Registro del ledger `kind: "creation"`, clave `(actorUuid, targetItemUuid)`, `operationId = "ground-pickup:<tx>"`, `domain: "ground-pickup-credit"`, `quantity` = cantidad a acreditar, `fingerprint` de `{ actorUuid, targetItemUuid, quantity, creditMode: "create", sourceGroundId }`, `authorityGeneration` del Primary que reserva. Como máximo **una** reserva de creación activa por `targetItemUuid`. No consulta `realQuantity`: exige en cambio que el Item **no exista** al reservar (`CREATION_TARGET_EXISTS` si existe). No se mezcla con la capacidad física del ledger: `reservedQuantity()` y `reserve()` existentes no cambian de semántica.
+2. **Ciclo.** `RESERVED` (antes de `target-credit-dispatching`) → `CREATED` (tras `target-credit-confirmed`: Item releído con marca y cantidad; en la misma mutación del ledger se adopta como reserva de capacidad `writeLock` del Item ya existente, ver `wave3-stacks-01.md` Delta R4) → `COMMITTED` (con `capacity-committed`) | `RELEASED` (cancelación sin crédito probado) | `ROLLED_BACK`. Liberación tras cancelación: sólo si el Item destino está ausente **y** la protección continua (punto 4) está probada; si no, queda `RESERVED` y el receipt RR.
+3. **Escritores que la respetan (lista cerrada, todos en el Primary).** Trade (`prepareTradeTransferPlan` y `#commit`), consumo (`consumable-service.js` lee el ledger, ST-H2), Ground drop, borrado por comando (`destroyEquippedItem` con `authority`), comandos de pila (`inventory.stack-*`), pickup (merge). Cada uno rechaza cualquier escritura sobre un `itemUuid` con reserva de creación activa (`ITEM_CREATION_PENDING`, sin efectos). Escritores fuera del sistema (UI nativa de Foundry, macros, otros módulos) **no** quedan bloqueados: por eso la ausencia no se interpreta sin el punto 4.
+4. **Evidencia positiva de protección continua.** El reenvío del create tras ausencia sólo procede si se cumplen **todas**: (a) la reserva de creación releída sigue `RESERVED` con el mismo `operationId`, `fingerprint` y `revision` registrados en `target-credit-dispatching`; (b) la `authorityGeneration` vigente es la misma que la del despacho (sin relevo ni reinicio del Primary en la ventana); (c) el observador local del Primary (`createItem`/`deleteItem` registrado en `ready`, antes de cualquier despacho) no registró evento alguno para ese `targetItemUuid` desde el despacho. Con (a)–(c) la ausencia prueba «create nunca aplicado» → reenvío con el mismo `_id` y `keepId`. Faltando cualquiera → **RR sin recrear**.
+5. **Sin soporte actual.** Hasta que la primitiva exista con sus tests, PICKUP persistente queda bloqueado (dependencia explícita, junto a LEDGER-AUTH-01). Ningún informe puede acreditar la protección del destino con el `reserve` actual.
+
+**Invariantes.**
+- PK-INV-13: entre `target-credit-dispatching` y `capacity-committed` el destino está cubierto por una reserva de creación o por la reserva `writeLock` que la adopta; nunca por ninguna.
+- PK-INV-14: una ausencia del destino sólo autoriza reenviar el create con protección continua probada (punto 4); nunca por falta de evidencia de consumo.
+
+**Tests (`tests/shared-reservation-ledger-creation.test.mjs` y `tests/ground-pickup-recovery.test.mjs`, RED/GREEN).**
+| Caso | GREEN | RED hoy |
+| --- | --- | --- |
+| PKD-1 creación desde cero (destino inexistente, Q=1) | reserva `RESERVED` aceptada | rechazo «Cantidad no disponible» |
+| PKD-2 destino ya existente | `CREATION_TARGET_EXISTS` | — |
+| PKD-3 ACK perdido del create (aplicado) | relectura encuentra el Item → `CREATED`, sin segundo create | — |
+| PKD-4 baja externa antes de confirmar (evento `deleteItem` observado) | RR, sin recrear | recrea |
+| PKD-5 pérdida de reserva (registro ausente o `revision` distinta) | RR, sin recrear | recrea |
+| PKD-6 relevo del Primary en la ventana | RR, sin recrear | recrea |
+| PKD-7 liberación tras cancelación (destino ausente, protección probada) | `RELEASED`; con protección no probada → `RESERVED` + RR | — |
+| PKD-8 Trade/consumo/drop/borrado/pila sobre un destino con reserva de creación | `ITEM_CREATION_PENDING`, cero escrituras | se procesa |
+
+**Sin cambios.** V1-01, PK-01, PK-03 (aprobados); PK-02 punto 1 (oráculo P8); checkpoints 1–10 (salvo que el 5 pasa a exigir la reserva de creación previa); matriz P0–P16 en lo no citado. **Estado:** `DESIGN_READY_FOR_PREVENTIVE_QA` (sólo este delta).

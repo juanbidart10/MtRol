@@ -235,3 +235,37 @@ Origen: QA preventiva Codex Wave 3 (19/12/2026, `ATTR_INTERACTION_01_PREVENTIVE_
 **Tests nuevos.** Interrupción en cada escritura (outcome, handler, presentación); reentrega con el mismo `requestId`; cancelación que libera el Ground vía handler; 201 cierres con un handler `pending` (no se poda); relevo A→B.
 
 **Sin cambios.** DEC-01..04, AT-INV-1, 3–7, semántica de dificultad, contribución por actor, suma cooperativa hasta objetivo o cierre GM, continuidad entre rondas, pifia a cero, consumo por fallo configurado, exención reactiva/fuera de combate; la tirada propia y el HUD básico no dependen de solicitudes del GM. Dependencia: W3-INFRA (TURN-01/02) para consumo de turno. **Estado del delta:** `DESIGN_READY_FOR_PREVENTIVE_QA` (revisión sólo del delta).
+
+## Delta R4 · QA incremental Codex
+
+Origen: QA incremental independiente Codex Wave 3 (19/12/2026, `ATTR_DELTA_QA = CHANGES_REQUIRED`) sobre PR #16 `f7b8443`. Sólo enmienda AT-01 punto 2 y AT-02 del Delta R3 y la fila `attr.roll-abort` (línea 77). **Aceptados por Codex y sin cambios:** evaluación primaria (AT-01 punto 1), resultado y obligación de entrega atómicos y cancelación con entrega (AT-03), reintento idempotente, retención de handlers pendientes fuera del cupo. Reglas puras `ATTR_PURE_QA = PASS` (#18, integrado).
+
+### AT-D01 · P1 · aborto durante la ejecución y momento del gasto
+
+**Hallazgo Codex.** (1) La reserva `execution` impide repetir el `attemptId`, pero si A ya gastó Dharma o Preparación sin crear mensaje, la regla de abort (línea 77; tirada abortada, línea 100) permite volver a `pending` y abrir B con otro `attemptId`: dos gastos, posiblemente dos tiradas. (2) AT-01 punto 2 (línea 209) congela `dharmaSpend` en `roll-begin`, pero el payload de begin no lo recibe: llega en `attr.roll-execute` (línea 208).
+
+**Cambio normativo.**
+1. *Enmienda AT-01 punto 2 (línea 209) — momento del gasto.* `roll-begin` congela atributo, valor, fórmula y modificadores (sin `dharmaSpend`). `dharmaSpend` se recibe **sólo** en `attr.roll-execute`, se valida en el Primary con las reglas vigentes de Dharma (las mismas del diálogo de la hoja) y se congela **en la misma escritura** (`persistAtBoundary`) que reserva `execution: { attemptId, status: "executing", dharmaSpend, startedAt }`, antes de cualquier efecto. Inválido → `ATTR_DHARMA_INVALID` sin reserva y sin efectos (el intento sigue `rolling`, reintentable con el mismo `attemptId`). Un `roll-execute` duplicado con distinto `dharmaSpend` → `ATTR_EXECUTION_INPUT_MISMATCH`, sin efectos.
+2. *Reemplaza la fila `attr.roll-abort` (línea 77) y la frase de abort de la línea 100 — aborto condicionado a ausencia probada de efectos.* `attr.roll-abort` sólo procede si **no existe** registro `execution` para ese `attemptId` (la reserva precede a todo efecto, por lo que su ausencia prueba que no hubo gasto ni tirada) → participante `pending`, `releaseTurnClaim`. Con `execution` presente:
+   - `executing` sin resultado → `ATTR_EXECUTION_IN_PROGRESS`; **no** vuelve a `pending`, **no** se emite otro `attemptId`; se aplica la reconciliación de AT-02 punto 2.
+   - resultado persistido → se comporta como `roll-submit` (registro idempotente).
+   El valor `null` del motor tras una reserva `executing` (p. ej. Dharma rechazado por el motor) se registra como `execution.status: "aborted-no-effects"` **sólo** si el motor prueba que no aplicó efectos (retorno antes de cualquier gasto); si no, queda `executing` (ambiguo).
+3. *Enmienda AT-02 punto 2 (línea 221) — `executing` ambiguo persistente.* Mientras exista `execution.status === "executing"` sin resultado: ningún `roll-begin` nuevo para ese participante, ninguna tirada automática. Persiste tras `attr.request-close` (`resolve` o `cancel`): el participante pasa a `uncertain` (no `absent`, no aporta, no se descarta su posible gasto) y la solicitud puede cerrarse con lo registrado; el handler del dominio recibe `uncertainParticipants`. Persiste tras relevo del Primary: el paso `attribute-requests` sólo busca mensaje (AT-01) y receipts de gasto; nunca re-tira. Resolución manual GM: adoptar mensaje, o declarar «sin efectos» con decisión registrada (`decidedBy`), o RR.
+
+**Invariantes.**
+- AT-INV-8: a lo sumo un `attemptId` con efectos posibles por participante y apertura; un nuevo intento exige prueba de ausencia de efectos del anterior.
+- AT-INV-9: `dharmaSpend` validado y congelado en la escritura que reserva la ejecución, antes de cualquier efecto.
+
+**Tests (`tests/attr-request-execution.test.mjs`, RED/GREEN).**
+| Caso | GREEN |
+| --- | --- |
+| AD-1 gasto de Dharma aplicado + corte antes del mensaje + `roll-abort` | `ATTR_EXECUTION_IN_PROGRESS`; participante sigue `rolling`; un solo gasto |
+| AD-2 tras AD-1, `roll-begin` nuevo | rechazado; sin segundo `attemptId` |
+| AD-3 abort sin `execution` | `pending`, claim liberado |
+| AD-4 `dharmaSpend` inválido en execute | `ATTR_DHARMA_INVALID`; sin reserva ni efectos |
+| AD-5 execute duplicado con otro `dharmaSpend` | `ATTR_EXECUTION_INPUT_MISMATCH` |
+| AD-6 cancelación/cierre con `executing` | participante `uncertain`; handler con `uncertainParticipants`; sin re-tirada |
+| AD-7 relevo con `executing` sin mensaje | recovery sin tirada; RR con aviso |
+| AD-8 corte con mensaje creado y resultado no persistido | adopción del mensaje (AT-01); una contribución |
+
+**Sin cambios.** AT-01 puntos 1, 3, 4; AT-02 puntos 1 y 3; AT-03 completo; DEC-01…04; AT-INV-1…7. Errores nuevos: `ATTR_DHARMA_INVALID`, `ATTR_EXECUTION_INPUT_MISMATCH` (sin efectos). **Estado:** `DESIGN_READY_FOR_PREVENTIVE_QA` (sólo este delta).
