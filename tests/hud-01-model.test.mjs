@@ -39,12 +39,12 @@ test("HUD-01 modelo: 3 bancos × 10 ranuras por defecto, vacías y con nombre", 
   }
 });
 
-test("HUD-01 modelo: los nueve atributos existentes y la utilidad Preparar", () => {
+test("HUD-01 modelo: los nueve atributos existentes y las utilidades Preparar, Quemar Dharma y Finalizar turno (DEC-06)", () => {
   assert.deepEqual([...ACTION_HUD_ATTRIBUTES].sort(), [
     "aura", "carisma", "destreza", "fuerza", "inteligencia",
     "percepcion", "resistencia", "suerte", "voluntad"
   ]);
-  assert.deepEqual(Object.values(ACTION_HUD_UTILITIES), ["prepare-turn"]);
+  assert.deepEqual(Object.values(ACTION_HUD_UTILITIES), ["prepare-turn", "burn-dharma", "end-turn"]);
 });
 
 test("HUD-01 modelo: descriptores válidos se normalizan y los inválidos se descartan", () => {

@@ -76,7 +76,8 @@ function createEngine(overrides = {}) {
     getSheet: spy("getSheet", actor => actor.sheet),
     prepareExecutableItemData: spy("prepareExecutableItemData", item => ({
       mtrolRollFormula: "1d10 + @atributos.fuerza", mtrolMpCost: 5, mtrolMpStackable: false, mtrolMpStack: 0,
-      mtrolRoleLabel: "Ofensiva", mtrolActionAvailable: true, mtrolActionUnavailableReason: "Acción no disponible."
+      mtrolRoleLabel: "Ofensiva", mtrolActionAvailable: true, mtrolActionUnavailableReason: "Acción no disponible.",
+      mtrolDharmaEligible: true
     })),
     getTurnContext: spy("getTurnContext", () => ({ combatId: "c1", round: 3 })),
     getItemCooldownStatus: spy("getItemCooldownStatus", () => ({ configured: 2, available: false, availableAtRound: 5, roundsRemaining: 2 })),
@@ -89,6 +90,8 @@ function createEngine(overrides = {}) {
     })),
     canUserUseConsumable: spy("canUserUseConsumable", () => true),
     getPrepareGuard: spy("getPrepareGuard", () => ({ allowed: false, reason: "Prepararse sólo puede usarse durante un turno de combate." })),
+    getActionGuard: spy("getActionGuard", () => ({ allowed: true, kind: "normal", reason: null, reactive: false })),
+    endTurn: spy("endTurn", async () => ({ combatId: "c1", advanced: true })),
     classifyItemDropData: spy("classifyItemDropData", (actor, data) => {
       const item = actor.items.get(data.itemId);
       return item ? { kind: "internal", item } : { kind: "external", item: null };
@@ -105,7 +108,28 @@ function createSheet() {
     async _onCompetenciaRoll(event) { calls.push({ name: "_onCompetenciaRoll", event }); event.preventDefault(); return { ok: true }; },
     async _onUseConsumable(event) { calls.push({ name: "_onUseConsumable", event }); return true; },
     async _onPrepareTurn(event) { calls.push({ name: "_onPrepareTurn", event }); return true; },
-    async _onRollAtributo() { throw new Error("El HUD no debe tirar atributos en R1"); }
+    async _onRollAtributo(event) { calls.push({ name: "_onRollAtributo", event }); event.preventDefault(); return undefined; },
+    // Réplica mínima del estado transitorio de Dharma de PersonajeSheet (mismos nombres y semántica).
+    async _onPrepareDharma(event) {
+      calls.push({ name: "_onPrepareDharma", event });
+      const control = this._getDharmaActionControl(event);
+      const actionKey = control?.dataset?.mtrolActionKey;
+      if (!actionKey || !control?.dataset?.mtrolFormula || event.currentTarget.disabled) return;
+      this._updatePreparedDharmaState(actionKey, null);
+      const context = await this.selectDharma({ formula: control.dataset.mtrolFormula });
+      this._updatePreparedDharmaState(actionKey, context);
+    },
+    selectDharma: async ({ formula }) => ({ cost: 1, formula, selectedDice: ["d0"] }),
+    _getDharmaActionControl(event) { return event?.currentTarget?.closest?.(".mtrol-dharma-action") ?? null; },
+    _getPreparedDharmaSpend(event) {
+      const actionKey = this._getDharmaActionControl(event)?.dataset?.mtrolActionKey;
+      return actionKey ? this._mtrolPreparedDharmaSpends?.get(actionKey) ?? null : null;
+    },
+    _updatePreparedDharmaState(actionKey, context = null) {
+      if (!actionKey) return;
+      if (context) this._mtrolPreparedDharmaSpends.set(actionKey, context);
+      else this._mtrolPreparedDharmaSpends.delete(actionKey);
+    }
   };
 }
 
@@ -242,12 +266,11 @@ test("HUD-01 activación: consumible y Preparar delegan en sus handlers nativos"
   assert.equal(sheet.calls[0].event.currentTarget.dataset.itemId, "pot1");
 });
 
-test("HUD-01 activación: atributo inerte (ATTR-INTERACTION-01), ítem ausente y hoja incompatible no llaman al motor", async () => {
+test("HUD-01 activación: ítem ausente, objeto no admitido, hoja incompatible y actor ajeno no llaman al motor", async () => {
   const sheet = createSheet();
   const notify = notifications();
   const actor = createActor({ sheet });
   const service = actions.createActionHudService({ engine: createEngine(), notify });
-  assert.equal(await service.activate(actor, { kind: "attribute", attribute: "fuerza" }), false);
   assert.equal(await service.activate(actor, { kind: "item", itemId: "ghost" }), false);
   const objectActor = createActor({ sheet, items: [createItem({ id: "sword", type: "objeto", system: Object.freeze({ tipoObjeto: "arma" }) })] });
   assert.equal(await service.activate(objectActor, { kind: "item", itemId: "sword" }), false);
@@ -256,11 +279,8 @@ test("HUD-01 activación: atributo inerte (ATTR-INTERACTION-01), ítem ausente y
   const foreign = createActor({ sheet, isOwner: false });
   assert.equal(await service.activate(foreign, { kind: "item", itemId: "comp1" }), false);
   assert.equal(sheet.calls.length, 0);
-  assert.equal(notify.list.length, 5);
-  assert.match(notify.list[0][1], /ATTR-INTERACTION-01/);
-  const attribute = service.resolveSlot(actor, { kind: "attribute", attribute: "fuerza" });
-  assert.equal(attribute.status, "inert");
-  assert.equal(attribute.label, "Fuerza");
+  assert.equal(notify.list.length, 4);
+  assert.match(notify.list[0][1], /ya no está en el personaje/);
 });
 
 test("HUD-01 activación: doble disparo concurrente de la misma ranura ejecuta una sola vez", async () => {
@@ -328,8 +348,9 @@ test("HUD-01 tooltip: consumible, atributo y utilidad se describen sin efectos",
   assert.equal(consumable.available, true);
   const attribute = service.describe(actor, { kind: "attribute", attribute: "fuerza" });
   assert.equal(attribute.typeLabel, "Atributo");
-  assert.equal(attribute.available, false);
-  assert.match(attribute.fields.find(entry => entry.id === "availability").value, /ATTR-INTERACTION-01/);
+  assert.equal(attribute.available, true, "fuera de combate el guard nativo permite la tirada");
+  assert.equal(attribute.fields.find(entry => entry.id === "value").value, "3");
+  assert.doesNotMatch(JSON.stringify(attribute.fields), /ATTR-INTERACTION-01/);
   const utility = service.describe(actor, { kind: "utility", utility: "prepare-turn" });
   assert.equal(utility.available, false);
   assert.match(utility.fields.find(entry => entry.id === "availability").value, /turno de combate/);
@@ -352,7 +373,7 @@ test("HUD-01 paleta: lista competencias por categoría, consumibles, atributos y
   assert.deepEqual(byId.competency, ["Medicina"]);
   assert.deepEqual(byId.consumable, ["Poción"]);
   assert.equal(byId.attribute.length, 9);
-  assert.deepEqual(byId.utility, ["Preparar"]);
+  assert.deepEqual(byId.utility, ["Preparar", "Quemar Dharma", "Finalizar turno"]);
   assert.ok(!Object.values(byId).flat().includes("Espada"));
 });
 
@@ -479,7 +500,8 @@ test("HUD-01 guardrail: el HUD no importa tiradas ni escribe en Actor/Item ni us
 
 test("HUD-01 guardrail: la hoja nativa expone los handlers que el HUD delega", () => {
   const sheet = source("scripts/sheets/actors/personaje-sheet.js");
-  for (const handler of ["_onCompetenciaRoll(event)", "_onUseConsumable(event)", "_onPrepareTurn(event)"]) {
+  for (const handler of ["_onCompetenciaRoll(event)", "_onUseConsumable(event)", "_onPrepareTurn(event)",
+    "_onRollAtributo(event)", "_onPrepareDharma(event)"]) {
     assert.ok(sheet.includes(`async ${handler}`), handler);
   }
 });
@@ -494,4 +516,195 @@ test("HUD-01 registro: init registra el HUD, CSS importado y plantilla presente"
   const template = source("templates/apps/action-hud.html");
   assert.match(template, /data-slot-index/);
   assert.match(source("scripts/ui/hud/action-hud-app.js"), /ApplicationV2/);
+});
+
+// ---------- R2 (DEC-03, DEC-05, DEC-06, DEC-07, DEC-08) ----------
+function createR2Fixture({ engine = createEngine(), sheet = createSheet(), items, enabled } = {}) {
+  const actor = createActor({ sheet, ...(items ? { items } : {}) });
+  actor.system.recursos = { dharma: 2 };
+  const notify = notifications();
+  const user = createUser();
+  const settings = createSettings();
+  storage.registerActionHudSettings(settings, { scope: "user" });
+  if (enabled !== undefined) settings.values.set("mtrol.actionHudEnabled", enabled);
+  const service = actions.createActionHudService({ engine, notify });
+  const app = { renders: 0, closes: 0, rendered: false, render() { this.renders += 1; this.rendered = true; }, close() { this.closes += 1; this.rendered = false; } };
+  const controller = controllerModule.createActionHudController({ user, settings, service, resolveActor: () => actor, createApp: () => app, notify });
+  const assign = (bank, index, descriptor) => controller.assignFromDrop(bank, index, JSON.stringify({ type: "MtrolHudAction", descriptor }));
+  return { actor, sheet, engine, notify, user, settings, service, app, controller, assign };
+}
+
+test("HUD-01 R2 DEC-05: activado por defecto y desactivable por usuario (setting de alcance user)", async () => {
+  const { controller, settings, app } = createR2Fixture();
+  assert.equal(settings.registered.get("mtrol.actionHudEnabled").default, true);
+  assert.equal(settings.registered.get("mtrol.actionHudEnabled").scope, "user");
+  assert.equal(controller.isEnabled(), true, "sin valor guardado el HUD está activo");
+  controller.refresh();
+  assert.equal(app.renders, 1);
+  assert.equal(controller.handleToggleKey(), true);
+  await controller.idle();
+  assert.equal(controller.isEnabled(), false);
+  assert.deepEqual(settings.writes.at(-1), { key: "actionHudEnabled", value: false });
+  assert.equal(app.closes, 1);
+  assert.equal(controller.handleSlotKey(0), false, "desactivado: la tecla pasa al núcleo");
+  assert.equal(controller.handleToggleKey(), true, "Alt+H vuelve a activarlo");
+  await controller.idle();
+  assert.equal(controller.isEnabled(), true);
+});
+
+test("HUD-01 R2 DEC-07: ids de atajos estables y personalizables; Alt+n y [ ] cambian de banco vía el controlador", async () => {
+  const registered = new Map();
+  const fixture = createR2Fixture();
+  keys.registerActionHudKeybindings({ register: (scope, name, config) => registered.set(`${scope}.${name}`, config) }, {
+    activateSlot: index => fixture.controller.handleSlotKey(index),
+    selectBank: index => fixture.controller.handleBankKey(index),
+    cycleBank: delta => fixture.controller.handleCycleKey(delta),
+    toggle: () => fixture.controller.handleToggleKey()
+  }, { precedence: 1 });
+  for (const [name, config] of registered) {
+    assert.equal(config.restricted, false, name);
+    assert.ok(Array.isArray(config.editable) && config.editable.length === 1, `${name} editable por el usuario`);
+    assert.equal(config.uneditable, undefined, `${name} sin combinaciones fijas`);
+    assert.match(config.name, /^MT Action HUD \| /, name);
+  }
+  assert.equal(registered.get("mtrol.actionHudBank3").onDown({}), true);
+  await fixture.controller.idle();
+  assert.equal(fixture.controller.getConfig().activeBank, 2);
+  assert.equal(registered.get("mtrol.actionHudNextBank").onDown({}), true);
+  await fixture.controller.idle();
+  assert.equal(fixture.controller.getConfig().activeBank, 0, "] cicla al primer banco");
+  assert.equal(registered.get("mtrol.actionHudPrevBank").onDown({}), true);
+  await fixture.controller.idle();
+  assert.equal(fixture.controller.getConfig().activeBank, 2, "[ cicla al último banco");
+  assert.equal(registered.get("mtrol.actionHudToggle").onDown({}), true);
+  await fixture.controller.idle();
+  assert.equal(fixture.controller.isEnabled(), false);
+  assert.equal(registered.get("mtrol.actionHudBank1").onDown({}), false, "con el HUD apagado no consume Alt+1");
+});
+
+test("HUD-01 R2 DEC-03: ranura de atributo delega una vez en _onRollAtributo de la hoja (misma ruta que su botón)", async () => {
+  const { actor, sheet, service } = createR2Fixture();
+  const resolved = service.resolveSlot(actor, { kind: "attribute", attribute: "fuerza" });
+  assert.equal(resolved.status, "ready");
+  assert.equal(resolved.method, "_onRollAtributo");
+  await service.activate(actor, { kind: "attribute", attribute: "fuerza" }, { shiftKey: true });
+  assert.deepEqual(sheet.calls.map(call => call.name), ["_onRollAtributo"]);
+  const event = sheet.calls[0].event;
+  assert.equal(event.currentTarget.dataset.atributo, "fuerza");
+  assert.equal(event.currentTarget.closest(".mtrol-dharma-action"), null, "sin Dharma armado no hay control Dharma");
+});
+
+test("HUD-01 R2 DEC-03: el tooltip de atributo usa el guard nativo de turno, sin tirar", () => {
+  const engine = createEngine({ getActionGuard: () => ({ allowed: false, reason: "No es tu turno.", reactive: false }) });
+  const { actor, sheet, service } = createR2Fixture({ engine });
+  sheet._onRollAtributo = forbidden("_onRollAtributo");
+  const description = service.describe(actor, { kind: "attribute", attribute: "fuerza" });
+  assert.equal(description.available, false);
+  assert.match(description.fields.find(entry => entry.id === "availability").value, /No es tu turno/);
+  assert.equal(description.fields.find(entry => entry.id === "formula").value, "1d10 + 3");
+});
+
+test("HUD-01 R2 DEC-06: Preparar y Finalizar turno usan los puntos de entrada nativos existentes", async () => {
+  const engine = createEngine({ getTurnContext: () => ({ combat: {}, combatId: "c1", round: 1, actor: { id: "a1", uuid: "Actor.a1" } }) });
+  const { actor, sheet, service } = createR2Fixture({ engine });
+  await service.activate(actor, { kind: "utility", utility: "prepare-turn" });
+  assert.deepEqual(sheet.calls.map(call => call.name), ["_onPrepareTurn"]);
+  const result = await service.activate(actor, { kind: "utility", utility: "end-turn" });
+  assert.deepEqual(result, { combatId: "c1", advanced: true });
+  assert.equal(engine.calls.filter(call => call.name === "endTurn").length, 1, "misma función que el botón Finalizar turno del tracker");
+  const description = service.describe(actor, { kind: "utility", utility: "end-turn" });
+  assert.equal(description.available, true);
+});
+
+test("HUD-01 R2 DEC-06: Finalizar turno fuera del turno propio no llama al motor", async () => {
+  const outOfCombat = createR2Fixture({ engine: createEngine({ getTurnContext: () => ({ combat: null, actor: null }) }) });
+  assert.equal(await outOfCombat.service.activate(outOfCombat.actor, { kind: "utility", utility: "end-turn" }), false);
+  assert.equal(outOfCombat.engine.calls.filter(call => call.name === "endTurn").length, 0);
+  assert.match(outOfCombat.notify.list.at(-1)[1], /combate/);
+  const otherTurn = createR2Fixture({ engine: createEngine({ getTurnContext: () => ({ combat: {}, actor: { id: "b2", uuid: "Actor.b2" } }) }) });
+  assert.equal(await otherTurn.service.activate(otherTurn.actor, { kind: "utility", utility: "end-turn" }), false);
+  assert.equal(otherTurn.engine.calls.filter(call => call.name === "endTurn").length, 0);
+  assert.equal(otherTurn.service.describe(otherTurn.actor, { kind: "utility", utility: "end-turn" }).available, false);
+});
+
+test("HUD-01 R2 DEC-06/08: Quemar Dharma arma la siguiente ranura y reutiliza _onPrepareDharma + el handler nativo", async () => {
+  const { controller, sheet, assign } = createR2Fixture();
+  await assign(0, 0, { kind: "utility", utility: "burn-dharma" });
+  await assign(0, 1, { kind: "item", itemId: "comp1" });
+  assert.equal(await controller.activateSlot(0), true);
+  assert.equal(controller.isDharmaArmed(), true);
+  assert.equal(controller.buildContext().dharmaArmed, true);
+  assert.equal(sheet.calls.length, 0, "armar no ejecuta nada");
+  await controller.activateSlot(1);
+  assert.deepEqual(sheet.calls.map(call => call.name), ["_onPrepareDharma", "_onCompetenciaRoll"]);
+  const [prepareCall, rollCall] = sheet.calls;
+  const dharmaControl = prepareCall.event.currentTarget.closest(".mtrol-dharma-action");
+  assert.equal(dharmaControl.dataset.mtrolActionKey, "item:comp1", "misma clave de acción que la hoja");
+  assert.equal(dharmaControl.dataset.mtrolFormula, "1d10 + @atributos.fuerza", "fórmula de la vista nativa");
+  assert.equal(rollCall.event.currentTarget.closest(".mtrol-dharma-action"), dharmaControl);
+  assert.equal(rollCall.event.currentTarget.dataset.itemId, "comp1");
+  assert.equal(controller.isDharmaArmed(), false, "se desarma tras el intento");
+  await controller.activateSlot(1);
+  assert.equal(sheet.calls.at(-1).event.currentTarget.closest(".mtrol-dharma-action"), null);
+});
+
+test("HUD-01 R2 DEC-08: el gasto preparado por el selector nativo llega al handler de ejecución", async () => {
+  const { actor, sheet, service } = createR2Fixture();
+  let received = null;
+  sheet._onCompetenciaRoll = async event => { sheet.calls.push({ name: "_onCompetenciaRoll", event }); received = sheet._getPreparedDharmaSpend(event); return true; };
+  await service.activate(actor, { kind: "item", itemId: "comp1" }, { dharma: true });
+  assert.deepEqual(received, { cost: 1, formula: "1d10 + @atributos.fuerza", selectedDice: ["d0"] });
+  assert.ok(sheet._mtrolPreparedDharmaSpends instanceof Map, "estado transitorio de la hoja inicializado si la hoja no fue renderizada");
+});
+
+test("HUD-01 R2 DEC-08: atributo con Dharma usa la fórmula de la hoja y _onRollAtributo", async () => {
+  const { actor, sheet, service } = createR2Fixture();
+  await service.activate(actor, { kind: "attribute", attribute: "fuerza" }, { dharma: true });
+  assert.deepEqual(sheet.calls.map(call => call.name), ["_onPrepareDharma", "_onRollAtributo"]);
+  const control = sheet.calls[0].event.currentTarget.closest(".mtrol-dharma-action");
+  assert.equal(control.dataset.mtrolActionKey, "attribute:fuerza");
+  assert.equal(control.dataset.mtrolFormula, "1d10 + 3");
+});
+
+test("HUD-01 R2 DEC-08: Dharma cancelado o acción no elegible no ejecuta la acción", async () => {
+  const cancelled = createR2Fixture();
+  cancelled.sheet.selectDharma = async () => null;
+  assert.equal(await cancelled.service.activate(cancelled.actor, { kind: "item", itemId: "comp1" }, { dharma: true }), false);
+  assert.deepEqual(cancelled.sheet.calls.map(call => call.name), ["_onPrepareDharma"]);
+
+  const potion = createItem({ id: "pot1", type: "objeto", name: "Poción", system: Object.freeze({ tipoObjeto: "consumible" }) });
+  const notEligible = createR2Fixture({ items: [potion] });
+  assert.equal(await notEligible.service.activate(notEligible.actor, { kind: "item", itemId: "pot1" }, { dharma: true }), false);
+  assert.equal(notEligible.sheet.calls.length, 0);
+  assert.match(notEligible.notify.list.at(-1)[1], /Dharma/);
+
+  const special = createR2Fixture({ engine: createEngine({ findSpecialAbilitySlotForItem: () => ({ slot: 1, label: "Habilidad Especial I" }) }) });
+  assert.equal(await special.service.activate(special.actor, { kind: "item", itemId: "comp1" }, { dharma: true }), false);
+  assert.equal(special.sheet.calls.length, 0, "el slot especial de la hoja no tiene control Dharma");
+
+  const noDice = createR2Fixture({ engine: createEngine({ prepareExecutableItemData: () => ({ mtrolRollFormula: "5", mtrolDharmaEligible: false, mtrolActionAvailable: true }) }) });
+  assert.equal(await noDice.service.activate(noDice.actor, { kind: "item", itemId: "comp1" }, { dharma: true }), false);
+  assert.equal(noDice.sheet.calls.length, 0);
+});
+
+test("HUD-01 R2 guardrail: la fórmula de atributo y las claves Dharma replican la plantilla de la hoja", () => {
+  const template = source("templates/actors/personaje-sheet.html");
+  for (const attribute of model.ACTION_HUD_ATTRIBUTES) {
+    assert.ok(template.includes(`data-mtrol-action-key="attribute:${attribute}" data-mtrol-formula="1d10 + {{system.atributos.${attribute}}}"`), attribute);
+  }
+  assert.match(template, /data-mtrol-action-key="item:\{\{this\.id\}\}"\s+data-mtrol-formula="\{\{this\.mtrolRollFormula\}\}"/);
+  const sheet = source("scripts/sheets/actors/personaje-sheet.js");
+  assert.match(sheet, /_getDharmaActionControl\(event\) \{\s*return event\?\.currentTarget\?\.closest\?\.\("\.mtrol-dharma-action"\)/);
+  assert.match(sheet, /this\._mtrolPreparedDharmaSpends = new Map\(\)/);
+  assert.match(sheet, /const formula = `1d10 \+ \$\{valor\}`;/);
+  assert.match(sheet, /selectDharmaSpendForRoll\(\{/);
+});
+
+test("HUD-01 R2 guardrail: Finalizar turno es el mismo endTurn que usa el botón del tracker", () => {
+  const tracker = source("scripts/combat/turn-tracker-adapter.js");
+  assert.match(tracker, /runControl\(button, api\.endTurn\)/);
+  assert.match(source("scripts/combat/turn-system.js"), /export async function endTurn\(\)/);
+  const engine = source("scripts/ui/hud/action-hud-engine.js");
+  assert.match(engine, /\bendTurn\b/);
+  assert.match(engine, /\bgetActionGuard\b/);
 });
