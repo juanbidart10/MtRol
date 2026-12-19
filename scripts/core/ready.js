@@ -34,7 +34,9 @@ import {
 
 import { recoverMovementTransactions } from "../combat/movement-service.js";
 import { createGroundReceiptScope } from "../ground/ground-receipt-scope.js";
-import { recoverGroundDropTransaction } from "../runtime/ground-commands.js";
+import { GROUND_RECOVERABLE_COMMANDS, recoverGroundTransaction } from "../runtime/ground-commands.js";
+import { registerRecoveryStep, runRecoveryExtensions } from "../runtime/recovery-extensions.js";
+import { recoverTurnAdvanceMarks } from "../runtime/turn-advance-recovery.js";
 
 import {
   migrateCompetencyTechnicalIds
@@ -139,12 +141,13 @@ async function recoverGroundRuntime(authority = passAuthority) {
     isPrimaryGM: Boolean(authority),
     assertAuthority: authority?.assertAuthority ?? null,
     authority: authority?.scope ?? null,
+    commands: GROUND_RECOVERABLE_COMMANDS,
     readRuntime: scene => {
       const scope = createGroundReceiptScope(scene.id);
       return scope.repository.read(scope.target);
     },
     recoverTransaction: (sceneId, transactionId, options = {}) =>
-      recoverGroundDropTransaction(sceneId, transactionId, {}, { authority: options.authority ?? null }),
+      recoverGroundTransaction(sceneId, transactionId, {}, { authority: options.authority ?? null }),
     notify: message => ui.notifications?.warn?.(message)
   });
 }
@@ -177,6 +180,12 @@ function evaluateAuthorityChange() {
 function installRuntimeRecoveryHooks() {
   if (recoveryHooksInstalled) return;
   recoveryHooksInstalled = true;
+  // W3-INFRA R3: detección (sólo lectura) de marcas de avance huérfanas.
+  registerRecoveryStep("turn-advance-marks", () => recoverTurnAdvanceMarks(passAuthority, {
+    combats: game.combats ?? (game.combat ? [game.combat] : []),
+    logger,
+    notify: message => ui.notifications?.warn?.(message)
+  }));
   // Foundry v14 entrega conexión/desconexión por el socket `userActivity`
   // (`user.active` + `userConnected`); `updateUser{active}` queda como vía
   // redundante. Ninguno dispara recovery salvo adquisición efectiva de primacía.
@@ -212,6 +221,12 @@ async function runRecoveryPass(reason) {
         reason, step, combatId: game.combat?.id ?? null, error: error.message
       });
     }
+  }
+  // W3-INFRA R3: pasos de dominio registrados, aislados entre sí; la pérdida
+  // de autoridad corta el pase como en los pasos base.
+  if (!lastPassAborted) {
+    const extensions = await runRecoveryExtensions(authority, { reason });
+    if (extensions.authorityLost) lastPassAborted = true;
   }
   passAuthority = null;
   if (lastPassAborted) {
