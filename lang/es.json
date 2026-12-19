@@ -1,1 +1,155 @@
-{}
+{
+  "MTROL": {
+    "ActionHud": {
+      "Category": {
+        "Attack": "Ataque",
+        "Special": "Habilidad especial",
+        "Spell": "Hechizo",
+        "Competency": "Competencia",
+        "Consumable": "Consumible",
+        "Attribute": "Atributo",
+        "Utility": "Utilidad"
+      },
+      "Utility": {
+        "PrepareTurn": {
+          "Label": "Preparar",
+          "Description": "Pasa a En preparación. Misma acción que el botón Preparar de la hoja."
+        },
+        "BurnDharma": {
+          "Label": "Quemar Dharma",
+          "Description": "Arma Dharma para la siguiente acción: abre el mismo selector de dados que «Quemar/Gastar Dharma» de la hoja y luego ejecuta la acción."
+        },
+        "EndTurn": {
+          "Label": "Finalizar turno",
+          "Description": "Finaliza el turno activo de este personaje. Mismo punto de entrada que el botón «Finalizar turno» del tracker de combate."
+        }
+      },
+      "Slot": {
+        "Missing": "Acción no encontrada",
+        "MissingReason": "El ítem de esta ranura ya no está en el personaje.",
+        "Unsupported": "{name} no es una acción admitida por el HUD."
+      },
+      "Field": {
+        "Pending": "Pendiente ({api})",
+        "Formula": "Fórmula",
+        "FormulaResolved": "Fórmula resuelta",
+        "Damage": "Daño",
+        "Bonuses": "Bonificadores y desglose",
+        "Dharma": "Dharma",
+        "DharmaAvailable": "Dharma disponible",
+        "MpCost": "Coste MP",
+        "HpCost": "Coste HP",
+        "Cooldown": "Enfriamiento",
+        "Availability": "Disponibilidad",
+        "Requirements": "Requisitos y restricciones",
+        "Description": "Descripción",
+        "Effect": "Efecto",
+        "Quantity": "Cantidad",
+        "Value": "Valor"
+      },
+      "Value": {
+        "NoRoll": "Sin tirada configurada",
+        "NoDamage": "Sin daño",
+        "DharmaEligible": "Admite Quemar Dharma",
+        "DharmaNotEligible": "No admite Dharma",
+        "MpCost": "{cost} MP",
+        "MpCostStack": "{cost} MP · acumulado {stack}",
+        "NoCooldown": "Sin enfriamiento",
+        "CooldownReady": "{rounds} rondas · disponible",
+        "CooldownWaiting": "{rounds} rondas · faltan {remaining} rondas (ronda {round})",
+        "Available": "Disponible",
+        "Unavailable": "No disponible: {reason}",
+        "NoRequirements": "Sin restricciones declaradas",
+        "NoDescription": "Sin descripción"
+      },
+      "Reason": {
+        "OnCooldown": "En enfriamiento",
+        "ActionUnavailable": "Acción no disponible.",
+        "ConsumableNotOwner": "El usuario no posee OWNER sobre el personaje.",
+        "ConsumableInvalid": "Consumible no válido."
+      },
+      "Requirement": {
+        "Opposition": "Requiere oposición del objetivo",
+        "ReactionOnly": "Solo como respuesta a una oposición activa",
+        "NatureMagical": "Naturaleza mágica",
+        "NaturePhysical": "Naturaleza física",
+        "Role": "Rol: {role}",
+        "SpecialRoute": "Se ejecuta como {label}"
+      },
+      "Warn": {
+        "DharmaNotEligible": "Esta acción no admite Dharma: la hoja no ofrece «Quemar Dharma» para ella o no tiene dados iniciales elegibles.",
+        "SheetNoDharma": "La hoja de este personaje no expone la preparación de Dharma.",
+        "NoCombat": "No hay un combate activo.",
+        "NotActiveTurn": "No es el turno activo de {name}.",
+        "ThisCharacter": "este personaje",
+        "NotOwner": "No controlás a este personaje.",
+        "SheetNoAction": "La hoja de este personaje no expone esta acción.",
+        "ExecutionFailed": "No se pudo ejecutar la acción.",
+        "OperationFailed": "MT Action HUD: operación fallida.",
+        "DropRejected": "MT Action HUD: esa acción no se puede asignar a una ranura."
+      },
+      "Error": {
+        "CurrentUserOnly": "El HUD solo puede escribir en el usuario actual.",
+        "InvalidActorId": "Id de actor inválido para el HUD: {id}",
+        "InvalidBank": "Banco de HUD inválido: {bank}",
+        "InvalidSlot": "Ranura de HUD inválida: {slot}",
+        "UnsupportedAction": "Acción de HUD no soportada.",
+        "EngineRequired": "El HUD requiere los puntos de entrada nativos del motor."
+      },
+      "Theme": {
+        "Auto": "Automático (dominio de clase)",
+        "Physical": "Físico (carmesí)",
+        "Magical": "Mágico (violeta)",
+        "Hybrid": "Híbrido (esmeralda)",
+        "Neutral": "Neutro"
+      },
+      "Setting": {
+        "Enabled": {
+          "Name": "MT Action HUD",
+          "Hint": "Muestra el HUD flotante de acciones de MtRol para este usuario."
+        },
+        "Position": {
+          "Name": "Posición del MT Action HUD"
+        }
+      },
+      "Keybinding": {
+        "Hint": "Atajo del MT Action HUD de MtRol. Solo actúa con el HUD visible y un personaje propio (en las ranuras, si están asignadas) y nunca mientras escribís; si no, la tecla queda para Foundry. Reasignable en Configurar controles.",
+        "Slot1": "MT Action HUD | Ranura 1",
+        "Slot2": "MT Action HUD | Ranura 2",
+        "Slot3": "MT Action HUD | Ranura 3",
+        "Slot4": "MT Action HUD | Ranura 4",
+        "Slot5": "MT Action HUD | Ranura 5",
+        "Slot6": "MT Action HUD | Ranura 6",
+        "Slot7": "MT Action HUD | Ranura 7",
+        "Slot8": "MT Action HUD | Ranura 8",
+        "Slot9": "MT Action HUD | Ranura 9",
+        "Slot10": "MT Action HUD | Ranura 0",
+        "Bank1": "MT Action HUD | Banco 1",
+        "Bank2": "MT Action HUD | Banco 2",
+        "Bank3": "MT Action HUD | Banco 3",
+        "PrevBank": "MT Action HUD | Banco anterior",
+        "NextBank": "MT Action HUD | Banco siguiente",
+        "Toggle": "MT Action HUD | Mostrar u ocultar"
+      },
+      "UI": {
+        "DragHud": "Arrastrar HUD",
+        "Banks": "Bancos",
+        "PrevBank": "Banco anterior",
+        "NextBank": "Banco siguiente",
+        "DefaultBank": "Banco {number}",
+        "BankAria": "Banco {number}: {label}",
+        "DharmaArmed": "Dharma armado: la siguiente acción abre el selector de dados de la hoja",
+        "DharmaIdle": "Quemar Dharma en la siguiente acción",
+        "Configure": "Configurar HUD",
+        "Hide": "Ocultar HUD (Alt+H)",
+        "NoActor": "Seleccioná un personaje propio",
+        "Slots": "Ranuras del banco activo",
+        "SlotAria": "Ranura {key}: {name} ({type})",
+        "SlotEmptyAria": "Ranura {key} vacía",
+        "ClearSlot": "Vaciar ranura",
+        "Theme": "Tema",
+        "ConfigHint": "Arrastrá una acción a una ranura. Arrastrá entre ranuras para moverlas; clic derecho o × para vaciar."
+      }
+    }
+  }
+}
