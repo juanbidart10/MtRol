@@ -69,3 +69,53 @@ test("S1-QA-01: documento con uuid (toObject sin uuid) usa el UUID del documento
   const foreignDoc = { uuid: "Actor.Z.Item.potA", toObject: () => structuredClone(data) };
   assert.notEqual(stackKey(foreignDoc), stackKey(selfA));
 });
+
+// ---------- R2 · QA incremental Codex (bloque F, S1-QA-01) ----------
+const LOCAL_ID = "1234567890123456";
+function codexObj(origin, uuid = `Actor.A.Item.${LOCAL_ID}`) {
+  return { _id: LOCAL_ID, uuid, name: "p", type: "objeto", system: { tipoObjeto: "consumible", cantidad: 1 }, effects: [{ origin }] };
+}
+
+test("S1-QA-01 R2 (bloque F literal): mismo id local, origin de otro padre ⇒ incompatible", () => {
+  const a = codexObj(`Actor.A.Item.${LOCAL_ID}`);
+  const b = codexObj(`Actor.B.Item.${LOCAL_ID}`);
+  assert.deepEqual(areStackCompatible(a, b), { compatible: false, reasonCode: "STACK_INCOMPATIBLE" });
+  // toObject sin uuid: la identidad completa del documento se conserva al serializar.
+  const aDoc = { ...a, toObject() { const { uuid, toObject, ...d } = this; return d; } };
+  assert.deepEqual(areStackCompatible(aDoc, b), { compatible: false, reasonCode: "STACK_INCOMPATIBLE" });
+  assert.equal(stackKey(aDoc), stackKey(a));
+});
+
+test("S1-QA-01 R2: mismo id local en dos padres con autorreferencias genuinas ⇒ compatibles (remapeo)", () => {
+  const inA = codexObj(`Actor.A.Item.${LOCAL_ID}`, `Actor.A.Item.${LOCAL_ID}`);
+  const inB = codexObj(`Actor.B.Item.${LOCAL_ID}`, `Actor.B.Item.${LOCAL_ID}`);
+  assert.deepEqual(areStackCompatible(inA, inB), { compatible: true, reasonCode: null });
+  // Cruce: cada uno apunta al otro padre ⇒ no son autorreferencias.
+  const crossA = codexObj(`Actor.B.Item.${LOCAL_ID}`, `Actor.A.Item.${LOCAL_ID}`);
+  assert.equal(areStackCompatible(crossA, inB).compatible, false);
+  assert.equal(areStackCompatible(crossA, inA).compatible, false);
+});
+
+test("S1-QA-01 R2: origen de compendio es opaco (no se normaliza a self, se compara exacto)", () => {
+  const packUuid = `Compendium.mtrol.objetos.Item.${LOCAL_ID}`;
+  const packSelf = codexObj(packUuid, packUuid);
+  const actorSelf = codexObj(`Actor.A.Item.${LOCAL_ID}`);
+  assert.notEqual(stackKey(packSelf), stackKey(actorSelf));
+  assert.match(stackKey(packSelf), /Compendium\.mtrol\.objetos\.Item\.1234567890123456/);
+  // Dos ítems con el mismo origen de compendio (opaco, idéntico) sí coinciden; otro pack no.
+  const fromPackA = codexObj(packUuid, `Actor.A.Item.${LOCAL_ID}`);
+  const fromPackB = codexObj(packUuid, `Actor.B.Item.${LOCAL_ID}`);
+  assert.deepEqual(areStackCompatible(fromPackA, fromPackB), { compatible: true, reasonCode: null });
+  const otherPack = codexObj(`Compendium.otro.objetos.Item.${LOCAL_ID}`, `Actor.B.Item.${LOCAL_ID}`);
+  assert.equal(areStackCompatible(fromPackA, otherPack).compatible, false);
+});
+
+test("S1-QA-01 R2: documento sin UUID en documento ni en toObject ⇒ origin opaco", () => {
+  const plain = codexObj(`Actor.A.Item.${LOCAL_ID}`);
+  const { uuid, ...data } = plain;
+  const noIdentityDoc = { toObject: () => structuredClone(data) };
+  assert.notEqual(stackKey(noIdentityDoc), stackKey(plain));
+  assert.match(stackKey(noIdentityDoc), /Actor\.A\.Item\.1234567890123456/);
+  const otherParent = { toObject: () => ({ ...structuredClone(data), effects: [{ origin: `Actor.B.Item.${LOCAL_ID}` }] }) };
+  assert.equal(areStackCompatible(noIdentityDoc, otherParent).compatible, false);
+});
