@@ -1,10 +1,20 @@
 # Brief — wave3/pickup-01 (PICKUP-01: recogida desde el escenario)
 
-RIESGO: CRÍTICO (transacción destructiva Ground → inventario, autoridad, ledger compartido, recovery) · OWNER: A3 (lidera) + A2 (sólo pedido de hook de drop en hoja, si hiciera falta) · RAMA: `wave3/pickup-01` · BASE: `develop@ee7ed4d`
-REVISIÓN PREVENTIVA CODEX: requerida (decisión arquitectónica: dirección inversa del drop G3B.1, recurso Ground en el ledger, id determinista del Item destino)
+RIESGO: CRÍTICO (transacción destructiva Ground → inventario, autoridad, ledger compartido, recovery) · OWNER: A3 (lidera) + A2 (sólo pedido de hook de drop en hoja, si hiciera falta) + A5 (sólo interfaz ATTR para el pickup especial) · RAMA: `wave3/pickup-01` · BASE: `develop@ee7ed4d` · RELEASE OBJETIVO: 1.5.0 (Q=1, modalidades normal y especial; el transporte físico es GROUND-MOVE-01, 1.5.1)
+REVISIÓN PREVENTIVA CODEX: requerida (decisión arquitectónica: dirección inversa del drop G3B.1, recurso Ground en el ledger, id determinista del Item destino, esquema Ground v2 con `pickupMode`, pickup especial por autorización GM + ATTR)
+REVISIÓN DEL CONTRATO: R2 (2026-12-19) — alineado a DEC-01 (avance automático), DEC-02 (tres modalidades), DEC-03 (autorización GM para interacciones especiales).
+
+## Decisiones de Dirección aplicadas
+- **DEC-01:** el pickup exitoso en combate consume el turno y **avanza automáticamente** (API compartida, sin modos).
+- **DEC-02:** tres modalidades por objeto, marcadas por el GM (`pickupMode`):
+  - (a) `normal`: adyacencia, sin tirada, sin GM, al inventario (flujo principal de este brief).
+  - (b) `special`: requiere **autorización del GM** + **tirada de atributo solicitada por el GM** (ATTR-INTERACTION-01, en 1.5.0); con éxito, al inventario por la misma transacción del pickup normal.
+  - (c) `transport` («no almacenable»): no entra al inventario; transporte físico con tirada ≥ 7 (GROUND-MOVE-01, 1.5.1). En 1.5.0 el GM ya puede marcarlo y el pickup lo rechaza (`GROUND_PICKUP_NOT_STORABLE`).
+  - Turno en combate: pickup **exitoso** consume; pickup normal **fallido** no consume; pickup especial: la tirada consume el turno **también si falla** (interacción de atributo configurada para consumir).
+- **DEC-03:** las interacciones especiales requieren autorización del GM (modalidad `special`).
 
 ## Objetivo
-Permitir que un personaje recoja un objeto Ground (Q=1) a su inventario, sin equipar y con todos sus datos funcionales, con ganador único, idempotencia, conservación y recovery equivalentes a G3B.1.
+Permitir que un personaje recoja un objeto Ground (Q=1) a su inventario, sin equipar y con todos sus datos funcionales, con ganador único, idempotencia, conservación y recovery equivalentes a G3B.1, en las modalidades `normal` y `special` (DEC-02).
 
 ## Alcance
 Incluido:
@@ -12,14 +22,15 @@ Incluido:
 - Transacción inversa al drop: reservar Ground → marcar `PICKUP_PENDING` → crear el Item en el Actor destino (sin equipar, snapshot preservado) → confirmar → tombstone del Ground → commit de la reserva → consumo de turno → completar.
 - Permisos: jugador con un personaje que controla (OWNER); GM en nombre de cualquier personaje.
 - Adyacencia: como máximo una casilla, con la posición persistida del Token (ADR 0002).
-- Combate: sólo en el turno propio del personaje; consume el turno vía `docs/briefs/wave3-turn-consume-api.md`; un pickup fallido no consume.
+- Combate: sólo en el turno propio del personaje; un pickup exitoso consume el turno y avanza (DEC-01) vía `docs/briefs/wave3-turn-consume-api.md`; un pickup normal fallido no consume; el pickup especial sigue la regla de ATTR (consume aunque la tirada falle, DEC-02).
+- Modalidades `pickupMode` (DEC-02): campo nuevo del Ground (esquema v2, ver «Esquema Ground v2») fijado por el GM; pickup especial con autorización + tirada (ver «Pickup especial»).
 - Aviso al jugador cuando el objeto ya no está disponible; auditoría GM; mensaje discreto en chat.
 - Entradas de UI: menú contextual «Recoger» sobre el Ground renderizado y arrastrar y soltar a la hoja / inventario / Token del personaje.
-- Activación de `pickupEnabled` en los Ground nuevos y herramienta GM para los existentes.
+- Activación de `pickupEnabled` en los Ground nuevos y herramienta GM para los existentes (la misma herramienta fija `pickupMode`).
 - Convivencia con Item Piles (sin tocar sus datos).
 - Modo de crédito «merge» (sumar a una pila compatible): el contrato y su matriz se definen acá; se activa cuando STACKS-01 S1 entregue `resolveStackCredit` (ver «Dependencias»).
 
-Excluido: pickup parcial (Q>1 desde una pila del escenario: STACKS-01 S2), Actors synthetic/unlinked (igual que el drop, `ground-commands.js:214–219`), objetos equipados al llegar (siempre entran sin equipar), competencias (`isMtrolObject` obligatorio), cofres, contenedores, mercaderes, botín avanzado, límites nuevos de peso o capacidad.
+Excluido: transporte físico de objetos `transport` (GROUND-MOVE-01, 1.5.1), pickup parcial (Q>1 desde una pila del escenario: STACKS-01 S2, 1.5.1), Actors synthetic/unlinked (igual que el drop, `ground-commands.js:214–219`), objetos equipados al llegar (siempre entran sin equipar), competencias (`isMtrolObject` obligatorio), cofres, contenedores, mercaderes, botín avanzado, límites nuevos de peso o capacidad.
 
 ## Estado real (develop@ee7ed4d)
 - Lifecycle ya contempla `PICKUP_PENDING` y sus transiciones (`ground-schema.js:16–61`: `ACTIVE→PICKUP_PENDING`, `PICKUP_PENDING→ACTIVE|RECOVERY_REQUIRED|TOMBSTONED`), pero `GroundLifecycleService` no tiene métodos para entrar o salir de ese estado (`ground-lifecycle-service.js:89–235`).
@@ -37,7 +48,8 @@ Excluido: pickup parcial (Q>1 desde una pila del escenario: STACKS-01 S2), Actor
 - PK-INV-4 (sin pérdida): un Ground sólo se tombstonea con crédito confirmado por relectura.
 - PK-INV-5 (datos íntegros): el Item creado es `reconstructItemTransferData(snapshot, { destinationItemUuid })` más la marca `flags.mtrol.groundPickup`; ningún otro campo cambia (atributos, mejoras, durabilidad, propiedades, efectos, flags de módulos).
 - PK-INV-6 (sin equipar): `system.equipado = false`, `system.equipadaCombate = false`; no se escribe `system.equipamiento` del Actor.
-- PK-INV-7 (turno): en combate, el turno se consume sólo si el pickup completa; un fallo libera el claim.
+- PK-INV-7 (turno): en combate, modalidad `normal`: el turno se consume (y avanza) sólo si el pickup completa; un fallo libera el claim. Modalidad `special`: el turno lo consume la interacción de atributo al resolverse, con éxito o fracaso (DEC-02); el rechazo del GM antes de la tirada o una tirada abortada lo liberan. Nunca dos consumos ni dos avances para un mismo intento.
+- PK-INV-10 (modalidad): `pickupMode` se congela en `prepare`; `normal` nunca exige tirada ni GM; `special` nunca acredita sin un `outcome` exitoso de ATTR vinculado a la autorización; `transport` nunca entra a un inventario.
 - PK-INV-8 (autoridad): toda escritura efectiva con scope vigente (ADR 0001); ninguna desde un contexto caducado.
 - PK-INV-9 (Item Piles): ninguna lectura ni escritura de flags `item-piles`/`itempiles`.
 
@@ -59,16 +71,16 @@ Validación síncrona (antes del TC):
 
 `prepare` (lecturas, sin efectos):
 1. Actor destino: `documentName === "Actor"`, `isMtrolActor`, no synthetic (`isToken !== true`), sin flags `item-piles`/`itempiles` habilitados (no es una pila de botín).
-2. Par Ground `MATCHED`, `lifecycle === ACTIVE`, `pickupEnabled === true`. Jugador: `visibility === REVEALED`. GM: `REVEALED` o `HIDDEN`. `quantity === 1` (Q>1 → `GROUND_PICKUP_QUANTITY_UNSUPPORTED` hasta S2).
+2. Par Ground `MATCHED`, `lifecycle === ACTIVE`, `pickupEnabled === true`. Jugador: `visibility === REVEALED`. GM: `REVEALED` o `HIDDEN`. `quantity === 1` (Q>1 → `GROUND_PICKUP_QUANTITY_UNSUPPORTED` hasta S2). `pickupMode`: `normal` → sigue; `special` → `GROUND_PICKUP_AUTHORIZATION_REQUIRED` salvo que el sobre traiga `authorizationTx` con autorización `authorized` vigente (ver «Pickup especial»); `transport` → `GROUND_PICKUP_NOT_STORABLE`.
 3. Token: si `targetTokenUuid` es null, el Actor debe tener exactamente un Token en la Scene; si no, `GROUND_PICKUP_TOKEN_AMBIGUOUS`. El Token debe pertenecer al Actor y a la Scene.
 4. Adyacencia (`isGroundWithinReach`, función pura nueva): posición del Token desde `persistedPosition` (`scripts/combat/token-position.js`); la celda del Ground y las celdas ocupadas por el Token se comparan con la API de grilla de la Scene (Foundry v14 `BaseGrid#getOffset` + `testAdjacency`, o distancia de Chebyshev en celdas para grilla cuadrada); se admite misma celda o adyacente (incluye diagonales). Grilla sin celdas (gridless): distancia del punto del Ground al rectángulo del Token ≤ `grid.size`. Hex: `testAdjacency`. Fallo → `GROUND_PICKUP_OUT_OF_REACH`. Aplica también al GM en nombre de otro (el GM puede reposicionar el objeto antes; GROUND-MOVE-01).
 5. Combate: si hay combate activo y el Actor no es el combatiente activo → `GROUND_PICKUP_NOT_YOUR_TURN`.
-6. Persistir en `prepared`: `groundAuthorityFingerprint` (fingerprint del registro de autoridad), `groundRevision`, `itemSnapshot` (copia del registro), `targetItemId` (`foundry.utils.randomID(16)`), `targetItemUuid` (`${actor.uuid}.Item.${targetItemId}`), `creditMode` (`create` | `merge`, ver abajo), `reservationOperationId = "ground-pickup:<tx>"`, `turnOperationId = "ground.pickup:<tx>"`, `inCombat`, `signature` (si aplica).
+6. Persistir en `prepared`: `groundAuthorityFingerprint` (fingerprint del registro de autoridad), `groundRevision`, `itemSnapshot` (copia del registro), `targetItemId` (`foundry.utils.randomID(16)`), `targetItemUuid` (`${actor.uuid}.Item.${targetItemId}`), `creditMode` (`create` | `merge`, ver abajo), `reservationOperationId = "ground-pickup:<tx>"`, `turnOperationId = "ground.pickup:<tx>"` (en `special`: `null`, el turno lo gestiona ATTR), `pickupMode`, `authorizationTx` (sólo `special`), `inCombat`, `signature` (si aplica).
 
 ### Checkpoints del TC (dirección inversa del drop)
 | # | Checkpoint | Efecto previo al checkpoint | Frontera / etiqueta |
 | --- | --- | --- | --- |
-| 1 | `turn-claimed` | `claimTurnAction` (sólo en combate) | `turnConsumption:setFlag` |
+| 1 | `turn-claimed` | `claimTurnAction` (sólo en combate y `pickupMode === "normal"`) | `turnConsumption:setFlag` |
 | 2 | `capacity-reserved` | ledger CREATE: `domain: "ground-pickup"`, `actorUuid: scene.uuid` (titular = Scene), `itemUuid: groundId`, `quantity: 1`, `realQuantity` = 1 si el par está `ACTIVE`+`pickupEnabled` y su fingerprint coincide, si no 0 | frontera del ledger (LEDGER-AUTH-01) |
 | 3 | `pickup-pending` | `lifecycle.beginPickup(sceneId, groundId, { transactionId, expectedAuthorityFingerprint })`: `ACTIVE→PICKUP_PENDING`, público `pickupEnabled: false` (visibilidad sin cambio) | `ground:authority/public:scene.setFlag` (R8) |
 | 4 | `capacity-committing` | reserva `RESERVED→COMMITTING` | ledger |
@@ -76,7 +88,7 @@ Validación síncrona (antes del TC):
 | 6 | `target-credit-confirmed` | crédito: `create` → `actor.createEmbeddedDocuments("Item", [data], { keepId: true, mtrolGroundPickup: tx })`; `merge` → ver «Modo merge»; luego relectura exacta | `ground:target-item.createEmbeddedDocuments` / `ground:target-item.update` (`authoritativeWrite`) |
 | 7 | `ground-tombstoned` | `lifecycle.tombstoneGround` desde `PICKUP_PENDING` (transición ya legal) | R8 |
 | 8 | `capacity-committed` | reserva `COMMITTING→COMMITTED` | ledger |
-| 9 | `turn-consumed` | `commitTurnConsumption` (sólo si hubo claim) | API de turno |
+| 9 | `turn-consumed` | `commitTurnConsumption` (sólo si hubo claim; consume y avanza, DEC-01; `TURN_ALREADY_ADVANCED` se registra como no-op) | API de turno |
 | — | completar receipt | resultado `{ transactionId, groundId, sceneId, targetActorUuid, targetItemUuid, creditMode, turn }` | TC |
 | 10 | `audit-published` (post-commit) | mensaje GM susurrado + mensaje discreto (ver «Presentación») | `chatMessage:create:ground-pickup` |
 
@@ -124,7 +136,7 @@ Validación síncrona (antes del TC):
 | P9 durante el tombstone | PP / TS / par incompleto | C | 1 | claim | Releer: TS → P10; PP → reintentar; par incompleto → reparar desde Authority o RR. |
 | P10 tras `ground-tombstoned` | TS | C | 1 | claim | Forward: commit de la reserva. `E=1`. |
 | P11 durante/tras `capacity-committed` | TS | C/COMMITTED | 1 | claim | Commit idempotente. |
-| P12 antes/durante `turn-consumed` | TS | COMMITTED | 1 | claim / consumido / firma cambiada | `commitTurnConsumption` idempotente; `skipped: turn-changed` se registra en el resultado (la recogida vale; no se consume ningún turno posterior). |
+| P12 antes/durante `turn-consumed` | TS | COMMITTED | 1 | claim / consumido / firma cambiada | `commitTurnConsumption` idempotente (avance único por firma, DEC-01); `TURN_ALREADY_ADVANCED` / `skipped: turn-changed` se registra en el resultado (la recogida vale; no se consume ningún turno posterior ni se avanza dos veces). |
 | P13 durante la escritura del receipt | TS | COMMITTED | 1 | — | Reconstruir el éxito sólo si toda la evidencia coincide. |
 | P14 ACK perdido | TS | COMMITTED | 1 | — | Mismo tx → mismo resultado. |
 | P15 relevo de Primary (cualquier punto) | — | — | — | — | Fencing local: el anterior deja de escribir; el nuevo reconcilia desde Scene receipts + ledger + Actor. Una escritura ya enviada no se cancela (ADR 0001). |
@@ -132,10 +144,27 @@ Validación síncrona (antes del TC):
 
 Escenarios adicionales obligatorios: Actor destino borrado tras P7 (RR); Scene del Ground borrada (receipt inaccesible: el recovery registra `requiredIds`, como hoy); Item creado y luego borrado por el jugador antes del tombstone (relectura «ausente» con checkpoint de confirmación previo → RR, no reenvío, porque `target-credit-confirmed` ya existe: la ausencia posterior es externa); dos personajes, mismo Ground, mismo milisegundo (PK-INV-1); el mismo jugador con dos personajes adyacentes; drop y pickup simultáneos del mismo objeto (imposible por lifecycle: el drop crea un Ground nuevo).
 
+### Esquema Ground v2 (`pickupMode`)
+- `GROUND_SCHEMA_VERSION = 2` (`ground-schema.js:3`): Authority agrega `pickupMode ∈ { "normal", "special", "transport" }` (obligatorio en v2) y la proyección pública lo replica (para que la UI muestre «Recoger», «Pedir autorización» o nada). Lector retrocompatible: un registro v1 se interpreta `pickupMode: "normal"`; toda mutación escribe v2 validado (promoción perezosa; registros v1 corruptos → RR, nunca reescritura sin validar). Esquema estricto: se agregan los campos a las listas exactas (`ground-schema.js:27–30`).
+- Drop nuevo: `prepared.intendedPickupMode = "normal"` (el GM lo cambia después). GROUND-MOVE-01 (1.5.1) agrega `carry` en v3 sobre esta base.
+- Fijación por el GM: `ground.set-pickup` acepta `{ sceneId, groundId, pickupEnabled, pickupMode }` sobre Ground `ACTIVE` sin pickup ni autorización en vuelo (`GROUND_PICKUP_BUSY` si los hay). Sin tirada, sin turno.
+
+### Pickup especial (`pickupMode === "special"`; DEC-02 b, DEC-03)
+Reutiliza ATTR-INTERACTION-01 (individual) y la transacción del pickup normal; no hay otro motor ni otra ruta de crédito.
+1. **Solicitud** — `ground.pickup-authorization-request` (socket `mtrolGroundPickupAuthorization`), payload `{ sceneId, groundId, targetActorUuid, targetTokenUuid }`, `transactionId` en el sobre (= `authorizationTx`). Mismas validaciones que el `prepare` del pickup normal (OWNER, visibilidad, adyacencia, Token, turno propio en combate) salvo `pickupMode` (debe ser `special`). TC en la Scene: en combate `claimTurnAction` (`operationId = ground.pickup-special:<authorizationTx>`) → checkpoint `turn-claimed` → `recoveryEvidence.pickupAuthorization = { tx, actorUuid, tokenUuid, status: "awaiting-gm" }` en Authority y público `pickupEnabled: false` (nadie más lo recoge mientras se decide; R8) → completar con `{ status: "awaiting-gm" }` + tarjeta susurrada al GM. Una segunda solicitud sobre el mismo Ground → `GROUND_PICKUP_BUSY` sin efectos.
+2. **Decisión del GM** — `ground.pickup-authorization-decide { sceneId, groundId, authorizationTx, decision: "reject" | "roll", attribute?, difficulty?, consumesTurn? }`. `reject` → evidencia `rejected`, `pickupEnabled` restaurado, `releaseTurnClaim` (no hubo interacción: **no consume**). `roll` → `createAttributeRequest({ kind: "individual", participants: [{ actorUuid, attribute }], difficulty, reactive: false, turnPolicy: { consumesTurn: consumesTurn ?? true }, origin: { kind: "ground-pickup-special", ref: authorizationTx }, turnOperationId })` y evidencia `status: "rolling", requestId`. Si el solicitante es GM, solicitud y decisión pueden ir en una sola llamada (`decision` en el payload de la solicitud).
+3. **Resolución** — handler `registerAttributeRequestOutcomeHandler("ground-pickup-special", …)`, idempotente por `authorizationTx`:
+   - El **turno** lo resuelve ATTR con su regla (DEC-02): `consumesTurn` → consume y avanza **con éxito o fracaso**; tirada abortada o solicitud cancelada antes de tirar → release. El pickup especial nunca hace un segundo commit.
+   - Éxito → evidencia `authorized` y despacho interno de `ground.pickup` con `transactionId = special:<authorizationTx>` (determinista) y `authorizationTx` en el sobre: la transacción normal completa (checkpoints 2–8, 10; sin 1 ni 9). Si ese pickup falla sin efectos (otro estado, Actor borrado), el resultado se informa al jugador y el Ground vuelve a `pickupEnabled: true`; el turno ya consumido por la tirada no se restituye (la interacción existió).
+   - Fracaso o cancelación → evidencia `denied`, `pickupEnabled` restaurado.
+4. **Recovery** — paso `ground-pickup-special` (`registerRecoveryStep`): evidencia `awaiting-gm` se mantiene (re-publica la tarjeta del GM, idempotente); `rolling` con `outcome` en ATTR → re-ejecutar handler; `authorized` sin receipt `special:<tx>` completo → re-despachar (idempotente por tx). Claims con firma vencida → `releaseTurnClaim` / `TURN_ALREADY_ADVANCED`.
+5. Invariantes adicionales: una autorización en vuelo por Ground; el crédito especial usa el mismo PK-INV-1..9; `prepare` del pickup normal rechaza Ground con autorización en vuelo de otra tx (`GROUND_PICKUP_BUSY`).
+
 ### Combate
-- `claimTurnAction` en el paso 1; fallo de turno → error sin efectos (`GROUND_PICKUP_NOT_YOUR_TURN` / `TURN_ACTION_CONSUMED` / `TURN_ACTION_PENDING`).
-- Éxito → `commitTurnConsumption` (paso 9), con el modo configurado (`exhaust`/`advance`, pregunta abierta 1).
-- Fallo antes del crédito → `releaseTurnClaim` en la compensación. Fallo `RECOVERY_REQUIRED` tras el crédito: el claim queda retenido hasta el forward (el GM puede finalizar el turno manualmente).
+- Modalidad `normal`: `claimTurnAction` en el paso 1; fallo de turno → error sin efectos (`GROUND_PICKUP_NOT_YOUR_TURN` / `TURN_ACTION_CONSUMED` / `TURN_ACTION_PENDING` / `TURN_ALREADY_ADVANCED`).
+- Éxito → `commitTurnConsumption` (paso 9): consume y **avanza automáticamente** al siguiente combatiente (DEC-01).
+- Fallo antes del crédito (pickup normal fallido) → `releaseTurnClaim` en la compensación: **no consume** (DEC-02). Fallo `RECOVERY_REQUIRED` tras el crédito: el claim queda retenido hasta el forward (el GM puede finalizar el turno manualmente; la firma cambia y el commit posterior es no-op `TURN_ALREADY_ADVANCED`).
+- Modalidad `special`: ver «Pickup especial» (el turno se consume en la resolución de la tirada, con éxito o fracaso).
 
 ### Notificaciones, auditoría y chat
 - Respuesta al solicitante: `ok`/`error` con `reasonCode`. El adaptador traduce `GROUND_PICKUP_UNAVAILABLE` (y `GROUND_CAPACITY_CONFLICT`, `GROUND_PICKUP_STATE_INVALID`) a «El objeto ya no está disponible.»; `GROUND_PICKUP_OUT_OF_REACH` → «Estás demasiado lejos del objeto.»; `GROUND_PICKUP_NOT_YOUR_TURN` → «Solo puedes recoger durante tu turno.».
@@ -144,7 +173,7 @@ Escenarios adicionales obligatorios: Actor destino borrado tras P7 (RR); Scene d
 - Un fallo de presentación no revierte la recogida; el recovery la republica si el checkpoint falta. Las escrituras van por `authoritativeWrite("chatMessage:create:ground-pickup")`.
 
 ### UI (entradas)
-- Renderer: los sprites de Ground con `pickupEnabled` y visibles para el usuario pasan a `eventMode: "static"`; el resto sigue `none`. Clic derecho → menú contextual con «Recoger» (personaje: el Token controlado; si hay varios, elegir; GM: personaje seleccionado o lista). Clic izquierdo → tarjeta DOM breve del objeto con «Recoger» y un asa arrastrable HTML5 (`dataTransfer`: `{ type: "MtrolGround", sceneId, groundId }`).
+- Renderer: los sprites de Ground con `pickupEnabled` y visibles para el usuario pasan a `eventMode: "static"`; el resto sigue `none`. Clic derecho → menú contextual con «Recoger» (`normal`) o «Pedir autorización para recoger» (`special`; objetos `transport` no muestran entrada de inventario en 1.5.0) (personaje: el Token controlado; si hay varios, elegir; GM: personaje seleccionado o lista). Clic izquierdo → tarjeta DOM breve del objeto con «Recoger» y un asa arrastrable HTML5 (`dataTransfer`: `{ type: "MtrolGround", sceneId, groundId }`).
 - Drop sobre la hoja/inventario: hook `dropActorSheetData` (si Foundry v14 lo emite para la hoja de `personaje`; verificación en el arranque de la implementación). Si no lo emite, A2 agrega un despacho mínimo en `_onDrop` de la hoja hacia `handleGroundPickupDrop` (pedido por handoff, ~5 líneas; sin lógica en la hoja).
 - Drop sobre un Token en el canvas (arrastre interno del sprite): `dropCanvasData` con `type: "MtrolGround"` → pickup para el Actor del Token bajo el punto.
 - Ninguna de las entradas escribe: todas construyen la intención y llaman a `ground.pickup`.
@@ -159,14 +188,18 @@ Escenarios adicionales obligatorios: Actor destino borrado tras P7 (RR); Scene d
 
 ## Dependencias
 - **LEDGER-AUTH-01 integrado** (P1, RB-01): la reserva del Ground y del destino merge escriben `tradeRuntime`. Sin la Opción A, un Primary caducado puede persistir la reserva; PICKUP no se integra antes. Opción B (escritores Trade) se hereda como riesgo residual si Dirección la difiere.
-- **W3-INFRA** (`wave3-turn-consume-api.md`): API de turno + recovery por comando. Commit idéntico de MASTER en la rama.
+- **W3-INFRA** (`wave3-turn-consume-api.md`): API de turno (avance automático, DEC-01) + recovery por comando. Commit idéntico de MASTER en la rama.
+- **ATTR-INTERACTION-01** (1.5.0) sólo para la modalidad `special`: `createAttributeRequest` con `turnOperationId`, `registerAttributeRequestOutcomeHandler`. La modalidad `normal` se integra sin ATTR; `special` se habilita en la composición MASTER cuando ATTR esté integrado (hasta entonces `GROUND_PICKUP_AUTHORIZATION_REQUIRED` con texto «Este objeto requiere autorización del GM; función no disponible todavía»).
+- MIG-150: esquema Ground v2 (`pickupMode`), lectura v1 como `normal`, promoción perezosa.
 - STACKS-01 S1 sólo para el modo merge (inyección `resolveInventoryCredit`; sin S1, todo es `create`).
 - CERT-G3B1: el cambio de `pickupEnabled` final toca el camino certificado; requiere re-certificar F8–F12 del drop (sólo el tramo de publicación).
 
 ## Ownership (lista cerrada)
 | Archivo | Cambio | Agente |
 | --- | --- | --- |
-| `scripts/runtime/ground-commands.js` | `ground.pickup`, `ground.set-pickup`, sockets, `GROUND_RECOVERABLE_COMMANDS`, despachador, `intendedPickupEnabled` en el drop | A3 |
+| `scripts/runtime/ground-commands.js` | `ground.pickup`, `ground.set-pickup` (con `pickupMode`), `ground.pickup-authorization-request`/`-decide`, sockets, `GROUND_RECOVERABLE_COMMANDS`, despachador, `intendedPickupEnabled`/`intendedPickupMode` en el drop | A3 |
+| `scripts/ground/ground-schema.js`, `scripts/ground/ground-repository.js` | v2 (`pickupMode` en Authority y público), lectura v1 | A3 |
+| `scripts/ground/ground-pickup-special-service.js` | nuevo: solicitud, decisión, handler ATTR `ground-pickup-special`, paso de recovery | A3 |
 | `scripts/ground/ground-pickup-service.js` | nuevo: prepare/apply/reconcile del pickup, `isGroundWithinReach`, crédito create/merge | A3 |
 | `scripts/ground/ground-lifecycle-service.js` | `beginPickup`, `cancelPickup` (tombstone existente) | A3 |
 | `scripts/ground/ground-pickup-adapter.js` | nuevo: menú, tarjeta, DnD, despacho local del Primary, mensajes al jugador | A3 |
@@ -194,7 +227,8 @@ No se tocan: `shared-reservation-ledger.js`, `trade-runtime-repository.js` (LEDG
 1. Pickup exitoso: Item en el Actor con datos idénticos al snapshot salvo `_id`, `equipado:false`, `equipadaCombate:false`, `effect.origin` remapeado y la marca; Ground `TOMBSTONED` invisible; reserva `COMMITTED`; receipt `completed`; un mensaje GM y uno público.
 2. Concurrencia: N solicitudes de distintos personajes sobre el mismo Ground → exactamente una con éxito, N−1 con `GROUND_PICKUP_UNAVAILABLE` y sin efectos.
 3. Cada fila P0–P16 tiene un test que inyecta el fallo y verifica Ground, reserva, Actor, turno y receipt, más PK-INV-2.
-4. Fallo en combate no consume el turno; éxito en combate lo consume según el modo; fuera del turno propio se rechaza sin efectos.
+4. `normal`: fallo en combate no consume el turno; éxito lo consume y avanza una sola vez (DEC-01); fuera del turno propio se rechaza sin efectos. `special`: rechazo del GM o tirada abortada no consumen; tirada exitosa o fallida consume y avanza una sola vez (DEC-02); éxito acredita por la transacción normal; fracaso deja el Ground `ACTIVE` recogible por autorización nueva.
+9. `pickupMode`: v1 leído como `normal`; `transport` rechazado (`GROUND_PICKUP_NOT_STORABLE`); `special` sin autorización rechazado (`GROUND_PICKUP_AUTHORIZATION_REQUIRED`); una sola autorización en vuelo por Ground.
 5. Jugador sin OWNER, Ground HIDDEN/INVISIBLE para jugador, fuera de alcance, Actor synthetic o pila: rechazados sin efectos.
 6. Relevo A→B en cada frontera (fault injection): cero escrituras iniciadas por A tras el relevo; B completa o deja RR.
 7. G3B.1 intacto: 23/23 `G3B.1*` y los F0–F15 existentes en verde; receipts viejos recuperan con `pickupEnabled:false`.
@@ -207,15 +241,20 @@ No se tocan: `shared-reservation-ledger.js`, `trade-runtime-repository.js` (LEDG
 - `tests/ground-pickup-merge.test.mjs`: modo merge con `resolveInventoryCredit` falso (S1 no requerido): marca atómica, reenvío absoluto, cambio externo → RR, reserva del destino.
 - `tests/ground-pickup-presentation.test.mjs`: auditoría y mensaje público idempotentes; recovery de presentación.
 - `tests/ground-pickup-adapter.test.mjs`: intenciones desde menú/tarjeta/DnD; despacho local del Primary; textos de aviso.
+- `tests/ground-pickup-special.test.mjs`: solicitud/decisión/handler con ATTR falso; reject/abort liberan; éxito y fracaso consumen una vez; despacho `special:<tx>` idempotente; recovery de cada estado de la evidencia; relevo en cada escritura.
+- `tests/ground-schema-v2.test.mjs`: lectura v1, validación v2, promoción perezosa, rechazo de v1 corrupto.
 - Rutas equivalentes: drop con `intendedPickupEnabled` true/false/ausente (L1 `ground-*`).
 - L2: `trade-*` (ledger compartido), `equipment-*` (sin equipar), `authority-*`, `recovery-*`, `turn-*`.
-- Runtime Foundry requerido (Juan + Codex, entorno PLAT-01A): jugador recoge con menú y con DnD a la hoja; dos jugadores a la vez sobre el mismo objeto; pickup en combate en ambos modos de turno; Primary GM recoge en nombre de un jugador; corte de proceso del Primary tras `target-credit-dispatching` (recarga) y tras `ground-tombstoned`; verificación de `keepId` duplicado; Item Piles activo sin interferencias.
+- Runtime Foundry requerido (Juan + Codex, entorno PLAT-01A): jugador recoge con menú y con DnD a la hoja; dos jugadores a la vez sobre el mismo objeto; pickup en combate con avance automático (y concurrente con «Finalizar turno» del jugador: un único avance); pickup especial completo (solicitud, decisión, tirada con éxito y con fracaso); Primary GM recoge en nombre de un jugador; corte de proceso del Primary tras `target-credit-dispatching` (recarga) y tras `ground-tombstoned`; verificación de `keepId` duplicado; Item Piles activo sin interferencias.
 
 ## Estimación
-Implementación 3 dA + UI 0,5 dA + 2 rondas de QA + runtime (confianza M). Contrato: este documento.
+Implementación 3 dA + UI 0,5 dA + esquema v2 y pickup especial 1,2 dA + 2 rondas de QA + runtime (confianza M). Contrato: este documento.
 
 ## Preguntas abiertas a Dirección
-1. «Consumir el turno» (avanzar vs agotar): el pickup usa la API compartida; ambos modos soportados.
+1. ~~«Consumir el turno» (avanzar vs agotar).~~ **RESUELTA por DEC-01** (avance automático).
+2. ~~Modalidades de recogida / pickup con tirada.~~ **RESUELTA por DEC-02/DEC-03** (normal, especial con autorización GM + ATTR, transporte en GROUND-MOVE-01).
+
+No quedan preguntas abiertas en este contrato. Las elecciones técnicas nuevas (esquema v2 con `pickupMode`, pickup especial en dos fases con despacho determinista `special:<tx>`, turno gestionado por ATTR) son decisiones MASTER para la revisión preventiva.
 
 ## Hallazgos
 | ID | Sev. | Tipo | Evidencia | Impacto | Módulos | Corrección | Esfuerzo | ¿Bloquea? |
