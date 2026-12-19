@@ -1,7 +1,9 @@
 // MT Action HUD (HUD-01): estado de la sesión del HUD y orquestación UI.
 // Escribe solo en el User actual y en settings del HUD (HUD-INV-04).
 import {
+  ACTION_HUD_SLOT_KINDS,
   ACTION_HUD_THEME_OVERRIDES,
+  ACTION_HUD_UTILITIES,
   clearSlot as clearSlotInConfig,
   cycleBank as cycleBankInConfig,
   keyLabelForSlot,
@@ -40,6 +42,8 @@ export function createActionHudController({
 } = {}) {
   let app = null;
   let configMode = false;
+  // Dharma armado para la siguiente activación (estado de sesión, nunca persistido).
+  let dharmaArmed = false;
   const pending = new Set();
 
   const track = promise => {
@@ -99,12 +103,27 @@ export function createActionHudController({
     const config = getConfig(actor);
     const descriptor = config.banks[config.activeBank]?.slots?.[index] ?? null;
     if (!descriptor) return false;
-    const result = await service.activate(actor, descriptor, {
-      shiftKey,
-      lockKey: slotLockKey(actor.uuid, config.activeBank, index)
-    });
+    if (descriptor.kind === ACTION_HUD_SLOT_KINDS.UTILITY && descriptor.utility === ACTION_HUD_UTILITIES.BURN_DHARMA) {
+      toggleDharma();
+      return true;
+    }
+    const dharma = dharmaArmed;
+    dharmaArmed = false;
+    try {
+      return await service.activate(actor, descriptor, {
+        shiftKey,
+        dharma,
+        lockKey: slotLockKey(actor.uuid, config.activeBank, index)
+      });
+    } finally {
+      rerender();
+    }
+  }
+
+  function toggleDharma(value = !dharmaArmed) {
+    dharmaArmed = value === true && Boolean(getActor());
     rerender();
-    return result;
+    return dharmaArmed;
   }
 
   function handleSlotKey(index) {
@@ -179,6 +198,7 @@ export function createActionHudController({
         category: resolved.category ?? "unknown",
         status: resolved.status,
         inert: resolved.status !== "ready",
+        armed: dharmaArmed && descriptor.kind === ACTION_HUD_SLOT_KINDS.UTILITY && descriptor.utility === ACTION_HUD_UTILITIES.BURN_DHARMA,
         available: description?.available === true,
         reason: description?.unavailableReason ?? resolved.reason ?? null
       };
@@ -192,6 +212,7 @@ export function createActionHudController({
       themeOverride: config.theme,
       themeOptions: ACTION_HUD_THEME_OVERRIDES.map(value => ({ value, label: THEME_OVERRIDE_LABELS[value], selected: value === config.theme })),
       configMode,
+      dharmaArmed,
       activeBank,
       banks: config.banks.map((bank, index) => ({ index, number: index + 1, label: bank.label, active: index === activeBank })),
       slots,
@@ -220,7 +241,7 @@ export function createActionHudController({
     isEnabled, setEnabled, toggle: () => setEnabled(!isEnabled()), getActor, getConfig, refresh, rerender,
     activateSlot, handleSlotKey, handleBankKey, handleCycleKey, handleToggleKey,
     assignFromDrop, clearSlot, renameBank, setTheme, selectBank, cycleBank, toggleConfigMode,
-    isConfigMode: () => configMode, buildContext, describeSlot, savePosition, getSavedPosition, idle
+    isConfigMode: () => configMode, toggleDharma, isDharmaArmed: () => dharmaArmed, buildContext, describeSlot, savePosition, getSavedPosition, idle
   });
   return controller;
 }

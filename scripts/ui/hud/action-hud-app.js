@@ -44,6 +44,7 @@ export class MtrolActionHudApp extends ApplicationClass {
       prevBank: MtrolActionHudApp.#onPrevBank,
       nextBank: MtrolActionHudApp.#onNextBank,
       toggleConfig: MtrolActionHudApp.#onToggleConfig,
+      toggleDharma: MtrolActionHudApp.#onToggleDharma,
       clearSlot: MtrolActionHudApp.#onClearSlot,
       hideHud: MtrolActionHudApp.#onHideHud
     }
@@ -62,6 +63,7 @@ export class MtrolActionHudApp extends ApplicationClass {
     super._onRender(context, options);
     const root = this.element;
     root.dataset.theme = context.theme ?? "neutral";
+    root.dataset.dharmaArmed = context.dharmaArmed ? "true" : "false";
     this.#bindHandle(root);
     this.#bindSlots(root);
     this.#bindPalette(root);
@@ -86,6 +88,7 @@ export class MtrolActionHudApp extends ApplicationClass {
   static async #onPrevBank() { await this.controller.cycleBank(-1); }
   static async #onNextBank() { await this.controller.cycleBank(1); }
   static #onToggleConfig() { this.controller.toggleConfigMode(); }
+  static #onToggleDharma() { this.controller.toggleDharma(); }
   static async #onHideHud() { await this.controller.setEnabled(false); }
 
   static async #onClearSlot(event, target) {

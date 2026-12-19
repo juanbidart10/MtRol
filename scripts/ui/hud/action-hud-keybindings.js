@@ -17,9 +17,12 @@ export function registerActionHudKeybindings(keybindings, handlers, {
   systemId = "mtrol",
   precedence = globalThis.CONST?.KEYBINDING_PRECEDENCE?.PRIORITY
 } = {}) {
+  // Conflictos conocidos con el núcleo (documentados en el brief, DEC-07): 1–0 comparten tecla con
+  // las macros de la hotbar y Alt+1/2/3 pueden coincidir con el cambio de página de macros. Con el
+  // HUD activo y un personaje propio el HUD tiene prioridad; si no, la tecla pasa al núcleo.
   const register = (name, label, editable, onDown) => keybindings.register(systemId, name, {
     name: label,
-    hint: "Atajo del MT Action HUD de MtRol.",
+    hint: "Atajo del MT Action HUD de MtRol. Solo actúa con el HUD visible y un personaje propio; reasignable en Configurar controles.",
     editable,
     restricted: false,
     precedence,

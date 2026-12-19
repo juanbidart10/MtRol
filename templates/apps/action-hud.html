@@ -13,6 +13,7 @@
         <button type="button" class="mtrol-action-hud__bank-step" data-action="nextBank" title="Banco siguiente"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
       </nav>
       {{#each banks}}{{#if active}}<span class="mtrol-action-hud__bank-label">{{label}}</span>{{/if}}{{/each}}
+      <button type="button" class="mtrol-action-hud__tool mtrol-action-hud__dharma {{#if dharmaArmed}}is-active is-armed{{/if}}" data-action="toggleDharma" aria-pressed="{{dharmaArmed}}" title="{{#if dharmaArmed}}Dharma armado: la siguiente acción abre el selector de dados de la hoja{{else}}Quemar Dharma en la siguiente acción{{/if}}"><i class="fas fa-fire" aria-hidden="true"></i></button>
       <button type="button" class="mtrol-action-hud__tool {{#if configMode}}is-active{{/if}}" data-action="toggleConfig" title="Configurar HUD"><i class="fas fa-cog" aria-hidden="true"></i></button>
     {{else}}
       <span class="mtrol-action-hud__actor is-empty">Seleccioná un personaje propio</span>
@@ -23,7 +24,7 @@
   {{#if hasActor}}
   <ol class="mtrol-action-hud__slots">
     {{#each slots}}
-      <li class="mtrol-action-hud__slot {{#if empty}}is-empty{{else}}is-{{category}} {{#if inert}}is-inert{{/if}} {{#unless available}}is-unavailable{{/unless}}{{/if}}"
+      <li class="mtrol-action-hud__slot {{#if empty}}is-empty{{else}}is-{{category}} {{#if inert}}is-inert{{/if}} {{#unless available}}is-unavailable{{/unless}} {{#if armed}}is-armed{{/if}}{{/if}}"
           data-slot-index="{{index}}" data-empty="{{empty}}" {{#unless empty}}draggable="true"{{/unless}}>
         <button type="button" class="mtrol-action-hud__slot-button" data-action="activateSlot"
                 aria-label="{{#if empty}}Ranura {{keyLabel}} vacía{{else}}{{name}} ({{typeLabel}}){{/if}}"

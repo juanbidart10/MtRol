@@ -1,7 +1,15 @@
 # Brief — wave3/hud-01 (MT Action HUD, release 1.5.0)
 
 RIESGO: MEDIO (shell del HUD: archivos UI nuevos) · ALTO (API de lectura del motor para el tooltip, contrato HUD-ENGINE-API) · OWNER: A7 (frente F) · RAMA: `wave3/hud-01` · BASE: `develop@ee7ed4d`
-REVISIÓN PREVENTIVA CODEX: requerida para «Contrato HUD-ENGINE-API» (decisión de API compartida en `scripts/actions`/`scripts/combat`/`scripts/rolls`). El shell R1 no la necesita.
+REVISIÓN PREVENTIVA CODEX: requerida para «Contrato HUD-ENGINE-API» (decisión de API compartida en `scripts/actions`/`scripts/combat`/`scripts/rolls`). El shell R1 y el delta R2 no la necesitan. **Estado del contrato: PENDIENTE de QA preventiva de Codex; no implementado.**
+
+## R2 — Decisiones de Dirección aplicadas (2026-12-19)
+- DEC-05: HUD activado por defecto (`mtrol.actionHudEnabled`, `default: true`, alcance `user` con caída a `client`); cada usuario lo apaga desde la configuración, el botón del HUD o Alt+H.
+- DEC-06: utilidades «Preparar» (`_onPrepareTurn`), «Quemar Dharma» (interruptor del HUD, ver DEC-08) y «Finalizar turno». Finalizar turno usa el punto de entrada nativo existente que un jugador ya puede usar: `endTurn()` de `scripts/combat/turn-system.js`, el mismo que llama el botón «Finalizar turno» del tracker (`turn-tracker-adapter.js`, visible para GM u OWNER del combatiente activo). El HUD lo ofrece solo si el personaje del HUD es el combatiente activo (más restrictivo que el tracker); la autoridad la sigue validando `endTurnAuthoritative` en el GM primario. Sin lógica de turno nueva; el consumo de turno por acción sigue en DEC-01 (contrato en PR #16).
+- DEC-07: atajos 1–0, Alt+1/2/3, `[`/`]`, Alt+H registrados con `game.keybindings.register` (ids `mtrol.actionHudSlot1..10`, `actionHudBank1..3`, `actionHudPrevBank`, `actionHudNextBank`, `actionHudToggle`), todos con una sola combinación `editable` reasignable y sin `uneditable`. Conflictos conocidos: 1–0 = macros de la hotbar del núcleo; Alt+1/2/3 puede coincidir con el cambio de página de macros del núcleo (verificar en runtime). Mitigación: precedencia `PRIORITY` y la tecla solo se consume con el HUD visible y un personaje propio; Alt+H siempre se consume (alternar). Cada usuario puede reasignarlos en Configurar controles.
+- DEC-08: Dharma igual que la hoja. Con «Quemar Dharma» armado, la siguiente ranura elegible llama a `sheet._onPrepareDharma` con un control `.mtrol-dharma-action` sintético con los mismos `data-mtrol-action-key` (`item:<id>` / `attribute:<attr>`) y `data-mtrol-formula` que la plantilla; ese handler abre el selector nativo `selectDharmaSpendForRoll` (selección de dados idéntica) y guarda el gasto en el estado transitorio de la hoja. Después se llama al handler de ejecución con un evento cuyo `closest(".mtrol-dharma-action")` devuelve ese control, así que la hoja lee el gasto con `_getPreparedDharmaSpend` y lo limpia como siempre. Si el selector se cancela no hay gasto y el HUD no ejecuta. Elegibles: las mismas que tienen control Dharma en la hoja (competencias, ataques, hechizos con `mtrolDharmaEligible` y atributos); no elegibles: slots de Habilidad Especial, consumibles y utilidades. El armado es de sesión, se consume en el siguiente intento y nunca se persiste.
+- DEC-03: ranuras de atributo activas vía `_onRollAtributo` (misma ruta que el botón Ejecutar del atributo: `getActionGuard`, `mtrolRoll`, movimiento por atributo, FX).
+- HUD-ENGINE-API: no implementado; tooltip sigue parcial. Contrato refinado abajo (campos `dharma` y acciones de atributo).
 
 ## Objetivo
 HUD flotante de acciones que complementa la hoja del personaje: tres bancos de diez ranuras, configurables por drag & drop, ejecutadas con los mismos puntos de entrada nativos que usa la hoja, con tooltip de solo lectura.
@@ -19,24 +27,24 @@ Incluido (R1):
 
 Excluido (R1):
 - Cualquier cambio en `scripts/runtime/**`, `scripts/actions/**`, `scripts/rolls/**`, `scripts/combat/**`, `scripts/trade/**`, `scripts/ground/**`, `scripts/sheets/**`.
-- Tiradas de atributo desde el HUD (decisión abierta de Dirección, ATTR-INTERACTION-01): ranura inerte con etiqueta.
-- Preparar Dharma desde el HUD (estado local de la hoja): pendiente.
+- (R1) Tiradas de atributo y Dharma desde el HUD: habilitados en R2 por DEC-03 y DEC-08.
 - Implementación de HUD-ENGINE-API (solo contrato).
 - Assets visuales definitivos (los produce Dirección).
 
 ## Invariantes
 - HUD-INV-01 Sin motor paralelo: el HUD no calcula fórmulas, bonificadores, costes ni disponibilidad; solo presenta lo que devuelven funciones nativas.
-- HUD-INV-02 Ejecución única: activar una ranura llama exactamente una vez al mismo handler que el botón de la hoja (`_onCompetenciaRoll`, `_onUseConsumable`, `_onPrepareTurn`) sobre la instancia `actor.sheet`; comparte su candado de reentrada.
+- HUD-INV-02 Ejecución única: activar una ranura llama exactamente una vez al mismo handler que el botón de la hoja (`_onCompetenciaRoll`, `_onUseConsumable`, `_onPrepareTurn`, `_onRollAtributo`) sobre la instancia `actor.sheet`, o a `endTurn()` (mismo punto de entrada que el tracker); comparte su candado de reentrada. Con Dharma armado, antes se llama una vez a `_onPrepareDharma` (selector nativo).
+- HUD-INV-07 Dharma sin regla propia (R2): el HUD no calcula costes, dados elegibles ni efectos de Dharma; solo arma el flujo de la hoja. El único dato espejado es la fórmula de vista previa del atributo (`1d10 + {{system.atributos.<attr>}}` de la plantilla), fijada por test de paridad (HUD-F05).
 - HUD-INV-03 Consulta sin efectos: construir el tooltip o el contexto del HUD no tira dados, no consume recursos/turnos/cooldowns y no escribe documentos.
 - HUD-INV-04 Frontera de escritura: el HUD solo escribe en el `User` actual (flag `mtrol.actionHud`) y en sus settings de alcance usuario/cliente. Nunca escribe en Actor ni Item. No requiere GM.
 - HUD-INV-05 Ownership de actor: el HUD solo se monta para actores tipo `personaje` sobre los que el usuario es OWNER (GM incluido); las reglas de turno/autoridad las sigue validando el motor.
 - HUD-INV-06 Desactivado = inerte: con el HUD desactivado los atajos no consumen la tecla (devuelven `false`) y no hay render.
 
 ## Contrato
-- Descriptor de ranura (persistido): `{ kind: "item", itemId }` | `{ kind: "attribute", attribute }` (uno de los 9 de `FX_ATRIBUTOS`) | `{ kind: "utility", utility: "prepare-turn" }` | `null`. Validado y normalizado al leer; lo inválido se descarta a `null`.
+- Descriptor de ranura (persistido): `{ kind: "item", itemId }` | `{ kind: "attribute", attribute }` (uno de los 9 de `FX_ATRIBUTOS`) | `{ kind: "utility", utility: "prepare-turn" | "burn-dharma" | "end-turn" }` | `null`. Validado y normalizado al leer; lo inválido se descarta a `null`.
 - Config por actor: `{ version: 1, activeBank: 0..2, theme: "auto"|"physical"|"magical"|"hybrid", banks: [3 × { label (≤24), slots: [10 descriptores] }] }`.
 - Escritura: `user.setFlag("mtrol", "actionHud.actors.<actorId>", config)` solo si `user` es el usuario actual; `actorId` validado `[A-Za-z0-9_-]{1,64}`.
-- Activación: `activate(actor, descriptor, { shiftKey })` → resultado del handler nativo o `false`; errores del motor se muestran como los muestra la hoja. Atributo/ítem ausente/hoja incompatible → `false` con aviso, sin llamadas al motor.
+- Activación: `activate(actor, descriptor, { shiftKey, lockKey, dharma })` (`dharma: true` solo lo pasa el controlador cuando «Quemar Dharma» está armado) → resultado del handler nativo o `false`; errores del motor se muestran como los muestra la hoja. Atributo/ítem ausente/hoja incompatible → `false` con aviso, sin llamadas al motor.
 - Tooltip: `describe(actor, descriptor)` → modelo de campos `{ id, label, value, status: "ok"|"pending"|"na" }`; HTML escapado.
 - Idempotencia: doble activación concurrente de la misma ranura se descarta en el HUD (candado por actor+banco+ranura) y además en la hoja (candado nativo).
 
@@ -51,11 +59,14 @@ Excluido (R1):
 | Ruta de Habilidad Especial | `findSpecialAbilitySlotForItem` (`scripts/combat/special-ability-service.js`) |
 | Consumible: efecto, cantidad, validez | `getConsumableConfiguration`, `canUserUseConsumable` (`scripts/items/consumable-service.js`) |
 | Preparar: disponibilidad | `getPrepareGuard` (`scripts/combat/turn-system.js`) |
+| Atributo: disponibilidad (R2) | `getActionGuard(actor)` (`scripts/combat/turn-system.js`), el mismo guard de `_executeAtributoRoll` |
+| Finalizar turno (R2) | `endTurn()` (`scripts/combat/turn-system.js`), mismo que el botón del tracker; disponibilidad con `getTurnContext()` |
+| Dharma (R2) | `_onPrepareDharma` → `selectDharmaSpendForRoll`; `_getPreparedDharmaSpend`; elegibilidad `prepareExecutableItemData().mtrolDharmaEligible` |
 | Drop de Item del actor | `classifyItemDropData` (`scripts/sheets/actors/personaje-item-drag-policy.js`) |
-| Ejecución | `actor.sheet._onCompetenciaRoll` / `_onUseConsumable` / `_onPrepareTurn` con evento sintético |
+| Ejecución | `actor.sheet._onCompetenciaRoll` / `_onUseConsumable` / `_onPrepareTurn` / `_onRollAtributo` con evento sintético |
 | Dominio de clase | `getEffectiveClassDomain` (`scripts/actors/class-registry.js`) |
 
-## Contrato HUD-ENGINE-API (para revisión preventiva de Codex; NO implementado en R1)
+## Contrato HUD-ENGINE-API (PENDIENTE de revisión preventiva de Codex; NO implementado en R1 ni R2)
 Motivo: el tooltip obligatorio pide fórmula completa resuelta, bonificadores totales y desglose, coste HP y requisitos de combate completos. Hoy esos datos solo existen dentro de la ejecución (`resolverCompetencia` → `mtrolRoll`, con `mtrolPrepararRollData` y modificadores contextuales) y no hay una función pura que los exponga sin tirar.
 
 Propuesta: `describeAction({ actor, item, declaredMode = null, specialSlot = null, user = game.user, context = getTurnContext() })` en `scripts/actions/` (dueño A5), exportada como función pura.
@@ -67,6 +78,9 @@ Propuesta: `describeAction({ actor, item, declaredMode = null, specialSlot = nul
   - `cooldown: { configured, roundsRemaining, availableAtRound }` con el contexto de turno real.
   - `availability: { allowed, reasonCode, humanReason, reactive }` — misma decisión que `getActionGuard` + ruta especial + cooldown + elegibilidad de oposición (la misma que hoy compone `prepareExecutableItemData`).
   - `restrictions: [{ code, humanReason }]` — oposición requerida, solo reacción, objetivo requerido, restricción de dominio físico/mágico/híbrido, modos de ejecución, autoridad GM requerida por coste MP.
+  - (R2) `dharma: { eligible, actionKey, previewFormula }` — misma clave y fórmula que la hoja usa en `.mtrol-dharma-action`; elimina el espejo de fórmula de atributo del HUD (HUD-F05).
+- (R2) Alcance: además de ítems, `describeAction({ actor, attribute })` para tiradas de atributo (fórmula `1d10 + valor` que arma `_executeAtributoRoll`, guard de turno, Dharma).
+- (R2) Opcional, mismo dueño A2: exponer en la hoja (o en un servicio) `prepareDharmaForAction(actor, actionKey, formula)` con inicialización perezosa del estado transitorio, para que el HUD no inicialice `_mtrolPreparedDharmaSpends` (HUD-F06).
 - Garantías: sin `Roll`, sin `evaluate`, sin `update`/`setFlag`/sockets, sin notificaciones; determinista para el mismo estado; mismo resultado que la ejecución usaría para la parte no aleatoria (test de paridad: `describeAction(...).formula.resolved` = fórmula que recibe `mtrolRoll` en la ejecución).
 - Consumidores: HUD (tooltip), opcionalmente la hoja.
 - Tests requeridos al implementarla: paridad describe/ejecución por categoría (competencia, combate, hechizo, básico, contraataque, especial orbe), ausencia de efectos (doubles que fallan ante escritura/tirada), contexto de turno (cooldown y disponibilidad en combate), dominio de clase.

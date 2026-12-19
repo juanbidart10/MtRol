@@ -54,10 +54,14 @@ test("HUD-01 modelo: descriptores válidos se normalizan y los inválidos se des
     { kind: "attribute", attribute: "fuerza" });
   assert.deepEqual(normalizeSlotDescriptor({ kind: "utility", utility: "prepare-turn" }),
     { kind: "utility", utility: "prepare-turn" });
+  // DEC-06: «end-turn» y «burn-dharma» pasan a ser utilidades válidas en R2.
+  for (const utility of ["burn-dharma", "end-turn"]) {
+    assert.deepEqual(normalizeSlotDescriptor({ kind: "utility", utility }), { kind: "utility", utility });
+  }
   for (const invalid of [
     null, undefined, "item", {}, { kind: "item" }, { kind: "item", itemId: "a.b" },
     { kind: "item", itemId: "x".repeat(65) }, { kind: "attribute", attribute: "magia" },
-    { kind: "utility", utility: "end-turn" }, { kind: "macro", id: "m" }
+    { kind: "utility", utility: "restore-day" }, { kind: "macro", id: "m" }
   ]) {
     assert.equal(normalizeSlotDescriptor(invalid), null, JSON.stringify(invalid));
   }

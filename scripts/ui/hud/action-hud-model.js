@@ -14,7 +14,9 @@ export const ACTION_HUD_SLOT_KINDS = Object.freeze({
 });
 
 export const ACTION_HUD_UTILITIES = Object.freeze({
-  PREPARE_TURN: "prepare-turn"
+  PREPARE_TURN: "prepare-turn",
+  BURN_DHARMA: "burn-dharma",
+  END_TURN: "end-turn"
 });
 
 export const ACTION_HUD_ATTRIBUTES = Object.freeze(Object.keys(FX_ATRIBUTOS));
