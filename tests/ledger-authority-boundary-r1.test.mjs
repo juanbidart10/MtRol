@@ -403,11 +403,15 @@ test("LA-C4 ledger en memoria: contexto vigente transiciona; relevo durante real
   assert.equal(sets.length, 0);
 });
 
-test("LA-C5 llamada sin contexto (contrato ordinario) escribe igual que antes", async () => {
+// R3.1 (Q-C4, decisión de Dirección): P5 se divide. Las rutas del ledger
+// sin contexto se rechazan antes de persistir; el contrato sin contexto sólo
+// sobrevive en escritores Trade inventariados y en dobles aislados explícitos
+// (tests/ledger-authority-qc4-r31.test.mjs, tests/ledger-auth-legacy-writers-r31.test.mjs).
+test("LA-C5 llamada del ledger sin contexto se rechaza AUTHORITY_CONTEXT_REQUIRED sin escribir (P5 R3.1)", async () => {
   seed({ "ground:t": "RESERVED" });
   const ledger = new SharedReservationLedger({ repository: new TradeRuntimeRepository(), authority: service });
-  const record = await ledger.transition("ground:t", "COMMITTING");
-  assert.equal(record.state, "COMMITTING");
-  assert.equal(sets.length, 1);
+  await assert.rejects(ledger.transition("ground:t", "COMMITTING"), error => error.reasonCode === "AUTHORITY_CONTEXT_REQUIRED");
+  assert.equal(stored.reservations["ground:t"].state, "RESERVED");
+  assert.equal(sets.length, 0);
   assert.equal(injector.log.filter(entry => entry.label === "tradeRuntime:settings.set").length, 0);
 });

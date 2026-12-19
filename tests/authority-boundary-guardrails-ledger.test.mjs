@@ -33,7 +33,7 @@ function repositoryWriteIsBounded(source) {
 }
 
 function repositoryMutatePropagatesScope(source) {
-  return /await this\.write\(this\.target, draft, \{ expectedRevision: current\.revision, writeGuard, authority \}\)/.test(source);
+  return /await this\.write\(this\.target, draft, \{ expectedRevision: current\.revision, writeGuard, authority, legacyUnscopedWriter \}\)/.test(source);
 }
 
 function ledgerMutatePropagatesAuthority(source) {
@@ -67,7 +67,7 @@ test("guardrail ledger (mutación): quitar la frontera, añadir un await o perde
   assert.notEqual(withAwait, repositorySource);
   assert.equal(repositoryWriteIsBounded(withAwait), false);
 
-  const droppedScope = repositorySource.replace("expectedRevision: current.revision, writeGuard, authority }", "expectedRevision: current.revision }");
+  const droppedScope = repositorySource.replace("expectedRevision: current.revision, writeGuard, authority, legacyUnscopedWriter }", "expectedRevision: current.revision }");
   assert.notEqual(droppedScope, repositorySource);
   assert.equal(repositoryMutatePropagatesScope(droppedScope), false);
 
