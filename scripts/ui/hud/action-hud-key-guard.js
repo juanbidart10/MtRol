@@ -17,13 +17,29 @@ function isKeyboardFocusFlag(dataset) {
   return flag === "true" || flag === "";
 }
 
-// ¿El elemento acepta texto del teclado? (input, textarea, select, contenteditable, ProseMirror,
-// data-keyboard-focus, o cualquier descendiente de un contenedor editable).
+// R5 (QA Codex HUD-01 P1): un FORM enfocado, cualquier control asociado a un formulario (propiedad
+// `form`, p. ej. BUTTON con atributo form=) o cualquier descendiente de un FORM también es contexto de
+// edición/navegación de formulario. El HUD es un <section> sin formulario, así que sus controles no
+// quedan afectados.
+function isFormContext(element) {
+  if (element.tagName.toUpperCase() === "FORM") return true;
+  if (isElementLike(element.form)) return true;
+  try {
+    return Boolean(element.closest?.("form"));
+  } catch {
+    return false;
+  }
+}
+
+// ¿El elemento acepta texto del teclado o pertenece a un formulario? (input, textarea, select,
+// contenteditable, ProseMirror, data-keyboard-focus, FORM y sus controles, o cualquier descendiente
+// de un contenedor editable o de un formulario).
 export function isHudTypingTarget(element) {
   if (!isElementLike(element)) return false;
   if (TYPING_TAGS.has(element.tagName.toUpperCase())) return true;
   if (element.isContentEditable === true) return true;
   if (isKeyboardFocusFlag(element.dataset)) return true;
+  if (isFormContext(element)) return true;
   try {
     return Boolean(element.closest?.(TYPING_CONTAINER_SELECTOR));
   } catch {

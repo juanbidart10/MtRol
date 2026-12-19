@@ -126,3 +126,33 @@ Nuevos: `scripts/ui/hud.js` (vacío en base), `scripts/ui/hud/action-hud-*.js`, 
 
 ## Tests
 `tests/hud-01-model.test.mjs` (modelo bancos/ranuras, normalización, drop parsing, tema) y `tests/hud-01-runtime.test.mjs` (persistencia/claves, settings y scope, keybindings, activación delegada con espías, tooltip sin efectos, enable/disable, contexto, guardrails estáticos de imports). Runtime Foundry requerido (Juan): render, arrastre, atajos frente a macros del núcleo, ejecución por categoría como GM y jugador.
+
+## Delta R3 · QA Codex Wave 3 · API-01
+Origen: QA Codex Wave 3 (19/12/2026) §4, API-01 · P1 de contrato. Autorización de Dirección del mismo día: corrección contractual focalizada. Este delta **reemplaza** las garantías de paridad del bloque «Contrato HUD-ENGINE-API» anterior donde lo contradiga; el resto se conserva. Sigue **sin implementar** (no hay código HUD-ENGINE-API en esta rama). Bloquea la API definitiva y la completitud HUD de release; no bloquea el shell R4/R5.
+
+**1. Preparación pura única (fuente común).**
+- Se define `prepareActionEvaluation(inputs)` (nombre provisional, dueño A5 en `scripts/actions/`, con la parte de tiradas delegada a A1): función pura que devuelve un `PreparedAction` congelado. La **ejecución** (`resolverCompetencia` → `mtrolRoll`, `_executeAtributoRoll`, rutas de combate/hechizo/especial) y la **lectura** (`describeAction`, tooltip HUD, hoja) consumen el mismo `PreparedAction`. Prohibido que la lectura recalcule por su cuenta o replique plantillas (cierra HUD-F05).
+- `describeAction` pasa a ser una proyección de presentación de `PreparedAction`; no contiene lógica de fórmula, bonificadores, costes ni disponibilidad propia.
+
+**2. Entradas efectivas congeladas.** `PreparedAction.inputs` (Object.freeze profundo) contiene, como mínimo:
+- `actorRef`, `itemRef` | `attribute`, `mode` (modo de ejecución declarado: normal, oposición, contraataque, especial/slot), `specialSlot`.
+- `target`: token objetivo (`targetToken` uuid + actor uuid) o `null` explícito; nunca leído implícitamente de `game.user.targets` dentro de la función.
+- `rollModifiers`: lista explícita de modificadores contextuales (p. ej. el `+ 2` observado por Codex) con `id`, `value`, `source`.
+- `formulaFallback`: fórmula de respaldo explícita usada cuando el ítem no define fórmula.
+- `sources`: `{ attributes, competencies, equipment, states, effects, contextual }` con la versión/revisión leída de cada fuente.
+- `turnContext` (ronda, turno, combatiente activo) y `user` (id, rol), pasados por el llamador.
+La firma vigente del bloque anterior (sin `rollModifiers`, `targetToken` ni `formulaFallback`) queda **rechazada**.
+
+**3. Comparación normalizada.** La paridad compara la **misma representación normalizada**: `{ formula: <fórmula con referencias @… ya resueltas, términos ordenados y espacios normalizados>, data: <rollData normalizado usado para resolverla> }`. Las referencias se resuelven **antes** de comparar, con los mismos datos que `mtrolPrepararRollData`. Queda prohibido comparar literalmente la cadena que hoy llega a `mtrolRoll` (con referencias sin resolver) contra `resolved`.
+
+**4. Factores conocidos vs dependientes de la tirada.**
+- `known`: términos y bonificadores determinables antes de tirar (atributo, competencia, equipo, estados, efectos estáticos, modificadores contextuales congelados). Sólo éstos suman a `bonuses.knownTotal`.
+- `conditional`: factores cuyo valor depende del resultado o de efectos posteriores (Preparación, Dharma, críticos/cadenas, pifia, efectos `on-roll`, ActiveEffects que modifican tras la evaluación). Se listan con `id`, `label`, `trigger`, `source` y `value: null` (o rango declarado por el motor si existe). **Nunca se inventa un total** para efectos pendientes: `total` sólo se expone si `conditional` está vacío; si no, `total = null` y `knownTotal` + lista `conditional`.
+
+**5. Invalidación.** `PreparedAction` lleva `revisionKey` derivada de `sources`. Se invalida (y la lectura se recalcula; la ejecución nunca usa uno viejo) ante cambios de: equipo (equipar/desequipar, slot, durabilidad/mejoras), atributos, competencias, estados, `ActiveEffect` del actor **y embebidos en Items** (creación, borrado, `disabled`, cambios), contexto de turno y objetivo. La ejecución vuelve a preparar en la frontera y compara `revisionKey` con la lectura mostrada sólo con fines de diagnóstico.
+
+**6. Regresiones requeridas al implementar (por categoría: atributo, competencia, combate, hechizo, básico, contraataque, especial orbe, consumible).** Cada caso declara: referencias usadas (`@…`), fórmula de ejemplo, **dos contextos** distintos (p. ej. con y sin modificador contextual / objetivo / efecto embebido), disponibilidad (`availability.allowed` + `reasonCode`) y desglose (`known` y `conditional`). Paridad: `normalize(prepare(inputs))` de lectura = `normalize` que recibe la ejecución, en ambos contextos. Incluye el caso Codex: misma base `1d20 + 1d12 + 1d10 + 8` y, con modificador contextual, `… + 2`.
+
+**7. Dobles de ausencia de efectos.** La preparación y la lectura se ejecutan con dobles que **fallan** (throw) ante: `Roll`/`evaluate`/`mtrolRoll`, escrituras (`update`, `setFlag`, `create*`, `delete*`), consumo de recursos (MP/HP/consumibles), Preparación, Dharma (gasto o inicialización de estado transitorio), turno (`endTurn`, claims, `nextTurn`), socket y notificaciones (`ui.notifications`, `ChatMessage`).
+
+**Pendiente (fuera de R5):** HUD-02 (P2, etiqueta de tecla tras reasignación: `keyLabelForSlot` muestra el número de ranura y no el binding vigente) queda registrado y no se corrige en esta revisión.
