@@ -113,7 +113,7 @@
         }
       },
       "Keybinding": {
-        "Hint": "MtRol MT Action HUD shortcut. Only acts with the HUD visible and an owned character; rebindable in Configure Controls.",
+        "Hint": "MtRol MT Action HUD shortcut. Only acts with the HUD visible and an owned character (slots only when assigned) and never while typing; otherwise the key goes to Foundry. Rebindable in Configure Controls.",
         "Slot1": "MT Action HUD | Slot 1",
         "Slot2": "MT Action HUD | Slot 2",
         "Slot3": "MT Action HUD | Slot 3",

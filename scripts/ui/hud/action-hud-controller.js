@@ -81,7 +81,13 @@ export function createActionHudController({
     return actor && actor.isOwner === true ? actor : null;
   };
   const getConfig = (actor = getActor()) => readActionHudActorConfig(user, actor?.id);
-  const isActive = () => isEnabled() && Boolean(getActor());
+  // R4 prioridad contextual: los atajos solo aplican con el HUD activado y renderizado (visible) y un
+  // personaje propio. Si no aplica, devuelven false y la tecla llega a la acción del núcleo.
+  const isKeyContextActive = () => isEnabled() && app?.rendered === true && Boolean(getActor());
+  const hasSlotDescriptor = index => {
+    const config = getConfig();
+    return Boolean(config.banks[config.activeBank]?.slots?.[index]);
+  };
 
   function getApp() {
     app ??= createApp?.(controller) ?? null;
@@ -144,25 +150,32 @@ export function createActionHudController({
     return dharmaArmed;
   }
 
-  function handleSlotKey(index) {
-    if (!isActive()) return false;
+  // `repeat`: repetición por tecla mantenida. Si el contexto aplica se absorbe (true) sin actuar,
+  // para que no se filtre a la acción del núcleo; si no aplica, no consume.
+  function handleSlotKey(index, { repeat = false } = {}) {
+    if (!isKeyContextActive() || !hasSlotDescriptor(index)) return false;
+    if (repeat) return true;
     track(activateSlot(index));
     return true;
   }
 
-  function handleBankKey(bank) {
-    if (!isActive()) return false;
+  function handleBankKey(bank, { repeat = false } = {}) {
+    if (!isKeyContextActive()) return false;
+    if (repeat) return true;
     track(updateConfig(config => setActiveBank(config, bank)));
     return true;
   }
 
-  function handleCycleKey(delta) {
-    if (!isActive()) return false;
+  function handleCycleKey(delta, { repeat = false } = {}) {
+    if (!isKeyContextActive()) return false;
+    if (repeat) return true;
     track(updateConfig(config => cycleBankInConfig(config, delta)));
     return true;
   }
 
-  function handleToggleKey() {
+  // Alt+H no coincide con ningún atajo del núcleo (HUD-F07): alterna siempre, salvo repetición.
+  function handleToggleKey({ repeat = false } = {}) {
+    if (repeat) return true;
     track(setEnabled(!isEnabled()));
     return true;
   }

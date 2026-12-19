@@ -239,7 +239,8 @@ test("HUD-01 R4 precedencia: PRIORITY del núcleo por defecto y sin repeat nativ
     }
     assert.equal(constants.ACTION_HUD_KEYBINDING_PRECEDENCE, "PRIORITY");
     assert.equal(keys.resolveActionHudKeybindingPrecedence(globalThis.CONST), 0);
-    assert.equal(keys.resolveActionHudKeybindingPrecedence(undefined), undefined, "sin CONST: Foundry aplica su valor por defecto");
+    assert.equal(keys.resolveActionHudKeybindingPrecedence(null), undefined, "sin CONST: Foundry aplica su valor por defecto");
+    assert.equal(keys.resolveActionHudKeybindingPrecedence({}), undefined, "CONST sin KEYBINDING_PRECEDENCE");
   } finally {
     if (previous === undefined) delete globalThis.CONST;
     else globalThis.CONST = previous;

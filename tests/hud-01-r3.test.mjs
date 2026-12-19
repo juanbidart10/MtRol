@@ -15,6 +15,7 @@ const HUD_SOURCES = Object.freeze([
   "scripts/ui/hud/action-hud-controller.js",
   "scripts/ui/hud/action-hud-engine.js",
   "scripts/ui/hud/action-hud-i18n.js",
+  "scripts/ui/hud/action-hud-key-guard.js",
   "scripts/ui/hud/action-hud-keybindings.js",
   "scripts/ui/hud/action-hud-model.js",
   "scripts/ui/hud/action-hud-storage.js",

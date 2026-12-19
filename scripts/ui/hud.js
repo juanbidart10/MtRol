@@ -3,7 +3,7 @@
 import { createActionHudController } from "./hud/action-hud-controller.js";
 import { createActionHudService } from "./hud/action-hud-actions.js";
 import { createNativeActionHudEngine } from "./hud/action-hud-engine.js";
-import { registerActionHudKeybindings } from "./hud/action-hud-keybindings.js";
+import { createActionHudKeyHandlers, registerActionHudKeybindings } from "./hud/action-hud-keybindings.js";
 import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action-hud-storage.js";
 
 let controller = null;
@@ -59,12 +59,8 @@ export function registerMtrolActionHud() {
     scope: resolveUserSettingScope(globalThis.CONST),
     onChange: () => scheduleRefresh()
   });
-  registerActionHudKeybindings(game.keybindings, {
-    activateSlot: index => controller?.handleSlotKey(index) ?? false,
-    selectBank: index => controller?.handleBankKey(index) ?? false,
-    cycleBank: delta => controller?.handleCycleKey(delta) ?? false,
-    toggle: () => controller?.handleToggleKey() ?? false
-  });
+  // Sin controlador (antes de ready) los atajos no consumen la tecla.
+  registerActionHudKeybindings(game.keybindings, createActionHudKeyHandlers(() => controller));
   Hooks.once("ready", async () => {
     // Import diferido: ApplicationV2 se resuelve recién con Foundry listo.
     ({ MtrolActionHudApp: MtrolActionHudAppClass } = await import("./hud/action-hud-app.js"));

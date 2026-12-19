@@ -419,6 +419,8 @@ test("HUD-01 enable/disable: desactivado no renderiza ni consume teclas", async 
 test("HUD-01 controlador: atajo de ranura ejecuta el banco activo y el cambio de banco persiste", async () => {
   const fixture = createControllerFixture();
   const { controller, user, actor } = fixture;
+  // R4 (prioridad contextual): los atajos solo aplican con el HUD renderizado (visible).
+  controller.refresh();
   await controller.assignFromDrop(0, 0, JSON.stringify({ type: "MtrolHudAction", descriptor: { kind: "item", itemId: "comp1" } }));
   await controller.assignFromDrop(1, 0, JSON.stringify({ type: "MtrolHudAction", descriptor: { kind: "utility", utility: "prepare-turn" } }));
   assert.equal(controller.handleSlotKey(0), true);
@@ -476,7 +478,8 @@ test("HUD-01 guardrail: el HUD no importa tiradas ni escribe en Actor/Item ni us
     "scripts/ui/hud.js",
     "scripts/ui/hud/action-hud-model.js",
     "scripts/ui/hud/action-hud-storage.js",
-    "scripts/ui/hud/action-hud-theme.js",
+    "scripts/ui/hud/action-hud-keybindings.js",
+    "scripts/ui/hud/action-hud-key-guard.js",
     "scripts/ui/hud/action-hud-keybindings.js",
     "scripts/ui/hud/action-hud-actions.js",
     "scripts/ui/hud/action-hud-tooltip.js",
@@ -556,6 +559,8 @@ test("HUD-01 R2 DEC-05: activado por defecto y desactivable por usuario (setting
 test("HUD-01 R2 DEC-07: ids de atajos estables y personalizables; Alt+n y [ ] cambian de banco vía el controlador", async () => {
   const registered = new Map();
   const fixture = createR2Fixture();
+  // R4 (prioridad contextual): los atajos solo aplican con el HUD renderizado (visible).
+  fixture.controller.refresh();
   keys.registerActionHudKeybindings({ register: (scope, name, config) => registered.set(`${scope}.${name}`, config) }, {
     activateSlot: index => fixture.controller.handleSlotKey(index),
     selectBank: index => fixture.controller.handleBankKey(index),

@@ -83,7 +83,7 @@ export const ACTION_HUD_I18N_FALLBACK = Object.freeze({
   "MTROL.ActionHud.Setting.Enabled.Name": "MT Action HUD",
   "MTROL.ActionHud.Setting.Enabled.Hint": "Muestra el HUD flotante de acciones de MtRol para este usuario.",
   "MTROL.ActionHud.Setting.Position.Name": "Posición del MT Action HUD",
-  "MTROL.ActionHud.Keybinding.Hint": "Atajo del MT Action HUD de MtRol. Solo actúa con el HUD visible y un personaje propio; reasignable en Configurar controles.",
+  "MTROL.ActionHud.Keybinding.Hint": "Atajo del MT Action HUD de MtRol. Solo actúa con el HUD visible y un personaje propio (en las ranuras, si están asignadas) y nunca mientras escribís; si no, la tecla queda para Foundry. Reasignable en Configurar controles.",
   "MTROL.ActionHud.Keybinding.Slot1": "MT Action HUD | Ranura 1",
   "MTROL.ActionHud.Keybinding.Slot2": "MT Action HUD | Ranura 2",
   "MTROL.ActionHud.Keybinding.Slot3": "MT Action HUD | Ranura 3",

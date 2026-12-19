@@ -113,7 +113,7 @@
         }
       },
       "Keybinding": {
-        "Hint": "Atajo del MT Action HUD de MtRol. Solo actúa con el HUD visible y un personaje propio; reasignable en Configurar controles.",
+        "Hint": "Atajo del MT Action HUD de MtRol. Solo actúa con el HUD visible y un personaje propio (en las ranuras, si están asignadas) y nunca mientras escribís; si no, la tecla queda para Foundry. Reasignable en Configurar controles.",
         "Slot1": "MT Action HUD | Ranura 1",
         "Slot2": "MT Action HUD | Ranura 2",
         "Slot3": "MT Action HUD | Ranura 3",

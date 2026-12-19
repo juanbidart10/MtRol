@@ -81,12 +81,19 @@ export const ACTION_HUD_DEFAULT_KEYBINDINGS = Object.freeze({
   [ACTION_HUD_KEYBINDINGS.TOGGLE]: binding("KeyH", ["Alt"])
 });
 
+// R4 (decisión de Dirección 2026-12-19): se conservan las combinaciones por defecto aunque coincidan
+// con el núcleo. Nombre de la precedencia de Foundry (CONST.KEYBINDING_PRECEDENCE.<nombre>): PRIORITY
+// corre en el primer grupo, así el HUD mira la tecla antes que el núcleo y devuelve false (no consume)
+// cuando su contexto no aplica, para que la acción del núcleo con la misma tecla se ejecute.
+export const ACTION_HUD_KEYBINDING_PRECEDENCE = "PRIORITY";
+
 // HUD-F07: atajos por defecto del núcleo de Foundry que comparten tecla con el HUD.
 // Fuente: tabla oficial de controles de Foundry VTT (https://foundryvtt.com/article/controls),
 // grupo "General Game Controls" y "Canvas Layer Controls". El código fuente del núcleo no está en el
 // repo: los nombres de acción son los de esa tabla, no ids verificados. Alt+H no figura en la tabla.
-// Resolución: el HUD registra con precedencia PRIORITY y solo consume la tecla con el HUD visible y
-// un personaje propio (si no, la tecla llega al núcleo); todo atajo es reasignable.
+// Resolución (R4): el HUD registra con precedencia PRIORITY y solo consume la tecla si su contexto
+// aplica: HUD activado y renderizado, personaje propio y, en 1–0, ranura asignada; nunca mientras se
+// escribe ni por repetición. Si no aplica, la tecla llega al núcleo. Todo atajo es reasignable.
 const CORE_CONTROLS_SOURCE = "https://foundryvtt.com/article/controls";
 const conflict = (hudAction, keys, coreAction, group) => Object.freeze({ hudAction, keys, coreAction, group, source: CORE_CONTROLS_SOURCE });
 
