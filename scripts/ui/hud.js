@@ -1,0 +1,88 @@
+// MT Action HUD (HUD-01): registro en init y montaje en ready.
+// Complementa la hoja del personaje; no la reemplaza ni ejecuta reglas propias.
+import { createActionHudController, isActionHudInvalidationRelevant } from "./hud/action-hud-controller.js";
+import { createActionHudService } from "./hud/action-hud-actions.js";
+import { createNativeActionHudEngine } from "./hud/action-hud-engine.js";
+import { createActionHudKeyHandlers, registerActionHudKeybindings } from "./hud/action-hud-keybindings.js";
+import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action-hud-storage.js";
+
+let controller = null;
+let engine = null;
+
+// Personaje del HUD: token controlado propio o, si no hay, el personaje asignado al usuario.
+export function resolveActionHudActor() {
+  const controlled = globalThis.canvas?.tokens?.controlled ?? [];
+  const tokenActor = controlled.length === 1 ? controlled[0]?.actor ?? null : null;
+  const candidate = tokenActor ?? globalThis.game?.user?.character ?? null;
+  return candidate?.type === "personaje" && candidate.isOwner === true ? candidate : null;
+}
+
+function getEngine() {
+  engine ??= createNativeActionHudEngine();
+  return engine;
+}
+
+function getController() {
+  if (controller) return controller;
+  controller = createActionHudController({
+    user: game.user,
+    settings: game.settings,
+    service: createActionHudService({ engine: getEngine(), user: game.user }),
+    resolveActor: resolveActionHudActor,
+    createApp: hudController => new MtrolActionHudAppClass(hudController)
+  });
+  return controller;
+}
+
+let MtrolActionHudAppClass = null;
+let refreshTimer = null;
+
+function scheduleRefresh() {
+  if (!controller) return;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => controller?.refresh(), 50);
+}
+
+function isHudActor(actor) {
+  const current = controller?.getActor?.();
+  return Boolean(current && actor && (actor.id === current.id || actor.uuid === current.uuid));
+}
+
+// HUD-VISUAL: hooks de invalidación del HUD-ENGINE-API (actor, ítems, efectos, combate, objetivo).
+// El tooltip abierto se repinta en el acto; el estado de las ranuras, con el refresco diferido.
+function installInvalidation() {
+  getEngine().installInvalidation(event => {
+    if (!isActionHudInvalidationRelevant(event, controller?.getActor?.())) return;
+    controller.refreshTooltip();
+    scheduleRefresh();
+  });
+}
+
+function installRefreshHooks() {
+  Hooks.on("controlToken", scheduleRefresh);
+  Hooks.on("updateUser", user => { if (user?.id === game.user?.id) scheduleRefresh(); });
+  Hooks.on("updateActor", actor => { if (isHudActor(actor)) scheduleRefresh(); });
+  for (const hook of ["createItem", "updateItem", "deleteItem"]) {
+    Hooks.on(hook, item => { if (isHudActor(item?.parent)) scheduleRefresh(); });
+  }
+  for (const hook of ["updateCombat", "deleteCombat", "combatStart", "updateCombatant"]) {
+    Hooks.on(hook, scheduleRefresh);
+  }
+}
+
+export function registerMtrolActionHud() {
+  registerActionHudSettings(game.settings, {
+    scope: resolveUserSettingScope(globalThis.CONST),
+    onChange: () => scheduleRefresh()
+  });
+  // Sin controlador (antes de ready) los atajos no consumen la tecla.
+  registerActionHudKeybindings(game.keybindings, createActionHudKeyHandlers(() => controller));
+  Hooks.once("ready", async () => {
+    // Import diferido: ApplicationV2 se resuelve recién con Foundry listo.
+    ({ MtrolActionHudApp: MtrolActionHudAppClass } = await import("./hud/action-hud-app.js"));
+    getController();
+    installRefreshHooks();
+    installInvalidation();
+    controller.refresh();
+  });
+}
