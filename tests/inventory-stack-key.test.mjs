@@ -159,8 +159,15 @@ test("STACKS S1 clave: determinista, independiente del orden de claves y sin mut
   const key = stackKey(data);
   assert.equal(typeof key, "string");
   assert.equal(stackKey(data), key);
-  const reordered = JSON.parse(JSON.stringify(potion(), Object.keys(potion()).reverse()));
-  reordered.system = Object.fromEntries(Object.entries(potion().system).reverse());
+  // Orden de claves invertido en todos los niveles (el replacer-array de JSON.stringify filtraría
+  // claves anidadas, por eso se invierte recursivamente).
+  const reverseKeys = value => Array.isArray(value)
+    ? value.map(reverseKeys)
+    : (value && typeof value === "object"
+      ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reverseKeys(v)]))
+      : value);
+  const reordered = reverseKeys(potion());
+  assert.notDeepEqual(Object.keys(reordered), Object.keys(potion()), "el fixture realmente reordena");
   assert.equal(stackKey(reordered), key, "el orden de claves no cuenta");
   assert.equal(stackKey({ toObject: () => potion() }), key, "acepta documentos con toObject()");
   assert.equal(stackKey(potion({ system: { tipoObjeto: "arma" } })), null, "no apilable → sin clave");
@@ -171,7 +178,6 @@ test("STACKS S1 clave: campos excluidos no rompen la compatibilidad", async () =
   const base = potion();
   const key = stackKey(base);
   const excluded = {
-    "_id": "otroId00000000001",
     "sort": 5,
     "folder": "folder000000001",
     "ownership": { default: 3 },
@@ -199,6 +205,12 @@ test("STACKS S1 clave: campos excluidos no rompen la compatibilidad", async () =
     assert.equal(stackKey(mutated), key, `excluido: ${path}`);
     assert.deepEqual(areStackCompatible(base, mutated), { compatible: true, reasonCode: null }, `compatible: ${path}`);
   }
+  // _id distinto (otro documento) sin efectos auto-referentes: misma clave.
+  const plain = potion({ effects: [] });
+  assert.equal(stackKey(setPath(potion({ effects: [] }), "_id", "otroId00000000001")), stackKey(plain), "_id excluido");
+  assert.deepEqual(areStackCompatible(plain, setPath(potion({ effects: [] }), "_id", "otroId00000000001")), { compatible: true, reasonCode: null }, "compatible: _id");
+  // Con efecto auto-referente, cambiar _id sin cambiar origin convierte el origin en referencia ajena.
+  assert.notEqual(stackKey(setPath(potion(), "_id", "otroId00000000001")), key, "origin deja de ser auto-referente");
   // Orden de efectos y autorreferencia de origin normalizados.
   const swapped = potion();
   swapped.effects.reverse();
@@ -225,8 +237,13 @@ test("STACKS S1 clave (STK-02): mutar cada origen y marca de procedencia rompe l
     const mutated = setPath(potion(), path, value);
     assert.notEqual(stackKey(mutated), key, `procedencia: ${path}`);
     assert.deepEqual(areStackCompatible(base, mutated), { compatible: false, reasonCode: "STACK_INCOMPATIBLE" }, path);
-    const removed = setPath(potion(), path, undefined);
-    assert.notEqual(stackKey(removed), key, `procedencia ausente: ${path}`);
+    // Ausente vs presente: quitar un origen presente cambia la clave. Si la base ya lo tiene en null
+    // (duplicateSource típico), ausente ≡ null, y se comprueba la retirada sobre la variante mutada.
+    const baseValue = path.split(".").reduce((node, part) => node?.[part], potion());
+    if (baseValue !== null && baseValue !== undefined) {
+      assert.notEqual(stackKey(setPath(potion(), path, undefined)), key, `procedencia ausente: ${path}`);
+    }
+    assert.notEqual(stackKey(setPath(setPath(potion(), path, value), path, undefined)), stackKey(mutated), `procedencia retirada: ${path}`);
   }
   // Dos sourceId distintos con el mismo compendiumSource NO colapsan (ambos cuentan).
   const a = setPath(potion(), "flags.core.sourceId", "Compendium.x.A");
