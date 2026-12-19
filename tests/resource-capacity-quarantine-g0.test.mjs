@@ -8,7 +8,7 @@ const reservation = (id, quantity = 2, domain = "trade") => ({ operationId: id, 
 const quarantine = (evidence = { legacyQuantity: 3, ledgerQuantity: 2, realQuantity: 5 }) => ({ actorUuid: "Actor.a", itemUuid: "Item.x", reason: "LEGACY_RESERVATION_CONFLICT", evidence });
 
 async function fixture() {
-  const repository = new TradeRuntimeRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.reserve(reservation("trade", 2), { realQuantity: real5 });
   return { repository, ledger };
 }
@@ -58,14 +58,14 @@ test("batch and set mutation remain all-or-nothing when one resource is quaranti
 
 test("quarantine survives reload and remains the single resource identity", async () => {
   const { ledger, repository } = await fixture(); await ledger.quarantineResource(quarantine());
-  const reloaded = new SharedReservationLedger({ repository }); await reloaded.hydrateFromPersistence();
+  const reloaded = new SharedReservationLedger({ isolatedTestDouble: true, repository }); await reloaded.hydrateFromPersistence();
   assert.equal(reloaded.getResourceQuarantine("Actor.a", "Item.x").reason, "LEGACY_RESERVATION_CONFLICT");
   await assert.rejects(() => reloaded.reserve(reservation("after-reload", 1, "ground-test"), { realQuantity: real5 }), error => error.reasonCode === "CAPACITY_QUARANTINED");
   assert.equal(reloaded.listResourceQuarantines().length, 1);
 });
 
 test("quarantine creation and reserve serialize coherently", async () => {
-  const repository = new TradeRuntimeRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   const race = await Promise.allSettled([ledger.quarantineResource(quarantine()), ledger.reserve(reservation("race", 1, "ground-test"), { realQuantity: real5 })]);
   assert.equal(race.filter(result => result.status === "fulfilled").length, 1);
   assert.equal(ledger.listResourceQuarantines().length, 1);
@@ -73,7 +73,7 @@ test("quarantine creation and reserve serialize coherently", async () => {
 });
 
 test("a reservation that wins before quarantine is preserved as evidence and later reserves are fenced", async () => {
-  const repository = new TradeRuntimeRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.reserve(reservation("winner", 1, "ground-test"), { realQuantity: real5 });
   await ledger.quarantineResource(quarantine());
   assert.equal(ledger.get("winner").quantity, 1);
@@ -82,12 +82,12 @@ test("a reservation that wins before quarantine is preserved as evidence and lat
 });
 
 test("stale authority and persistence failure do not create RAM-only quarantine", async () => {
-  const authorityLedger = new SharedReservationLedger({ authority: { validateWriteContext() { throw new Error("stale"); } } });
+  const authorityLedger = new SharedReservationLedger({ isolatedTestDouble: true, authority: { validateWriteContext() { throw new Error("stale"); } } });
   await assert.rejects(() => authorityLedger.quarantineResource(quarantine(), { authorityContext: { generation: "old" } }), /stale/);
   assert.equal(authorityLedger.listResourceQuarantines().length, 0);
 
   class FailingRepository extends TradeRuntimeRepository { async write() { throw new Error("persist failed"); } }
-  const ledger = new SharedReservationLedger({ repository: new FailingRepository() });
+  const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository: new FailingRepository({ isolatedTestDouble: true }) });
   await assert.rejects(() => ledger.quarantineResource(quarantine()), /persist failed/);
   assert.equal(ledger.listResourceQuarantines().length, 0);
 });

@@ -11,10 +11,10 @@ const participant = (side, suffix = "one") => ({
   actorName: side
 });
 
-function fixture({ quantities = {}, repository = new TradeRuntimeRepository(), id = "trade-one" } = {}) {
+function fixture({ quantities = {}, repository = new TradeRuntimeRepository({ isolatedTestDouble: true }), id = "trade-one" } = {}) {
   const quantityByItem = new Map(Object.entries(quantities));
   const realQuantity = async (_actorUuid, itemUuid) => quantityByItem.get(itemUuid) ?? 10;
-  const ledger = new SharedReservationLedger({ repository });
+  const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   const store = new TradeSessionStore({
     idFactory: () => id,
     repository,
@@ -216,7 +216,7 @@ test("retry después de reload es idempotente y no incrementa reservation revisi
 
 test("Trade contra Trade por la última unidad produce exactamente un ganador", async () => {
   const itemUuid = "Item.trade-race";
-  const repository = new TradeRuntimeRepository();
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true });
   const one = fixture({ repository, quantities: { [itemUuid]: 1 }, id: "trade-race-a" });
   const two = fixture({ repository, quantities: { [itemUuid]: 1 }, id: "trade-race-b" });
   const a = await accepted(one, "race-a");
@@ -228,7 +228,7 @@ test("Trade contra Trade por la última unidad produce exactamente un ganador", 
     two.store.setOffer({ sessionId: b.id, participantKey: "participantA", requestingUserId: "user-a-race-b", entries: [{ itemUuid, quantity: 1 }], revision: b.revision, operationId: "race-offer-b" })
   ]);
   assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
-  const ledger = new SharedReservationLedger({ repository });
+  const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.hydrateFromPersistence();
   assert.equal(ledger.reservedQuantity("Actor.a-race-a", itemUuid), 1);
 });
@@ -327,7 +327,7 @@ test("legacy consistente no duplica ni incrementa revision", async () => {
 
 test("legacy ausente con evidencia inequívoca se importa una sola vez", async () => {
   const itemUuid = "Item.legacy-absent";
-  const repository = new TradeRuntimeRepository();
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true });
   const legacy = new TradeSessionStore({
     idFactory: () => "legacy-session", repository,
     resolveRealQuantity: () => 3,
@@ -375,13 +375,13 @@ test("fallo de persistencia posterior al ledger conserva capacidad y retry conve
     }
   }
   const itemUuid = "Item.persist-window";
-  const repository = new FaultRepository();
+  const repository = new FaultRepository({ isolatedTestDouble: true });
   const fx = fixture({ repository, quantities: { [itemUuid]: 1 } });
   const session = await accepted(fx);
   repository.failAt = repository.writes + 2;
   const command = { sessionId: session.id, participantKey: "participantA", requestingUserId: "user-a-one", entries: [{ itemUuid, quantity: 1 }], revision: session.revision, operationId: "persist-window-offer" };
   await assert.rejects(fx.store.setOffer(command), /injected/);
-  const durable = new SharedReservationLedger({ repository });
+  const durable = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await durable.hydrateFromPersistence();
   assert.equal(durable.get(tradeId(session.id, itemUuid)).state, "RESERVED");
   assert.deepEqual(fx.store.getSession(session.id).offers.participantA, []);
