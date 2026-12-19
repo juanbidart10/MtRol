@@ -15,14 +15,15 @@ function actor(id, specs = []) {
   const items = []; items.get = itemId => items.find(item => item.id === itemId) ?? null;
   const value = {
     id, uuid: `Actor.${id}`, items, system: { equipamiento: {} },
-    async createEmbeddedDocuments(_type, data) { return data.map(source => { const item = makeItem(value, `new-${++createdId}`, source.name, source.system.cantidad); item.system.tipoObjeto = source.system.tipoObjeto; items.push(item); return item; }); },
+    // Como Foundry: keepId respeta el _id solicitado y se persisten las flags (ST-H1 QA, crédito por id del plan + marca).
+    async createEmbeddedDocuments(_type, data, options = {}) { return data.map(source => { const item = makeItem(value, options.keepId && source._id ? source._id : `new-${++createdId}`, source.name, source.system.cantidad); item.system.tipoObjeto = source.system.tipoObjeto; if (source.flags) item.flags = structuredClone(source.flags); items.push(item); return item; }); },
     async updateEmbeddedDocuments(_type, updates) { for (const update of updates) { const item = items.get(update._id); item.system.cantidad = update["system.cantidad"]; item._source.system.cantidad = update["system.cantidad"]; } },
     async deleteEmbeddedDocuments(_type, ids) { for (const itemId of ids) { const index = items.findIndex(item => item.id === itemId); if (index >= 0) items.splice(index, 1); } }
   };
   for (const spec of specs) items.push(makeItem(value, spec.id, spec.name, spec.quantity, spec.type));
   return value;
 }
-function makeItem(parent, id, name, quantity, type = "general") { const system = { cantidad: quantity, tipoObjeto: type, peso: 1, equipado: false, slot: "" }; return { id, uuid: `${parent.uuid}.Item.${id}`, name, img: "i.webp", type: "objeto", parent, system, _source: { system: structuredClone(system) }, toObject() { return { _id: id, name, type: "objeto", system: structuredClone(this.system) }; } }; }
+function makeItem(parent, id, name, quantity, type = "general") { const system = { cantidad: quantity, tipoObjeto: type, peso: 1, equipado: false, slot: "" }; return { id, uuid: `${parent.uuid}.Item.${id}`, name, img: "i.webp", type: "objeto", parent, system, _source: { system: structuredClone(system) }, toObject() { return { _id: id, name, type: "objeto", system: structuredClone(this.system), ...(this.flags ? { flags: structuredClone(this.flags) } : {}) }; } }; }
 function fixture() {
   const a = actor(`a${++operation}`, [{ id: "potion", name: "Poción", quantity: 10 }]);
   const b = actor(`b${operation}`, [{ id: "coin", name: "Moneda", quantity: 20, type: "moneda" }]);
