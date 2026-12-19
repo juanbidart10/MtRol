@@ -32,7 +32,7 @@ function makeItem(actor, { id, name, quantity, type = "general", equipped = fals
     _source: { system: structuredClone(system) },
     parent: actor,
     toObject() {
-      return { _id: this.id, name: this.name, type: this.type, system: structuredClone(this.system), flags: { private: true } };
+      return { _id: this.id, name: this.name, type: this.type, system: structuredClone(this.system), flags: structuredClone(this.flags ?? { private: true }) };
     }
   };
 }
@@ -67,6 +67,8 @@ function makeActor(id, specs = []) {
           slot: source.system?.slot ?? "",
           weight: Number(source.system?.peso ?? 1)
         });
+        // Como Foundry: el documento creado persiste las flags recibidas (marca Trade incluida).
+        if (source.flags) item.flags = structuredClone(source.flags);
         items.push(item);
         return item;
       });

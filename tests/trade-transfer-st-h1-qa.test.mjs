@@ -115,6 +115,18 @@ for (const kind of ["update", "delete"]) {
     if (receipt.status === "failed") assert.equal(a.writes.length + b.writes.length, writes, "replay de failed sin escrituras");
   });
 
+  test(`QA01-${kind} ACK perdido persistente (apéndice A literal, también en la restitución): total ${S}`, async () => {
+    const a = makeTradeActor(`q1p${kind}a`, [potion("potionQ1pppppppp", S)]); const b = makeTradeActor(`q1p${kind}b`);
+    const original = a[method].bind(a);
+    a[method] = async (...args) => { await original(...args); throw new Error("ACK"); };
+    const p = await plan(a, b, [tradeOffer(a.items[0], q)], `exec-q1p-${kind}`);
+    const ctx = realCoordinator();
+    const error = await ctx.trade.executePlan(p).catch(value => value);
+    assert.ok(error instanceof Error);
+    const receipt = assertCoherent(ctx, `exec-q1p-${kind}`, { a, b, sourceId: "potionQ1pppppppp", S, q, targetItemId: p.entries[0].targetItemId });
+    assert.notEqual(receipt.status, "completed");
+  });
+
   test(`QA01-${kind} rechazado (sin aplicar): rollback íntegro ${S}+0`, async () => {
     const a = makeTradeActor(`q1r${kind}a`, [potion("potionQ1rrrrrrrr", S)]); const b = makeTradeActor(`q1r${kind}b`);
     a.faults[kind].push({ at: 1, mode: "reject" });

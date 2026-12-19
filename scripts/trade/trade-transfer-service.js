@@ -156,20 +156,50 @@ function creditedItemV2(entry, executionId, entryKey, checkpointItemId = null) {
   return item;
 }
 
-const FIDELITY_IGNORED = [/^_id$/, /^flags\.mtrol\.tradeTransfer(?:\.|$)/, /^effects\.\d+\._id$/];
+// H1-QA-02: igualdad funcional bidireccional normalizada. Se omiten sólo los
+// metadatos que el destino asigna (lista DOCUMENT_FIELDS de item-transfer-data,
+// salvo la procedencia de _stats), la marca de esta ejecución y los _id/_stats
+// de efectos embebidos.
+const DESTINATION_METADATA = ["_id", "id", "uuid", "parent", "actor", "ownership", "folder", "sort"];
+const PROVENANCE_STATS = ["compendiumSource", "duplicateSource"];
 
-function fidelityMismatch(expected, actual, path = "") {
-  if (expected && typeof expected === "object") {
-    if (!actual || typeof actual !== "object") return path || "<root>";
-    for (const key of Object.keys(expected)) {
-      const childPath = path ? `${path}.${key}` : key;
-      if (FIDELITY_IGNORED.some(pattern => pattern.test(childPath))) continue;
-      const mismatch = fidelityMismatch(expected[key], actual[key], childPath);
-      if (mismatch) return mismatch;
-    }
-    return null;
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
   }
-  return Object.is(expected, actual) ? null : (path || "<root>");
+  return JSON.stringify(value);
+}
+
+function functionalItemData(doc) {
+  const data = JSON.parse(JSON.stringify(doc?.toObject?.() ?? doc ?? {}));
+  for (const field of DESTINATION_METADATA) delete data[field];
+  if (data._stats && typeof data._stats === "object") {
+    const provenance = Object.fromEntries(PROVENANCE_STATS
+      .filter(key => data._stats[key] !== undefined && data._stats[key] !== null)
+      .map(key => [key, data._stats[key]]));
+    if (Object.keys(provenance).length) data._stats = provenance;
+    else delete data._stats;
+  }
+  if (data.flags?.mtrol && typeof data.flags.mtrol === "object") {
+    delete data.flags.mtrol.tradeTransfer;
+    if (!Object.keys(data.flags.mtrol).length) delete data.flags.mtrol;
+  }
+  if (data.flags && typeof data.flags === "object" && !Object.keys(data.flags).length) delete data.flags;
+  for (const effect of Array.isArray(data.effects) ? data.effects : []) {
+    if (effect && typeof effect === "object") {
+      delete effect._id;
+      delete effect._stats;
+    }
+  }
+  return canonicalJson(data);
+}
+
+function creditDivergence(message, reasonCode = "TRADE_STATE_AMBIGUOUS") {
+  const error = new Error(message);
+  error.reasonCode = reasonCode;
+  error.creditDivergence = true;
+  return error;
 }
 
 function referencedByEquipment(actor, itemId) {
@@ -178,19 +208,41 @@ function referencedByEquipment(actor, itemId) {
   );
 }
 
+// H1-QA-03: el receipt legacy (sin incomingDataVersion) conserva la
+// verificación previa (cantidad, c415215) y nunca entra en los requisitos v2.
 function assertCreditFidelity(entry, credit) {
-  const current = entry.targetActor.items?.get?.(credit.id) ?? credit;
-  if (normalizeEquippedFlag(current.system?.equipado) || current.system?.equipadaCombate === true ||
-      referencedByEquipment(entry.targetActor, current.id)) {
-    throw new Error("El Item destino conserva referencias de equipamiento.");
-  }
   if (entry.incomingDataVersion !== INCOMING_DATA_VERSION) return;
-  const mismatch = fidelityMismatch(entry.incomingData, current.toObject?.() ?? current);
-  if (mismatch) {
-    const error = new Error(`El Item destino no coincide con los datos transferidos (${mismatch}).`);
-    error.reasonCode = "TRADE_ITEM_FIDELITY_MISMATCH";
-    throw error;
+  if (normalizeEquippedFlag(credit.system?.equipado) || credit.system?.equipadaCombate === true ||
+      referencedByEquipment(entry.targetActor, credit.id)) {
+    throw creditDivergence("El Item destino conserva referencias de equipamiento.");
   }
+  if (functionalItemData(entry.incomingData) !== functionalItemData(credit)) {
+    throw creditDivergence("El Item destino no coincide con los datos transferidos.", "TRADE_ITEM_FIDELITY_MISMATCH");
+  }
+}
+
+// H1-QA-02: el crédito se relee SIEMPRE desde la colección del Actor destino
+// (nunca el objeto devuelto por create). v2: por el _id del plan, con la marca
+// de la entrada, la cantidad vigente y la igualdad funcional. Legacy: por el id
+// creado (o la marca) y la cantidad vigente, como en c415215.
+function currentCredit(entry, executionId, entryKey, legacyItemId = null) {
+  if (entry.incomingDataVersion === INCOMING_DATA_VERSION) {
+    const credit = entry.targetActor.items?.get?.(entry.targetItemId) ?? null;
+    if (!credit) throw creditDivergence("El Item destino del plan no está en el Actor.");
+    if (!tradeMarkMatches(credit, executionId, entryKey)) {
+      throw creditDivergence("El Item destino con el id del plan no lleva la marca de esta ejecución.");
+    }
+    if (getItemQuantity(credit) !== entry.quantity) {
+      throw creditDivergence("La cantidad final del Item destino no coincide con el plan.");
+    }
+    assertCreditFidelity(entry, credit);
+    return credit;
+  }
+  const credit = transferredItem(entry.targetActor, executionId, entryKey, legacyItemId);
+  if (!credit || !tradeMarkMatches(credit, executionId, entryKey) || getItemQuantity(credit) !== entry.quantity) {
+    throw creditDivergence("La cantidad final del Item destino no coincide con el plan.");
+  }
+  return credit;
 }
 
 function sourceSnapshot(item) {
@@ -355,16 +407,27 @@ export async function prepareTradeTransferPlan({
   };
 }
 
+// H1-QA-01: restitución por identidad, sin escrituras ciegas. La fuente se
+// relee: en S no hay nada que restituir; en S−q (débito aplicado) se vuelve a
+// S; ausente con borrado planificado se recrea desde el snapshot; cualquier
+// otro estado es ambiguo y queda para recovery sin escribir.
 async function restoreSource(entry) {
   const current = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
   if (current) {
-    await entry.sourceActor.updateEmbeddedDocuments("Item", [{
-      _id: entry.item.id,
-      "system.cantidad": entry.sourceQuantity
-    }], { render: false, mtrolTradeRollback: true });
-    return;
+    const quantity = getItemQuantity(current);
+    if (quantity === entry.sourceQuantity) return;
+    if (entry.remainingQuantity > 0 && quantity === entry.remainingQuantity) {
+      await entry.sourceActor.updateEmbeddedDocuments("Item", [{
+        _id: entry.item.id,
+        "system.cantidad": entry.sourceQuantity
+      }], { render: false, mtrolTradeRollback: true });
+      return;
+    }
+    throw stateAmbiguous("El Item origen no está en S ni en S−q; no se restituye a ciegas.");
   }
-
+  if (entry.remainingQuantity !== 0) {
+    throw stateAmbiguous("El Item origen de un débito parcial ya no existe; no se recrea a ciegas.");
+  }
   await entry.sourceActor.createEmbeddedDocuments("Item", [entry.snapshot], {
     keepId: true,
     render: false,
@@ -372,26 +435,50 @@ async function restoreSource(entry) {
   });
 }
 
-async function rollbackMutations(mutations) {
+// Sólo se retira un crédito releído de la colección con la marca de esta
+// ejecución y entrada; un objeto ajeno (sin marca) nunca se borra.
+async function rollbackMutations(mutations, executionId) {
   const errors = [];
 
   for (const mutation of [...mutations.sources].reverse()) {
     try {
       await restoreSource(mutation.entry);
     } catch (error) {
-      errors.push(error);
+      // ACK perdido de la propia restitución: vale sólo si la relectura la prueba.
+      const { entry } = mutation;
+      const source = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
+      if (!source || getItemQuantity(source) !== entry.sourceQuantity) errors.push(error);
     }
   }
+  // Con una fuente no restituida, retirar el crédito rompería la conservación:
+  // se retiene todo para recovery.
+  if (errors.length) {
+    const error = new Error("El rollback dirigido no pudo restituir la fuente; el crédito se conserva para recovery.");
+    error.causes = errors;
+    throw error;
+  }
 
-  for (const [actor, ids] of mutations.createdByActor.entries()) {
-    if (!ids.length) continue;
+  const byActor = new Map();
+  for (const created of mutations.created) {
+    const current = created.actor.items?.get?.(created.item.id) ?? null;
+    if (!current) continue;
+    if (!tradeMarkMatches(current, executionId, created.entryKey)) {
+      errors.push(stateAmbiguous("El Item destino no lleva la marca de esta ejecución; no se borra."));
+      continue;
+    }
+    const ids = byActor.get(created.actor) ?? [];
+    if (!ids.includes(current.id)) ids.push(current.id);
+    byActor.set(created.actor, ids);
+  }
+  for (const [actor, ids] of byActor.entries()) {
     try {
       await actor.deleteEmbeddedDocuments("Item", ids, {
         render: false,
         mtrolTradeRollback: true
       });
     } catch (error) {
-      errors.push(error);
+      // ACK perdido del retiro: vale sólo si la relectura prueba la ausencia.
+      if (ids.some(itemId => actor.items?.get?.(itemId))) errors.push(error);
     }
   }
 
@@ -400,6 +487,20 @@ async function rollbackMutations(mutations) {
     error.causes = errors;
     throw error;
   }
+}
+
+// H1-QA-01: `rolled-back` sólo con restitución probada por relectura: cada
+// fuente en S y ningún crédito (por id del plan o marca de esta ejecución).
+function restitutionProven(plan) {
+  return plan.entries.every((entry, index) => {
+    const entryKey = entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
+    const source = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
+    if (!source || getItemQuantity(source) !== entry.sourceQuantity) return false;
+    if (entry.incomingDataVersion === INCOMING_DATA_VERSION && entry.targetActor.items?.get?.(entry.targetItemId)) {
+      return false;
+    }
+    return !Array.from(entry.targetActor.items ?? []).some(item => tradeMarkMatches(item, plan.executionId, entryKey));
+  });
 }
 
 async function verifyCommittedPlan(plan, mutations) {
@@ -443,16 +544,8 @@ async function verifyPlanState(plan, checkpoints = {}, createdForEntry = new Map
     if (entry.remainingQuantity > 0 && getItemQuantity(source) !== entry.remainingQuantity) {
       throw new Error("La cantidad final del Item origen no coincide con el plan.");
     }
-    const credit = createdForEntry.get(entryKey) ?? transferredItem(
-      entry.targetActor,
-      plan.executionId,
-      entryKey,
-      checkpoints[`credit:${entryKey}`]?.itemId
-    );
-    if (!credit || getItemQuantity(credit) !== entry.quantity) {
-      throw new Error("La cantidad final del Item destino no coincide con el plan.");
-    }
-    assertCreditFidelity(entry, credit);
+    currentCredit(entry, plan.executionId, entryKey,
+      createdForEntry.get(entryKey)?.id ?? checkpoints[`credit:${entryKey}`]?.itemId ?? null);
   }
 }
 
@@ -486,7 +579,7 @@ export class TradeTransferCoordinator {
       serializationKey: `trade:${plan.sessionId}`,
       prepare: async () => ({ fingerprint, plan: serialized }),
       apply: ({ checkpoint }) => this.#commit(plan, checkpoint),
-      reconcile: receipt => this.#reconcile(receipt)
+      reconcile: (receipt, context) => this.#reconcile(receipt, context)
     });
   }
 
@@ -502,32 +595,35 @@ export class TradeTransferCoordinator {
       apply: async () => {
         throw new Error("Recovery Trade no puede iniciar una aplicación nueva sin plan preparado.");
       },
-      reconcile: current => this.#reconcile(current)
+      reconcile: (current, context) => this.#reconcile(current, context)
     });
   }
 
-  async #reconcile(receipt) {
+  async #reconcile(receipt, context = {}) {
     if (receipt.status === "applied" && receipt.result) {
       return { resolved: true, result: receipt.result };
     }
     if (!receipt.prepared?.plan) return { resolved: false };
     const plan = await hydratePlan(receipt.prepared.plan);
-    const result = await this.#commit(plan, async () => undefined, receipt.checkpoints ?? {});
+    // La intención de débito del recovery también es durable cuando el TC
+    // ofrece checkpoint (TC real); sin él, no-op (contrato previo).
+    const checkpoint = typeof context?.checkpoint === "function" ? context.checkpoint : async () => undefined;
+    const result = await this.#commit(plan, checkpoint, receipt.checkpoints ?? {});
     return { resolved: true, result: { ...result, recovered: true } };
   }
 
   async #commit(plan, checkpoint, existingCheckpoints = {}) {
     const mutations = {
       created: [],
-      createdByActor: new Map(),
       sources: []
     };
     const createdForEntry = new Map();
     const dispatchedV2 = [];
+    const keyOf = (entry, index) => entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
 
     try {
       for (const [index, entry] of plan.entries.entries()) {
-        const entryKey = entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
+        const entryKey = keyOf(entry, index);
         const checkpointName = `credit:${entryKey}`;
         const v2 = entry.incomingDataVersion === INCOMING_DATA_VERSION;
         let created = v2
@@ -540,7 +636,7 @@ export class TradeTransferCoordinator {
           );
         if (v2 && !created && existingCheckpoints[checkpointName]) {
           // Crédito ya confirmado y ausente ahora: ausencia externa, nunca se recrea.
-          throw stateAmbiguous("El Item destino confirmado ya no está en el Actor.");
+          throw creditDivergence("El Item destino confirmado ya no está en el Actor.");
         }
         const existedBefore = Boolean(created);
         if (!created) {
@@ -566,24 +662,35 @@ export class TradeTransferCoordinator {
         if (!created?.id) throw new Error("Foundry no devolvió el Item destino creado.");
         createdForEntry.set(entryKey, created);
         if (!existedBefore) {
-          mutations.created.push({ actor: entry.targetActor, item: created, entry });
-          const ids = mutations.createdByActor.get(entry.targetActor) ?? [];
-          ids.push(created.id);
-          mutations.createdByActor.set(entry.targetActor, ids);
+          mutations.created.push({ actor: entry.targetActor, item: created, entry, entryKey });
         }
         if (!existingCheckpoints[checkpointName]) {
           await checkpoint(checkpointName, { itemId: created.id, entryKey });
         }
       }
 
+      // H1-QA-02: crédito validado por identidad ANTES de cualquier débito.
       for (const [index, entry] of plan.entries.entries()) {
-        const entryKey = entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
+        const entryKey = keyOf(entry, index);
+        currentCredit(entry, plan.executionId, entryKey, createdForEntry.get(entryKey)?.id ?? null);
+      }
+
+      for (const [index, entry] of plan.entries.entries()) {
+        const entryKey = keyOf(entry, index);
         const checkpointName = `debit:${entryKey}`;
+        const intentName = `debit-dispatch:${entryKey}`;
         if (!existingCheckpoints[checkpointName]) {
           const current = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
           const currentQuantity = current ? getItemQuantity(current) : 0;
           if (currentQuantity === entry.sourceQuantity) {
-            if (entry.remainingQuantity === 0) {
+            const kind = entry.remainingQuantity === 0 ? "deleted" : "updated";
+            // H1-QA-01: intención durable y registro en memoria ANTES del
+            // despacho; un ACK perdido nunca deja un débito fuera del rollback.
+            if (!existingCheckpoints[intentName]) {
+              await checkpoint(intentName, { entryKey, kind, sourceQuantity: entry.sourceQuantity, remainingQuantity: entry.remainingQuantity });
+            }
+            mutations.sources.push({ kind, entry, dispatched: true });
+            if (kind === "deleted") {
               const deleteEffect = authorizationOptions => entry.sourceActor.deleteEmbeddedDocuments(
                 "Item", [entry.item.id], {
                   render: false,
@@ -596,18 +703,18 @@ export class TradeTransferCoordinator {
               } else {
                 await deleteEffect({});
               }
-              mutations.sources.push({ kind: "deleted", entry });
             } else {
               await entry.sourceActor.updateEmbeddedDocuments("Item", [{
                 _id: entry.item.id,
                 "system.cantidad": entry.remainingQuantity
               }], { render: false, mtrolTradeExecutionId: plan.executionId });
-              mutations.sources.push({ kind: "updated", entry });
             }
           } else if (currentQuantity !== entry.remainingQuantity) {
-            const error = new Error("El estado del Item origen es ambiguo durante recovery.");
-            error.reasonCode = "TRADE_STATE_AMBIGUOUS";
-            throw error;
+            throw stateAmbiguous("El estado del Item origen es ambiguo durante recovery.");
+          } else if (entry.incomingDataVersion === INCOMING_DATA_VERSION && !existingCheckpoints[intentName]) {
+            // v2: la fuente en S−q sin intención durable no es evidencia de
+            // un débito de esta ejecución (escritor externo).
+            throw stateAmbiguous("El Item origen está en S−q sin intención de débito de esta ejecución.");
           }
           await checkpoint(checkpointName, { entryKey, remainingQuantity: entry.remainingQuantity });
         }
@@ -634,26 +741,36 @@ export class TradeTransferCoordinator {
         if (createdForEntry.has(entryKey)) continue;
         const applied = entry.targetActor.items?.get?.(entry.targetItemId) ?? null;
         if (!applied || !tradeMarkMatches(applied, plan.executionId, entryKey)) continue;
-        mutations.created.push({ actor: entry.targetActor, item: applied, entry });
-        const ids = mutations.createdByActor.get(entry.targetActor) ?? [];
-        ids.push(applied.id);
-        mutations.createdByActor.set(entry.targetActor, ids);
+        mutations.created.push({ actor: entry.targetActor, item: applied, entry, entryKey });
       }
+      // H1-QA-02: divergencia del crédito con un débito posiblemente aplicado
+      // (en esta corrida o según evidencia durable): se retiene para recovery
+      // sin compensar contra un objeto ajeno ni borrar.
+      const debitPossiblyApplied = mutations.sources.length > 0 || plan.entries.some((entry, index) => {
+        const entryKey = keyOf(entry, index);
+        return Boolean(existingCheckpoints[`debit:${entryKey}`] || existingCheckpoints[`debit-dispatch:${entryKey}`]);
+      });
+      const hold = cause?.creditDivergence === true && debitPossiblyApplied;
       let rollbackError = null;
-      try {
-        await rollbackMutations(mutations);
-      } catch (error) {
-        rollbackError = error;
+      if (!hold) {
+        try {
+          await rollbackMutations(mutations, plan.executionId);
+        } catch (error) {
+          rollbackError = error;
+        }
       }
+      const rolledBack = !hold && !rollbackError && restitutionProven(plan);
       const failure = new Error(
-        rollbackError
-          ? `La transferencia falló y el rollback quedó incompleto: ${cause.message}`
-          : `La transferencia falló y fue revertida: ${cause.message}`
+        rolledBack
+          ? `La transferencia falló y fue revertida: ${cause.message}`
+          : hold
+            ? `La transferencia requiere recovery (crédito divergente tras el débito): ${cause.message}`
+            : `La transferencia falló y el rollback quedó incompleto: ${cause.message}`
       );
       failure.cause = cause;
-      failure.rollbackSucceeded = !rollbackError;
+      failure.rollbackSucceeded = rolledBack;
       failure.rollbackError = rollbackError;
-      failure.transactionRolledBack = !rollbackError;
+      failure.transactionRolledBack = rolledBack;
       throw failure;
     }
   }
