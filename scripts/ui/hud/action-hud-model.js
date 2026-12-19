@@ -1,32 +1,32 @@
 // MT Action HUD (HUD-01): modelo puro de bancos y ranuras.
 // No conoce Foundry ni el motor: solo valida, normaliza y transforma la configuración.
+// (Los textos pasan por action-hud-i18n.js, que funciona sin Foundry.)
 import { FX_ATRIBUTOS } from "../../constants/attribute-fx.js";
+import {
+  ACTION_HUD_BANK_COUNT,
+  ACTION_HUD_BANK_LABEL_MAX,
+  ACTION_HUD_CONFIG_VERSION,
+  ACTION_HUD_DRAG_TYPES,
+  ACTION_HUD_SLOT_COUNT,
+  ACTION_HUD_SLOT_KINDS,
+  ACTION_HUD_THEME_OVERRIDES,
+  ACTION_HUD_UTILITIES
+} from "./action-hud-constants.js";
+import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
 
-export const ACTION_HUD_CONFIG_VERSION = 1;
-export const ACTION_HUD_BANK_COUNT = 3;
-export const ACTION_HUD_SLOT_COUNT = 10;
-export const ACTION_HUD_BANK_LABEL_MAX = 24;
-
-export const ACTION_HUD_SLOT_KINDS = Object.freeze({
-  ITEM: "item",
-  ATTRIBUTE: "attribute",
-  UTILITY: "utility"
-});
-
-export const ACTION_HUD_UTILITIES = Object.freeze({
-  PREPARE_TURN: "prepare-turn",
-  BURN_DHARMA: "burn-dharma",
-  END_TURN: "end-turn"
-});
+// Constantes centralizadas en action-hud-constants.js (HUD-F03); se reexportan para no romper imports.
+export {
+  ACTION_HUD_CONFIG_VERSION,
+  ACTION_HUD_BANK_COUNT,
+  ACTION_HUD_SLOT_COUNT,
+  ACTION_HUD_BANK_LABEL_MAX,
+  ACTION_HUD_SLOT_KINDS,
+  ACTION_HUD_UTILITIES,
+  ACTION_HUD_THEME_OVERRIDES,
+  ACTION_HUD_DRAG_TYPES
+};
 
 export const ACTION_HUD_ATTRIBUTES = Object.freeze(Object.keys(FX_ATRIBUTOS));
-
-export const ACTION_HUD_THEME_OVERRIDES = Object.freeze(["auto", "physical", "magical", "hybrid"]);
-
-export const ACTION_HUD_DRAG_TYPES = Object.freeze({
-  ACTION: "MtrolHudAction",
-  SLOT: "MtrolHudSlot"
-});
 
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -35,7 +35,7 @@ export function isValidDocumentId(value) {
 }
 
 export function defaultBankLabel(index) {
-  return `Banco ${index + 1}`;
+  return hudFormat("MTROL.ActionHud.UI.DefaultBank", { number: index + 1 });
 }
 
 export function normalizeSlotDescriptor(raw) {
@@ -102,14 +102,14 @@ function toPlain(config) {
 }
 
 function assertPosition(bank, index) {
-  if (!isBankIndex(bank)) throw new RangeError(`Banco de HUD inválido: ${bank}`);
-  if (index !== undefined && !isSlotIndex(index)) throw new RangeError(`Ranura de HUD inválida: ${index}`);
+  if (!isBankIndex(bank)) throw new RangeError(hudFormat("MTROL.ActionHud.Error.InvalidBank", { bank }));
+  if (index !== undefined && !isSlotIndex(index)) throw new RangeError(hudFormat("MTROL.ActionHud.Error.InvalidSlot", { slot: index }));
 }
 
 export function setSlot(config, bank, index, descriptor) {
   assertPosition(bank, index);
   const normalized = normalizeSlotDescriptor(descriptor);
-  if (!normalized) throw new TypeError("Acción de HUD no soportada.");
+  if (!normalized) throw new TypeError(hudLocalize("MTROL.ActionHud.Error.UnsupportedAction"));
   const next = toPlain(config);
   next.banks[bank].slots[index] = normalized;
   return normalizeActionHudConfig(next);

@@ -127,15 +127,20 @@ export class MtrolActionHudApp extends ApplicationClass {
     const tooltip = root.querySelector(".mtrol-action-hud__tooltip");
     root.querySelectorAll("[data-slot-index]").forEach(slot => {
       const index = Number(slot.dataset.slotIndex);
-      slot.addEventListener("pointerenter", () => {
+      const showTooltip = () => {
         if (!tooltip) return;
         const html = renderActionHudTooltip(this.controller.describeSlot(index));
         tooltip.innerHTML = html;
         tooltip.hidden = !html;
-      });
-      slot.addEventListener("pointerleave", () => {
+      };
+      const hideTooltip = () => {
         if (tooltip) tooltip.hidden = true;
-      });
+      };
+      // Mismo tooltip de solo lectura con mouse y con foco de teclado (accesibilidad).
+      slot.addEventListener("pointerenter", showTooltip);
+      slot.addEventListener("pointerleave", hideTooltip);
+      slot.addEventListener("focusin", showTooltip);
+      slot.addEventListener("focusout", hideTooltip);
       slot.addEventListener("dragstart", event => {
         if (slot.dataset.empty === "true") return;
         const bank = this.controller.getConfig().activeBank;

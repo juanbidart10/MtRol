@@ -23,14 +23,32 @@ import {
   writeActionHudPosition,
   readActionHudPosition
 } from "./action-hud-storage.js";
-import { ACTION_HUD_THEME_LABELS, resolveActionHudTheme } from "./action-hud-theme.js";
+import {
+  ACTION_HUD_THEME_AUTO_LABEL_KEY,
+  ACTION_HUD_THEME_LABEL_KEYS,
+  resolveActionHudTheme
+} from "./action-hud-theme.js";
+import { ACTION_HUD_DRAG_TYPES } from "./action-hud-constants.js";
+import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
 
-const THEME_OVERRIDE_LABELS = Object.freeze({
-  auto: "Automático (dominio de clase)",
-  physical: ACTION_HUD_THEME_LABELS.physical,
-  magical: ACTION_HUD_THEME_LABELS.magical,
-  hybrid: ACTION_HUD_THEME_LABELS.hybrid
-});
+const themeOverrideLabel = value => hudLocalize(value === "auto" ? ACTION_HUD_THEME_AUTO_LABEL_KEY : ACTION_HUD_THEME_LABEL_KEYS[value]);
+
+// Textos fijos de la plantilla, resueltos con el idioma activo (o respaldo español) en cada render.
+function buildLabels() {
+  return {
+    dragHud: hudLocalize("MTROL.ActionHud.UI.DragHud"),
+    banks: hudLocalize("MTROL.ActionHud.UI.Banks"),
+    prevBank: hudLocalize("MTROL.ActionHud.UI.PrevBank"),
+    nextBank: hudLocalize("MTROL.ActionHud.UI.NextBank"),
+    configure: hudLocalize("MTROL.ActionHud.UI.Configure"),
+    hide: hudLocalize("MTROL.ActionHud.UI.Hide"),
+    noActor: hudLocalize("MTROL.ActionHud.UI.NoActor"),
+    slots: hudLocalize("MTROL.ActionHud.UI.Slots"),
+    clearSlot: hudLocalize("MTROL.ActionHud.UI.ClearSlot"),
+    theme: hudLocalize("MTROL.ActionHud.UI.Theme"),
+    configHint: hudLocalize("MTROL.ActionHud.UI.ConfigHint")
+  };
+}
 
 export function createActionHudController({
   user,
@@ -49,7 +67,7 @@ export function createActionHudController({
   const track = promise => {
     const tracked = Promise.resolve(promise)
       .catch(error => {
-        notify?.warn?.(error?.message ?? "MT Action HUD: operación fallida.");
+        notify?.warn?.(error?.message ?? hudLocalize("MTROL.ActionHud.Warn.OperationFailed"));
         return false;
       })
       .finally(() => pending.delete(tracked));
@@ -159,7 +177,7 @@ export function createActionHudController({
     }
     const descriptor = service.descriptorFromDrop(actor, parsed);
     if (!descriptor) {
-      notify?.warn?.("MT Action HUD: esa acción no se puede asignar a una ranura.");
+      notify?.warn?.(hudLocalize("MTROL.ActionHud.Warn.DropRejected"));
       return false;
     }
     return updateConfig(config => setSlot(config, bank, index, descriptor));
@@ -180,14 +198,16 @@ export function createActionHudController({
   function buildContext() {
     const actor = getActor();
     if (!actor) {
-      return { hasActor: false, theme: "neutral", configMode: false, banks: [], slots: [], palette: [] };
+      const labels = buildLabels();
+      return { hasActor: false, theme: "neutral", configMode: false, banks: [], slots: [], palette: [], labels, emptyLabel: labels.noActor };
     }
     const config = getConfig(actor);
     const theme = resolveActionHudTheme(actor, config.theme);
     const activeBank = config.activeBank;
     const slots = config.banks[activeBank].slots.map((descriptor, index) => {
-      const base = { index, bank: activeBank, keyLabel: keyLabelForSlot(index), empty: !descriptor };
-      if (!descriptor) return base;
+      const keyLabel = keyLabelForSlot(index);
+      const base = { index, bank: activeBank, keyLabel, empty: !descriptor };
+      if (!descriptor) return { ...base, ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotEmptyAria", { key: keyLabel }) };
       const resolved = service.resolveSlot(actor, descriptor);
       const description = service.describe(actor, descriptor);
       return {
@@ -195,6 +215,7 @@ export function createActionHudController({
         name: resolved.label,
         img: resolved.img,
         typeLabel: resolved.typeLabel ?? "—",
+        ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotAria", { key: keyLabel, name: resolved.label, type: resolved.typeLabel ?? "—" }),
         category: resolved.category ?? "unknown",
         status: resolved.status,
         inert: resolved.status !== "ready",
@@ -208,19 +229,25 @@ export function createActionHudController({
       actorName: actor.name,
       actorImg: actor.img ?? null,
       theme,
-      themeLabel: ACTION_HUD_THEME_LABELS[theme],
+      themeLabel: hudLocalize(ACTION_HUD_THEME_LABEL_KEYS[theme]),
       themeOverride: config.theme,
-      themeOptions: ACTION_HUD_THEME_OVERRIDES.map(value => ({ value, label: THEME_OVERRIDE_LABELS[value], selected: value === config.theme })),
+      themeOptions: ACTION_HUD_THEME_OVERRIDES.map(value => ({ value, label: themeOverrideLabel(value), selected: value === config.theme })),
       configMode,
       dharmaArmed,
+      dharmaTitle: hudLocalize(dharmaArmed ? "MTROL.ActionHud.UI.DharmaArmed" : "MTROL.ActionHud.UI.DharmaIdle"),
+      labels: buildLabels(),
       activeBank,
-      banks: config.banks.map((bank, index) => ({ index, number: index + 1, label: bank.label, active: index === activeBank })),
+      banks: config.banks.map((bank, index) => ({
+        index, number: index + 1, label: bank.label, active: index === activeBank,
+        ariaLabel: hudFormat("MTROL.ActionHud.UI.BankAria", { number: index + 1, label: bank.label }),
+        configLabel: hudFormat("MTROL.ActionHud.UI.DefaultBank", { number: index + 1 })
+      })),
       slots,
       palette: configMode ? service.listPaletteEntries(actor).map(group => ({
         ...group,
         entries: group.entries.map(entry => ({
           ...entry,
-          dragData: JSON.stringify({ type: "MtrolHudAction", descriptor: entry.descriptor })
+          dragData: JSON.stringify({ type: ACTION_HUD_DRAG_TYPES.ACTION, descriptor: entry.descriptor })
         }))
       })) : []
     };

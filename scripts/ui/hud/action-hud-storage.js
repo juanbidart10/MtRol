@@ -7,16 +7,19 @@ import {
   normalizeActionHudConfig
 } from "./action-hud-model.js";
 
-export const ACTION_HUD_FLAG_SCOPE = "mtrol";
-export const ACTION_HUD_FLAG_KEY = "actionHud";
-export const ACTION_HUD_SETTING_NAMESPACE = "mtrol";
-export const ACTION_HUD_SETTINGS = Object.freeze({
-  ENABLED: "actionHudEnabled",
-  POSITION: "actionHudPosition"
-});
+import {
+  ACTION_HUD_FLAG_KEY,
+  ACTION_HUD_FLAG_SCOPE,
+  ACTION_HUD_SETTING_NAMESPACE,
+  ACTION_HUD_SETTINGS
+} from "./action-hud-constants.js";
+import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
+
+// Constantes centralizadas en action-hud-constants.js (HUD-F03); se reexportan para no romper imports.
+export { ACTION_HUD_FLAG_SCOPE, ACTION_HUD_FLAG_KEY, ACTION_HUD_SETTING_NAMESPACE, ACTION_HUD_SETTINGS };
 
 export function actionHudActorFlagKey(actorId) {
-  if (!isValidDocumentId(actorId)) throw new TypeError(`Id de actor inválido para el HUD: ${actorId}`);
+  if (!isValidDocumentId(actorId)) throw new TypeError(hudFormat("MTROL.ActionHud.Error.InvalidActorId", { id: actorId }));
   return `${ACTION_HUD_FLAG_KEY}.actors.${actorId}`;
 }
 
@@ -31,7 +34,7 @@ export async function writeActionHudActorConfig(user, actorId, config, {
   currentUser = globalThis.game?.user
 } = {}) {
   if (!user || !currentUser || user.id !== currentUser.id) {
-    throw new Error("El HUD solo puede escribir en el usuario actual.");
+    throw new Error(hudLocalize("MTROL.ActionHud.Error.CurrentUserOnly"));
   }
   const normalized = normalizeActionHudConfig(config);
   const plain = {
@@ -54,8 +57,9 @@ export function registerActionHudSettings(settings, {
   onChange = null
 } = {}) {
   settings.register(ACTION_HUD_SETTING_NAMESPACE, ACTION_HUD_SETTINGS.ENABLED, {
-    name: "MT Action HUD",
-    hint: "Muestra el HUD flotante de acciones de MtRol para este usuario.",
+    // Claves i18n: Foundry localiza name/hint al mostrar la configuración.
+    name: "MTROL.ActionHud.Setting.Enabled.Name",
+    hint: "MTROL.ActionHud.Setting.Enabled.Hint",
     scope,
     config: true,
     type: Boolean,
@@ -63,7 +67,7 @@ export function registerActionHudSettings(settings, {
     onChange: value => onChange?.(ACTION_HUD_SETTINGS.ENABLED, value)
   });
   settings.register(ACTION_HUD_SETTING_NAMESPACE, ACTION_HUD_SETTINGS.POSITION, {
-    name: "Posición del MT Action HUD",
+    name: "MTROL.ActionHud.Setting.Position.Name",
     scope,
     config: false,
     type: Object,

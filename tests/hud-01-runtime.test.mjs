@@ -8,6 +8,7 @@ const actions = await import("../scripts/ui/hud/action-hud-actions.js");
 const tooltip = await import("../scripts/ui/hud/action-hud-tooltip.js");
 const controllerModule = await import("../scripts/ui/hud/action-hud-controller.js");
 const model = await import("../scripts/ui/hud/action-hud-model.js");
+const hudI18n = await import("../scripts/ui/hud/action-hud-i18n.js");
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -565,7 +566,10 @@ test("HUD-01 R2 DEC-07: ids de atajos estables y personalizables; Alt+n y [ ] ca
     assert.equal(config.restricted, false, name);
     assert.ok(Array.isArray(config.editable) && config.editable.length === 1, `${name} editable por el usuario`);
     assert.equal(config.uneditable, undefined, `${name} sin combinaciones fijas`);
-    assert.match(config.name, /^MT Action HUD \| /, name);
+    // R3 (HUD-F04): el nombre se registra como clave i18n (Foundry la localiza en Configurar controles);
+    // el texto mostrado sigue siendo «MT Action HUD | …».
+    assert.match(config.name, /^MTROL\.ActionHud\.Keybinding\./, name);
+    assert.match(hudI18n.hudLocalize(config.name), /^MT Action HUD \| /, name);
   }
   assert.equal(registered.get("mtrol.actionHudBank3").onDown({}), true);
   await fixture.controller.idle();

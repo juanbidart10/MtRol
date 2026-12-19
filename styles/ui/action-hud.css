@@ -267,3 +267,9 @@
 .mtrol-action-hud__slot.is-armed .mtrol-action-hud__slot-button {
   box-shadow: 0 0 8px 2px rgba(255, 140, 40, 0.75);
 }
+
+/* HUD-01 R3: foco de teclado visible en ranuras y botones. */
+.mtrol-action-hud button:focus-visible {
+  outline: 2px solid var(--mtrol-hud-accent, currentColor);
+  outline-offset: 1px;
+}

@@ -297,3 +297,12 @@ test("HUD-01 R3 robustez: sin personaje propio todas las operaciones del control
     assert.deepEqual(fixture.writes, [], "sin escrituras");
   }
 });
+
+test("HUD-01 R3 guardrail: constantes e i18n del HUD no importan motor ni escriben documentos", () => {
+  for (const file of ["scripts/ui/hud/action-hud-constants.js", "scripts/ui/hud/action-hud-i18n.js"]) {
+    const text = source(file);
+    assert.doesNotMatch(text, /\bgame\.mtrol\b|\bnew Roll\b|\.evaluate\s*\(|setFlag|\.update\s*\(/, file);
+    assert.doesNotMatch(text, /from\s+["'][^"']*\/(runtime|rolls|trade|ground|combat|actions|items|sheets)\//, file);
+  }
+  assert.doesNotMatch(source("scripts/ui/hud/action-hud-i18n.js"), /^import /m, "el helper i18n no depende de nada");
+});

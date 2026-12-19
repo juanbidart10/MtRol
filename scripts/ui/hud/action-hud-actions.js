@@ -8,42 +8,47 @@ import {
   normalizeSlotDescriptor
 } from "./action-hud-model.js";
 import { FX_ATRIBUTOS } from "../../constants/attribute-fx.js";
+import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
 
-export const ACTION_HUD_CATEGORIES = Object.freeze({
-  attack: "Ataque",
-  special: "Habilidad especial",
-  spell: "Hechizo",
-  competency: "Competencia",
-  consumable: "Consumible",
-  attribute: "Atributo",
-  utility: "Utilidad"
+export const ACTION_HUD_CATEGORY_LABEL_KEYS = Object.freeze({
+  attack: "MTROL.ActionHud.Category.Attack",
+  special: "MTROL.ActionHud.Category.Special",
+  spell: "MTROL.ActionHud.Category.Spell",
+  competency: "MTROL.ActionHud.Category.Competency",
+  consumable: "MTROL.ActionHud.Category.Consumable",
+  attribute: "MTROL.ActionHud.Category.Attribute",
+  utility: "MTROL.ActionHud.Category.Utility"
 });
 
+// Mismas claves que en R1; cada valor se localiza al leerlo (idioma activo o respaldo español).
+export const ACTION_HUD_CATEGORIES = Object.freeze(Object.defineProperties({}, Object.fromEntries(
+  Object.entries(ACTION_HUD_CATEGORY_LABEL_KEYS).map(([category, key]) => [category, { enumerable: true, get: () => hudLocalize(key) }])
+)));
+
 export const ACTION_HUD_PENDING_API = "HUD-ENGINE-API";
-export const ACTION_HUD_DHARMA_NOT_ELIGIBLE =
-  "Esta acción no admite Dharma: la hoja no ofrece «Quemar Dharma» para ella o no tiene dados iniciales elegibles.";
+export const ACTION_HUD_DHARMA_NOT_ELIGIBLE_KEY = "MTROL.ActionHud.Warn.DharmaNotEligible";
 
 const COMBAT_CATEGORIES = Object.freeze(["basico", "combate", "contraataque"]);
 const UTILITY_DEFINITIONS = Object.freeze({
   [ACTION_HUD_UTILITIES.PREPARE_TURN]: Object.freeze({
-    label: "Preparar",
+    labelKey: "MTROL.ActionHud.Utility.PrepareTurn.Label",
     img: "icons/svg/clockwork.svg",
     method: "_onPrepareTurn",
-    description: "Pasa a En preparación. Misma acción que el botón Preparar de la hoja."
+    descriptionKey: "MTROL.ActionHud.Utility.PrepareTurn.Description"
   }),
   // Interruptor del HUD: no ejecuta nada por sí mismo. La siguiente ranura abre el mismo
   // selector de dados de la hoja (_onPrepareDharma) y ejecuta con el gasto preparado.
   [ACTION_HUD_UTILITIES.BURN_DHARMA]: Object.freeze({
-    label: "Quemar Dharma",
+    labelKey: "MTROL.ActionHud.Utility.BurnDharma.Label",
     img: "icons/svg/fire.svg",
     toggle: "dharma",
-    description: "Arma Dharma para la siguiente acción: abre el mismo selector de dados que «Quemar/Gastar Dharma» de la hoja y luego ejecuta la acción."
+    descriptionKey: "MTROL.ActionHud.Utility.BurnDharma.Description"
   }),
   [ACTION_HUD_UTILITIES.END_TURN]: Object.freeze({
-    label: "Finalizar turno",
+    labelKey: "MTROL.ActionHud.Utility.EndTurn.Label",
     img: "icons/svg/door-exit.svg",
     engineCall: "endTurn",
-    description: "Finaliza el turno activo de este personaje. Mismo punto de entrada que el botón «Finalizar turno» del tracker de combate."
+    descriptionKey: "MTROL.ActionHud.Utility.EndTurn.Description"
   })
 });
 const METHOD_BY_CATEGORY = Object.freeze({
@@ -138,11 +143,16 @@ function field(id, label, value, status = "ok") {
 }
 
 function pendingField(id, label) {
-  return field(id, label, `Pendiente (${ACTION_HUD_PENDING_API})`, "pending");
+  return field(id, label, hudFormat("MTROL.ActionHud.Field.Pending", { api: ACTION_HUD_PENDING_API }), "pending");
 }
 
+const L = hudLocalize;
+const availabilityValue = (available, reason) => (available
+  ? L("MTROL.ActionHud.Value.Available")
+  : hudFormat("MTROL.ActionHud.Value.Unavailable", { reason }));
+
 export function createActionHudService({ engine, notify = globalThis.ui?.notifications, user = null } = {}) {
-  if (!engine) throw new TypeError("El HUD requiere los puntos de entrada nativos del motor.");
+  if (!engine) throw new TypeError(L("MTROL.ActionHud.Error.EngineRequired"));
   const locks = new Set();
   const warn = message => notify?.warn?.(message);
   const safe = (callback, fallback = null) => {
@@ -177,18 +187,18 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       const utility = UTILITY_DEFINITIONS[descriptor.utility];
       return {
         descriptor, status: "ready", category: "utility", typeLabel: ACTION_HUD_CATEGORIES.utility,
-        label: utility.label, img: utility.img, method: utility.method ?? null, utility
+        label: L(utility.labelKey), img: utility.img, method: utility.method ?? null, utility
       };
     }
     const item = getActorItem(actor, descriptor.itemId);
     if (!item) {
-      return { descriptor, status: "missing", label: "Acción no encontrada", img: FALLBACK_IMG,
-        reason: "El ítem de esta ranura ya no está en el personaje." };
+      return { descriptor, status: "missing", label: L("MTROL.ActionHud.Slot.Missing"), img: FALLBACK_IMG,
+        reason: L("MTROL.ActionHud.Slot.MissingReason") };
     }
     const category = classifyItem(actor, item);
     if (!category) {
       return { descriptor, status: "unsupported", item, label: item.name, img: item.img || FALLBACK_IMG,
-        reason: `${item.name} no es una acción admitida por el HUD.` };
+        reason: hudFormat("MTROL.ActionHud.Slot.Unsupported", { name: item.name }) };
     }
     return {
       descriptor, status: "ready", item, category, typeLabel: ACTION_HUD_CATEGORIES[category],
@@ -220,11 +230,11 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
   async function prepareDharma(actor, sheet, resolved) {
     const dharmaAction = resolveDharmaAction(actor, resolved);
     if (!dharmaAction) {
-      warn(ACTION_HUD_DHARMA_NOT_ELIGIBLE);
+      warn(L(ACTION_HUD_DHARMA_NOT_ELIGIBLE_KEY));
       return null;
     }
     if (typeof sheet._onPrepareDharma !== "function" || typeof sheet._getPreparedDharmaSpend !== "function") {
-      warn("La hoja de este personaje no expone la preparación de Dharma.");
+      warn(L("MTROL.ActionHud.Warn.SheetNoDharma"));
       return null;
     }
     // La hoja inicializa este Map al renderizarse (_installDharmaBurnControls). Si nunca se
@@ -244,11 +254,11 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     if (resolved.utility?.engineCall === "endTurn") {
       const context = safe(() => engine.getTurnContext(), {}) ?? {};
       if (!context.combat) {
-        warn("No hay un combate activo.");
+        warn(L("MTROL.ActionHud.Warn.NoCombat"));
         return false;
       }
       if (!isActorActiveTurn(actor, context)) {
-        warn(`No es el turno activo de ${actor.name}.`);
+        warn(hudFormat("MTROL.ActionHud.Warn.NotActiveTurn", { name: actor.name }));
         return false;
       }
       if (typeof engine.endTurn !== "function") return false;
@@ -259,7 +269,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
 
   async function activate(actor, rawDescriptor, { shiftKey = false, lockKey = null, dharma = false } = {}) {
     if (!actor || actor.isOwner !== true) {
-      warn("No controlás a este personaje.");
+      warn(L("MTROL.ActionHud.Warn.NotOwner"));
       return false;
     }
     const resolved = resolveSlot(actor, rawDescriptor);
@@ -269,13 +279,13 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     }
     if (resolved.utility?.toggle) return false;
     if (dharma === true && !resolveDharmaAction(actor, resolved)) {
-      warn(ACTION_HUD_DHARMA_NOT_ELIGIBLE);
+      warn(L(ACTION_HUD_DHARMA_NOT_ELIGIBLE_KEY));
       return false;
     }
     const usesSheet = !resolved.utility?.engineCall;
     const sheet = usesSheet ? safe(() => engine.getSheet(actor)) : null;
     if (usesSheet && typeof sheet?.[resolved.method] !== "function") {
-      warn("La hoja de este personaje no expone esta acción.");
+      warn(L("MTROL.ActionHud.Warn.SheetNoAction"));
       return false;
     }
     if (lockKey && locks.has(lockKey)) return false;
@@ -303,7 +313,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       }
       return await sheet[resolved.method](event);
     } catch (error) {
-      warn(error?.message ?? "No se pudo ejecutar la acción.");
+      warn(error?.message ?? L("MTROL.ActionHud.Warn.ExecutionFailed"));
       return false;
     } finally {
       if (lockKey) locks.delete(lockKey);
@@ -325,47 +335,53 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     const cooldownAvailable = cooldown?.available !== false;
     const available = view.mtrolActionAvailable === true && cooldownAvailable;
     const unavailableReason = !cooldownAvailable
-      ? "En enfriamiento"
-      : view.mtrolActionUnavailableReason ?? "Acción no disponible.";
+      ? L("MTROL.ActionHud.Reason.OnCooldown")
+      : view.mtrolActionUnavailableReason ?? L("MTROL.ActionHud.Reason.ActionUnavailable");
 
     const configuredCooldown = Number(cooldown?.configured ?? item.system?.cooldown ?? 0) || 0;
     const cooldownText = configuredCooldown <= 0
-      ? "Sin enfriamiento"
+      ? L("MTROL.ActionHud.Value.NoCooldown")
       : cooldownAvailable
-        ? `${configuredCooldown} rondas · disponible`
-        : `${configuredCooldown} rondas · faltan ${cooldown.roundsRemaining} rondas (ronda ${cooldown.availableAtRound})`;
+        ? hudFormat("MTROL.ActionHud.Value.CooldownReady", { rounds: configuredCooldown })
+        : hudFormat("MTROL.ActionHud.Value.CooldownWaiting", {
+          rounds: configuredCooldown, remaining: cooldown.roundsRemaining, round: cooldown.availableAtRound
+        });
 
     const mpCost = Number(view.mtrolMpCost ?? 0) || 0;
     const requirements = [];
-    if (definition.requiresOpposition) requirements.push("Requiere oposición del objetivo");
+    if (definition.requiresOpposition) requirements.push(L("MTROL.ActionHud.Requirement.Opposition"));
     const capabilities = Array.from(definition.capabilities ?? []);
     if (capabilities.includes("DODGE") && capabilities.includes("REACTION")) {
-      requirements.push("Solo como respuesta a una oposición activa");
+      requirements.push(L("MTROL.ActionHud.Requirement.ReactionOnly"));
     }
-    if (nature) requirements.push(`Naturaleza ${nature === "magical" ? "mágica" : "física"}`);
-    if (view.mtrolRoleLabel) requirements.push(`Rol: ${view.mtrolRoleLabel}`);
-    if (special?.label) requirements.push(`Se ejecuta como ${special.label}`);
+    if (nature) requirements.push(L(nature === "magical" ? "MTROL.ActionHud.Requirement.NatureMagical" : "MTROL.ActionHud.Requirement.NaturePhysical"));
+    if (view.mtrolRoleLabel) requirements.push(hudFormat("MTROL.ActionHud.Requirement.Role", { role: view.mtrolRoleLabel }));
+    if (special?.label) requirements.push(hudFormat("MTROL.ActionHud.Requirement.SpecialRoute", { label: special.label }));
 
     return {
       available,
       unavailableReason: available ? null : unavailableReason,
       fields: [
         view.mtrolRollFormula
-          ? field("formula", "Fórmula", view.mtrolRollFormula)
-          : field("formula", "Fórmula", "Sin tirada configurada", "na"),
-        pendingField("formulaResolved", "Fórmula resuelta"),
-        damage ? field("damage", "Daño", damage) : field("damage", "Daño", "Sin daño", "na"),
-        pendingField("bonuses", "Bonificadores y desglose"),
+          ? field("formula", L("MTROL.ActionHud.Field.Formula"), view.mtrolRollFormula)
+          : field("formula", L("MTROL.ActionHud.Field.Formula"), L("MTROL.ActionHud.Value.NoRoll"), "na"),
+        pendingField("formulaResolved", L("MTROL.ActionHud.Field.FormulaResolved")),
+        damage
+          ? field("damage", L("MTROL.ActionHud.Field.Damage"), damage)
+          : field("damage", L("MTROL.ActionHud.Field.Damage"), L("MTROL.ActionHud.Value.NoDamage"), "na"),
+        pendingField("bonuses", L("MTROL.ActionHud.Field.Bonuses")),
         view.mtrolDharmaEligible === true && resolved.category !== "special"
-          ? field("dharma", "Dharma", "Admite Quemar Dharma")
-          : field("dharma", "Dharma", "No admite Dharma", "na"),
-        field("mpCost", "Coste MP", `${mpCost} MP${view.mtrolMpStackable ? ` · acumulado ${view.mtrolMpStack ?? 0}` : ""}`),
-        pendingField("hpCost", "Coste HP"),
-        field("cooldown", "Enfriamiento", cooldownText),
-        field("availability", "Disponibilidad", available ? "Disponible" : `No disponible: ${unavailableReason}`),
+          ? field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaEligible"))
+          : field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaNotEligible"), "na"),
+        field("mpCost", L("MTROL.ActionHud.Field.MpCost"), view.mtrolMpStackable
+          ? hudFormat("MTROL.ActionHud.Value.MpCostStack", { cost: mpCost, stack: view.mtrolMpStack ?? 0 })
+          : hudFormat("MTROL.ActionHud.Value.MpCost", { cost: mpCost })),
+        pendingField("hpCost", L("MTROL.ActionHud.Field.HpCost")),
+        field("cooldown", L("MTROL.ActionHud.Field.Cooldown"), cooldownText),
+        field("availability", L("MTROL.ActionHud.Field.Availability"), availabilityValue(available, unavailableReason)),
         requirements.length
-          ? field("requirements", "Requisitos y restricciones", requirements.join(" · "))
-          : field("requirements", "Requisitos y restricciones", "Sin restricciones declaradas", "na")
+          ? field("requirements", L("MTROL.ActionHud.Field.Requirements"), requirements.join(" · "))
+          : field("requirements", L("MTROL.ActionHud.Field.Requirements"), L("MTROL.ActionHud.Value.NoRequirements"), "na")
       ]
     };
   }
@@ -375,27 +391,27 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     const allowed = safe(() => engine.canUserUseConsumable(actor, user ?? globalThis.game?.user), false) === true;
     const valid = configuration?.valid === true;
     const reason = !allowed
-      ? "El usuario no posee OWNER sobre el personaje."
-      : configuration?.errors?.join(" ") || "Consumible no válido.";
+      ? L("MTROL.ActionHud.Reason.ConsumableNotOwner")
+      : configuration?.errors?.join(" ") || L("MTROL.ActionHud.Reason.ConsumableInvalid");
     const effect = configuration?.effect ?? {};
     const available = valid && allowed;
     return {
       available,
       unavailableReason: available ? null : reason,
       fields: [
-        field("effect", "Efecto", `${text(effect.operation)} ${effect.amount ?? ""} ${text(effect.resource).toUpperCase()}`.replace(/\s+/g, " ").trim()),
-        field("quantity", "Cantidad", configuration?.quantity ?? "—"),
-        field("availability", "Disponibilidad", available ? "Disponible" : `No disponible: ${reason}`)
+        field("effect", L("MTROL.ActionHud.Field.Effect"), `${text(effect.operation)} ${effect.amount ?? ""} ${text(effect.resource).toUpperCase()}`.replace(/\s+/g, " ").trim()),
+        field("quantity", L("MTROL.ActionHud.Field.Quantity"), configuration?.quantity ?? "—"),
+        field("availability", L("MTROL.ActionHud.Field.Availability"), availabilityValue(available, reason))
       ]
     };
   }
 
   function availabilityDetail(allowed, reason, extra = []) {
-    const humanReason = reason ?? "Acción no disponible.";
+    const humanReason = reason ?? L("MTROL.ActionHud.Reason.ActionUnavailable");
     return {
       available: allowed,
       unavailableReason: allowed ? null : humanReason,
-      fields: [...extra, field("availability", "Disponibilidad", allowed ? "Disponible" : `No disponible: ${humanReason}`)]
+      fields: [...extra, field("availability", L("MTROL.ActionHud.Field.Availability"), availabilityValue(allowed, humanReason))]
     };
   }
 
@@ -407,15 +423,17 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       return {
         available: true,
         unavailableReason: null,
-        fields: [field("dharma", "Dharma disponible", dharma ?? "—")]
+        fields: [field("dharma", L("MTROL.ActionHud.Field.DharmaAvailable"), dharma ?? "—")]
       };
     }
     if (utility === ACTION_HUD_UTILITIES.END_TURN) {
       const context = safe(() => engine.getTurnContext(), {}) ?? {};
-      if (!context.combat) return availabilityDetail(false, "No hay un combate activo.");
+      if (!context.combat) return availabilityDetail(false, L("MTROL.ActionHud.Warn.NoCombat"));
       return isActorActiveTurn(actor, context)
         ? availabilityDetail(true, null)
-        : availabilityDetail(false, `No es el turno activo de ${actor?.name ?? "este personaje"}.`);
+        : availabilityDetail(false, hudFormat("MTROL.ActionHud.Warn.NotActiveTurn", {
+          name: actor?.name ?? L("MTROL.ActionHud.Warn.ThisCharacter")
+        }));
     }
     const guard = safe(() => engine.getPrepareGuard(actor), null);
     return availabilityDetail(guard?.allowed === true, guard?.reason);
@@ -433,21 +451,21 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     };
     let detail;
     if (resolved.status !== "ready" && resolved.status !== "inert") {
-      detail = { available: false, unavailableReason: resolved.reason, fields: [field("availability", "Disponibilidad", resolved.reason, "na")] };
+      detail = { available: false, unavailableReason: resolved.reason, fields: [field("availability", L("MTROL.ActionHud.Field.Availability"), resolved.reason, "na")] };
     } else if (resolved.category === "attribute") {
       const attribute = resolved.descriptor.attribute;
       const value = actor?.system?.atributos?.[attribute];
       const guard = safe(() => engine.getActionGuard(actor), null);
       const available = guard?.allowed === true;
-      const reason = guard?.reason ?? "Acción no disponible.";
+      const reason = guard?.reason ?? L("MTROL.ActionHud.Reason.ActionUnavailable");
       detail = {
         available,
         unavailableReason: available ? null : reason,
         fields: [
-          field("value", "Valor", value ?? "—"),
-          field("formula", "Fórmula", attributeSheetDharmaFormula(actor, attribute)),
-          field("dharma", "Dharma", "Admite Quemar Dharma"),
-          field("availability", "Disponibilidad", available ? "Disponible" : `No disponible: ${reason}`)
+          field("value", L("MTROL.ActionHud.Field.Value"), value ?? "—"),
+          field("formula", L("MTROL.ActionHud.Field.Formula"), attributeSheetDharmaFormula(actor, attribute)),
+          field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaEligible")),
+          field("availability", L("MTROL.ActionHud.Field.Availability"), availabilityValue(available, reason))
         ]
       };
     } else if (resolved.category === "utility") {
@@ -457,12 +475,14 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     } else {
       detail = describeCompetency(actor, resolved);
     }
-    const descriptionText = resolved.utility?.description ?? text(resolved.item?.system?.descripcion);
+    const descriptionText = resolved.utility?.descriptionKey
+      ? L(resolved.utility.descriptionKey)
+      : text(resolved.item?.system?.descripcion);
     const fields = [
       ...detail.fields,
       descriptionText
-        ? field("description", "Descripción", descriptionText)
-        : field("description", "Descripción", "Sin descripción", "na")
+        ? field("description", L("MTROL.ActionHud.Field.Description"), descriptionText)
+        : field("description", L("MTROL.ActionHud.Field.Description"), L("MTROL.ActionHud.Value.NoDescription"), "na")
     ];
     return Object.freeze({ ...base, available: detail.available, unavailableReason: detail.unavailableReason, fields: Object.freeze(fields) });
   }
@@ -478,7 +498,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       groups.get("attribute").push({ label: attributeLabel(attribute), img: "icons/svg/d20-grey.svg", descriptor: { kind: "attribute", attribute } });
     }
     for (const [utility, definition] of Object.entries(UTILITY_DEFINITIONS)) {
-      groups.get("utility").push({ label: definition.label, img: definition.img, descriptor: { kind: "utility", utility } });
+      groups.get("utility").push({ label: L(definition.labelKey), img: definition.img, descriptor: { kind: "utility", utility } });
     }
     return PALETTE_ORDER
       .map(id => ({ id, label: ACTION_HUD_CATEGORIES[id], entries: groups.get(id) }))

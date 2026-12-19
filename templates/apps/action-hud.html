@@ -1,40 +1,40 @@
 <div class="mtrol-action-hud" data-theme="{{theme}}">
-  <div class="mtrol-action-hud__tooltip" role="tooltip" hidden></div>
+  <div class="mtrol-action-hud__tooltip" id="mtrol-action-hud-tooltip" role="tooltip" hidden></div>
 
   <header class="mtrol-action-hud__bar">
-    <span class="mtrol-action-hud__handle" title="Arrastrar HUD"><i class="fas fa-grip-vertical" aria-hidden="true"></i></span>
+    <span class="mtrol-action-hud__handle" title="{{labels.dragHud}}" aria-label="{{labels.dragHud}}"><i class="fas fa-grip-vertical" aria-hidden="true"></i></span>
     {{#if hasActor}}
       <span class="mtrol-action-hud__actor" title="{{themeLabel}}">{{actorName}}</span>
-      <nav class="mtrol-action-hud__banks" aria-label="Bancos">
-        <button type="button" class="mtrol-action-hud__bank-step" data-action="prevBank" title="Banco anterior"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+      <nav class="mtrol-action-hud__banks" aria-label="{{labels.banks}}">
+        <button type="button" class="mtrol-action-hud__bank-step" data-action="prevBank" title="{{labels.prevBank}}" aria-label="{{labels.prevBank}}"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
         {{#each banks}}
-          <button type="button" class="mtrol-action-hud__bank {{#if active}}is-active{{/if}}" data-action="selectBank" data-bank-index="{{index}}" aria-pressed="{{active}}" title="{{label}}">{{number}}</button>
+          <button type="button" class="mtrol-action-hud__bank {{#if active}}is-active{{/if}}" data-action="selectBank" data-bank-index="{{index}}" aria-pressed="{{active}}" title="{{label}}" aria-label="{{ariaLabel}}">{{number}}</button>
         {{/each}}
-        <button type="button" class="mtrol-action-hud__bank-step" data-action="nextBank" title="Banco siguiente"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+        <button type="button" class="mtrol-action-hud__bank-step" data-action="nextBank" title="{{labels.nextBank}}" aria-label="{{labels.nextBank}}"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
       </nav>
       {{#each banks}}{{#if active}}<span class="mtrol-action-hud__bank-label">{{label}}</span>{{/if}}{{/each}}
-      <button type="button" class="mtrol-action-hud__tool mtrol-action-hud__dharma {{#if dharmaArmed}}is-active is-armed{{/if}}" data-action="toggleDharma" aria-pressed="{{dharmaArmed}}" title="{{#if dharmaArmed}}Dharma armado: la siguiente acción abre el selector de dados de la hoja{{else}}Quemar Dharma en la siguiente acción{{/if}}"><i class="fas fa-fire" aria-hidden="true"></i></button>
-      <button type="button" class="mtrol-action-hud__tool {{#if configMode}}is-active{{/if}}" data-action="toggleConfig" title="Configurar HUD"><i class="fas fa-cog" aria-hidden="true"></i></button>
+      <button type="button" class="mtrol-action-hud__tool mtrol-action-hud__dharma {{#if dharmaArmed}}is-active is-armed{{/if}}" data-action="toggleDharma" aria-pressed="{{dharmaArmed}}" title="{{dharmaTitle}}" aria-label="{{dharmaTitle}}"><i class="fas fa-fire" aria-hidden="true"></i></button>
+      <button type="button" class="mtrol-action-hud__tool {{#if configMode}}is-active{{/if}}" data-action="toggleConfig" aria-pressed="{{configMode}}" title="{{labels.configure}}" aria-label="{{labels.configure}}"><i class="fas fa-cog" aria-hidden="true"></i></button>
     {{else}}
-      <span class="mtrol-action-hud__actor is-empty">Seleccioná un personaje propio</span>
+      <span class="mtrol-action-hud__actor is-empty">{{emptyLabel}}</span>
     {{/if}}
-    <button type="button" class="mtrol-action-hud__tool" data-action="hideHud" title="Ocultar HUD (Alt+H)"><i class="fas fa-eye-slash" aria-hidden="true"></i></button>
+    <button type="button" class="mtrol-action-hud__tool" data-action="hideHud" title="{{labels.hide}}" aria-label="{{labels.hide}}"><i class="fas fa-eye-slash" aria-hidden="true"></i></button>
   </header>
 
   {{#if hasActor}}
-  <ol class="mtrol-action-hud__slots">
+  <ol class="mtrol-action-hud__slots" aria-label="{{labels.slots}}">
     {{#each slots}}
       <li class="mtrol-action-hud__slot {{#if empty}}is-empty{{else}}is-{{category}} {{#if inert}}is-inert{{/if}} {{#unless available}}is-unavailable{{/unless}} {{#if armed}}is-armed{{/if}}{{/if}}"
           data-slot-index="{{index}}" data-empty="{{empty}}" {{#unless empty}}draggable="true"{{/unless}}>
         <button type="button" class="mtrol-action-hud__slot-button" data-action="activateSlot"
-                aria-label="{{#if empty}}Ranura {{keyLabel}} vacía{{else}}{{name}} ({{typeLabel}}){{/if}}"
+                aria-label="{{ariaLabel}}" {{#unless empty}}aria-describedby="mtrol-action-hud-tooltip"{{/unless}}
                 {{#if inert}}aria-disabled="true"{{/if}}>
           {{#unless empty}}<img src="{{img}}" alt="" draggable="false">{{/unless}}
-          <span class="mtrol-action-hud__key">{{keyLabel}}</span>
+          <span class="mtrol-action-hud__key" aria-hidden="true">{{keyLabel}}</span>
           {{#if inert}}<span class="mtrol-action-hud__badge" title="{{reason}}"><i class="fas fa-lock" aria-hidden="true"></i></span>{{/if}}
         </button>
         {{#if @root.configMode}}{{#unless empty}}
-          <button type="button" class="mtrol-action-hud__slot-clear" data-action="clearSlot" title="Vaciar ranura"><i class="fas fa-times" aria-hidden="true"></i></button>
+          <button type="button" class="mtrol-action-hud__slot-clear" data-action="clearSlot" title="{{@root.labels.clearSlot}}" aria-label="{{@root.labels.clearSlot}}"><i class="fas fa-times" aria-hidden="true"></i></button>
         {{/unless}}{{/if}}
       </li>
     {{/each}}
@@ -44,15 +44,15 @@
   <section class="mtrol-action-hud__config">
     <div class="mtrol-action-hud__config-row">
       {{#each banks}}
-        <label>Banco {{number}} <input type="text" maxlength="24" value="{{label}}" data-bank-label="{{index}}"></label>
+        <label>{{configLabel}} <input type="text" maxlength="24" value="{{label}}" data-bank-label="{{index}}"></label>
       {{/each}}
-      <label>Tema
+      <label>{{labels.theme}}
         <select data-hud-theme>
           {{#each themeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
         </select>
       </label>
     </div>
-    <p class="mtrol-action-hud__config-hint">Arrastrá una acción a una ranura. Arrastrá entre ranuras para moverlas; clic derecho o × para vaciar.</p>
+    <p class="mtrol-action-hud__config-hint">{{labels.configHint}}</p>
     <div class="mtrol-action-hud__palette">
       {{#each palette}}
         <div class="mtrol-action-hud__palette-group" data-group="{{id}}">
