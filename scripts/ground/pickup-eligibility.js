@@ -83,18 +83,87 @@ export function isGroundWithinReach({ token, groundSceneId, groundPosition, grid
   return reach(false, "PICKUP_GRID_UNSUPPORTED");
 }
 
+// PK-QA-01 R2: huella de IDENTIDAD vigente del registro de Authority, calculada aquí (no sólo la que
+// declara quien llama). Campos de identidad: schemaVersion, groundId, sceneId, itemSnapshot, quantity,
+// provenance. Excluye estado mutable legítimo (posición, visibilidad, pickupEnabled, lifecycle,
+// apariencia, recoveryEvidence). JSON canónico (claves ordenadas) + FNV-1a 32 bits ×2 → 64 bits hex.
+// No criptográfica: vincula evidencia y decisión GM al registro vigente (los registros los escribe
+// sólo la Authority). Sin itemSnapshot/groundId → null (sin identidad verificable).
+const IDENTITY_FIELDS = Object.freeze(["schemaVersion", "groundId", "sceneId", "itemSnapshot", "quantity", "provenance"]);
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().filter(key => value[key] !== undefined)
+      .map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function fnv1a(text, seed) {
+  let hash = seed >>> 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+export function computeGroundIdentityFingerprint(record) {
+  if (!isPlainObject(record) || !isNonEmptyString(record.groundId) || !isPlainObject(record.itemSnapshot)) return null;
+  const identity = {};
+  for (const field of IDENTITY_FIELDS) identity[field] = record[field] ?? null;
+  const text = canonicalJson(identity);
+  return `gid1:${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x01000193 ^ 0x5bd1e995)}`;
+}
+
+// PK-QA-02 R2: mapeo explícito de los motivos de este módulo a los códigos del brief
+// (wave3-pickup-01 R3 · V1-01 punto 3). La capa de comando traduce con esta tabla.
+export const MTROL_PICKUP_REASON_CODE_MAP = Object.freeze({
+  PICKUP_LEGACY_UNVERIFIED: "PICKUP_LEGACY_UNVERIFIED",
+  PICKUP_EVIDENCE_INCOMPLETE: "PICKUP_LEGACY_UNVERIFIED",
+  PICKUP_FINGERPRINT_REQUIRED: "PICKUP_LEGACY_UNVERIFIED",
+  PICKUP_AUTHORIZATION_MISMATCH: "GROUND_PICKUP_AUTHORIZATION_INVALID",
+  PICKUP_AUTHORIZATION_STATUS_INVALID: "GROUND_PICKUP_AUTHORIZATION_INVALID",
+  PICKUP_PROVENANCE_MISMATCH: "GROUND_PICKUP_AUTHORIZATION_INVALID",
+  PICKUP_SCENE_MISMATCH: "GROUND_PICKUP_AUTHORIZATION_INVALID",
+  PICKUP_INTENT_MISMATCH: "GROUND_PICKUP_AUTHORIZATION_INVALID",
+  PICKUP_NOT_OWNER: "GROUND_PICKUP_AUTHORIZATION_INVALID",
+  PICKUP_AUTHORIZATION_REVISION_MISMATCH: "GROUND_PICKUP_DECISION_STALE",
+  PICKUP_AUTHORIZATION_FINGERPRINT_MISMATCH: "GROUND_PICKUP_DECISION_STALE",
+  PICKUP_GROUND_FINGERPRINT_STALE: "GROUND_PICKUP_DECISION_STALE",
+  PICKUP_AUTHORIZATION_REVOKED: "GROUND_PICKUP_DECISION_STALE",
+  PICKUP_AUTHORIZATION_SUPERSEDED: "GROUND_PICKUP_DECISION_STALE",
+  PICKUP_NOT_ENABLED: "GROUND_PICKUP_AUTHORIZATION_REQUIRED",
+  PICKUP_SPECIAL_AUTHORIZATION_REQUIRED: "GROUND_PICKUP_AUTHORIZATION_REQUIRED",
+  PICKUP_SPECIAL_NOT_AVAILABLE: "GROUND_PICKUP_UNAVAILABLE",
+  PICKUP_MODALITY_MISMATCH: "GROUND_PICKUP_UNAVAILABLE",
+  PICKUP_MODE_INVALID: "GROUND_PICKUP_UNAVAILABLE",
+  PICKUP_GROUND_INVALID: "GROUND_PICKUP_STATE_INVALID",
+  PICKUP_PAIR_NOT_MATCHED: "GROUND_PICKUP_STATE_INVALID",
+  PICKUP_NOT_ACTIVE: "GROUND_PICKUP_STATE_INVALID",
+  PICKUP_NOT_VISIBLE: "GROUND_PICKUP_HIDDEN",
+  PICKUP_BUSY: "GROUND_PICKUP_BUSY",
+  PICKUP_QUANTITY_UNSUPPORTED: "GROUND_PICKUP_QUANTITY_UNSUPPORTED",
+  PICKUP_OUT_OF_REACH: "GROUND_PICKUP_OUT_OF_REACH",
+  PICKUP_OTHER_SCENE: "GROUND_PICKUP_OUT_OF_REACH",
+  PICKUP_POSITION_INVALID: "GROUND_PICKUP_STATE_INVALID",
+  PICKUP_GRID_INVALID: "GROUND_PICKUP_STATE_INVALID",
+  PICKUP_GRID_UNSUPPORTED: "GROUND_PICKUP_UNAVAILABLE"
+});
+
 function verdict(eligible, code, mode) {
   return Object.freeze({ eligible, code, mode });
 }
 
 // PK-QA-01: vigencia del registro de autorización. `status` ausente = vigente (registros previos);
 // `revoked`/`revokedAt` → revocada; `superseded`/`supersededBy` → reemplazada; otro estado → inválido.
-function currentnessCode(record) {
+function currentnessCode(record, allowedStatus = "active") {
   if (record.status === "revoked" || record.revokedAt !== undefined && record.revokedAt !== null) {
     return "PICKUP_AUTHORIZATION_REVOKED";
   }
   if (record.status === "superseded" || isNonEmptyString(record.supersededBy)) return "PICKUP_AUTHORIZATION_SUPERSEDED";
-  if (record.status !== undefined && record.status !== null && record.status !== "active") {
+  if (record.status !== undefined && record.status !== null && record.status !== allowedStatus) {
     return "PICKUP_AUTHORIZATION_STATUS_INVALID";
   }
   return null;
@@ -117,24 +186,38 @@ function gmRecordCode(record, { groundId, decision }) {
   return bound ? null : "PICKUP_AUTHORIZATION_MISMATCH";
 }
 
-function authorizationCode({ groundId, revision, fingerprint, provenance, policyEvidence, gmDecision }) {
+// PK-QA-01 R2: la huella declarada por quien llama debe ser la huella de identidad recalculada del
+// registro vigente; si el snapshot cambió conservando groundId, nada anterior se reusa.
+function currentFingerprintCode(record, fingerprint) {
+  if (!isNonEmptyString(fingerprint)) return "PICKUP_FINGERPRINT_REQUIRED";
+  return fingerprint === computeGroundIdentityFingerprint(record) ? null : "PICKUP_GROUND_FINGERPRINT_STALE";
+}
+
+// Evidencia (a): receipt `ground.drop` COMPLETADO (status "completed") de la Scene del Ground, con
+// intención `intendedPickupEnabled === true`, versión 1.5.0, operación de creación, revisión y huella
+// de identidad vigentes. El orden de comprobación conserva los códigos de PK-QA-01 R1.
+function authorizationCode({ record, revision, fingerprint, policyEvidence, gmDecision }) {
+  const { groundId, sceneId, provenance } = record;
   const current = { revision, fingerprint };
   if (isPlainObject(policyEvidence) && policyEvidence.policyVersion === MTROL_PICKUP_POLICY_VERSION) {
     if (policyEvidence.groundId !== groundId) return "PICKUP_AUTHORIZATION_MISMATCH";
-    if (!isNonEmptyString(fingerprint)) return "PICKUP_FINGERPRINT_REQUIRED";
-    const stale = currentnessCode(policyEvidence) ?? bindingCode(policyEvidence, current);
+    const fingerprintCode = currentFingerprintCode(record, fingerprint);
+    if (fingerprintCode) return fingerprintCode;
+    const stale = currentnessCode(policyEvidence, "completed") ?? bindingCode(policyEvidence, current);
     if (stale) return stale;
     // Procedencia: la evidencia de creación corresponde a la operación que creó este Ground.
     if (!isNonEmptyString(provenance?.operationId) || policyEvidence.provenanceOperationId !== provenance.operationId) {
       return "PICKUP_PROVENANCE_MISMATCH";
     }
+    if (!isNonEmptyString(sceneId) || policyEvidence.sceneId !== sceneId) return "PICKUP_SCENE_MISMATCH";
+    if (policyEvidence.intendedPickupEnabled !== true) return "PICKUP_INTENT_MISMATCH";
+    if (policyEvidence.status !== "completed") return "PICKUP_EVIDENCE_INCOMPLETE";
     return null;
   }
   if (gmDecision === null || gmDecision === undefined) return "PICKUP_LEGACY_UNVERIFIED";
   const mismatch = gmRecordCode(gmDecision, { groundId, decision: MTROL_PICKUP_GM_DECISION_ENABLE });
   if (mismatch) return mismatch;
-  if (!isNonEmptyString(fingerprint)) return "PICKUP_FINGERPRINT_REQUIRED";
-  return currentnessCode(gmDecision) ?? bindingCode(gmDecision, current);
+  return currentFingerprintCode(record, fingerprint) ?? currentnessCode(gmDecision) ?? bindingCode(gmDecision, current);
 }
 
 function viewerRole(viewer) {
@@ -186,12 +269,12 @@ export function evaluatePickupEligibility({
   const proximity = isGroundWithinReach({ token, groundSceneId: record.sceneId, groundPosition: record.position, grid });
   if (!proximity.withinReach) return verdict(false, proximity.code, mode);
 
-  if (record.pickupEnabled !== true) return verdict(false, "PICKUP_NOT_ENABLED", mode);
+  // PK-QA-02 R2: `pickupEnabled === false` → modalidad `special` (solicitud al GM, NO-GO), sin crédito.
+  if (record.pickupEnabled !== true) return verdict(false, "PICKUP_NOT_ENABLED", "special");
   const code = authorizationCode({
-    groundId: record.groundId,
+    record,
     revision: ground.revision ?? null,
     fingerprint: ground.fingerprint ?? null,
-    provenance: record.provenance ?? null,
     policyEvidence,
     gmDecision
   });
@@ -206,7 +289,7 @@ function specialAuthorizationVerdict(record, ground, specialAuthorization) {
     ?? (isNonEmptyString(specialAuthorization.authorizationTx) ? null : "PICKUP_AUTHORIZATION_MISMATCH");
   const fingerprint = ground.fingerprint ?? null;
   const code = mismatch
-    ?? (isNonEmptyString(fingerprint) ? null : "PICKUP_FINGERPRINT_REQUIRED")
+    ?? currentFingerprintCode(record, fingerprint)
     ?? currentnessCode(specialAuthorization)
     ?? bindingCode(specialAuthorization, { revision: ground.revision ?? null, fingerprint });
   return Object.freeze({

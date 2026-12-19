@@ -60,6 +60,9 @@ function publicOf(record, overrides = {}) {
 // Token en la celda (2,2) con posición persistida; x/y animados apuntan a otro lado (MOV-03).
 const token = (overrides = {}) => ({ sceneId: "scene-a", x: 900, y: 900, _source: { x: 200, y: 200, width: 1, height: 1 }, ...overrides });
 
+// Huella de identidad vigente del registro base (PK-QA-01 R2: se recalcula del registro de Authority).
+const FP = (await load()).computeGroundIdentityFingerprint(authority());
+
 function input(overrides = {}) {
   const record = overrides.authorityRecord ?? authority();
   return {
@@ -67,17 +70,17 @@ function input(overrides = {}) {
     actor: { isOwner: true },
     token: token(),
     grid: GRID,
-    ground: { authorityRecord: record, publicProjection: publicOf(record), revision: "rev-1", fingerprint: "fp-1" },
+    ground: { authorityRecord: record, publicProjection: publicOf(record), revision: "rev-1", fingerprint: FP },
     pending: false,
-    policyEvidence: { policyVersion: "1.5.0", groundId: GROUND_ID, revision: "rev-1", fingerprint: "fp-1", provenanceOperationId: "drop-1" },
+    policyEvidence: { policyVersion: "1.5.0", groundId: GROUND_ID, revision: "rev-1", fingerprint: FP, provenanceOperationId: "drop-1", sceneId: "scene-a", status: "completed", intendedPickupEnabled: true },
     gmDecision: null,
     ...overrides
   };
 }
 
-const DECISION = Object.freeze({ groundId: GROUND_ID, revision: "rev-1", fingerprint: "fp-1", decidedBy: "gm-a", decidedByGM: true, decision: "enable-normal" });
-const SPECIAL_AUTH = Object.freeze({ groundId: GROUND_ID, revision: "rev-1", fingerprint: "fp-1", decidedBy: "gm-a", decidedByGM: true, decision: "authorize-special", authorizationTx: "auth-1" });
-const withRecord = (record, extra = {}) => input({ authorityRecord: record, ground: { authorityRecord: record, publicProjection: publicOf(record), revision: "rev-1", fingerprint: "fp-1" }, ...extra });
+const DECISION = Object.freeze({ groundId: GROUND_ID, revision: "rev-1", fingerprint: FP, decidedBy: "gm-a", decidedByGM: true, decision: "enable-normal" });
+const SPECIAL_AUTH = Object.freeze({ groundId: GROUND_ID, revision: "rev-1", fingerprint: FP, decidedBy: "gm-a", decidedByGM: true, decision: "authorize-special", authorizationTx: "auth-1" });
+const withRecord = (record, extra = {}) => input({ authorityRecord: record, ground: { authorityRecord: record, publicProjection: publicOf(record), revision: "rev-1", fingerprint: FP }, ...extra });
 
 // ---------- PK-QA-01 ----------
 test("PK-QA-01: evidencia de política sin revisión o fingerprint del Ground no acredita", async () => {

@@ -57,6 +57,9 @@ function publicOf(record, overrides = {}) {
 // Token en la celda (2,2) con posición persistida; x/y animados apuntan a otro lado (MOV-03).
 const token = (overrides = {}) => ({ sceneId: "scene-a", x: 900, y: 900, _source: { x: 200, y: 200, width: 1, height: 1 }, ...overrides });
 
+// Huella de identidad vigente del registro base (PK-QA-01 R2: se recalcula del registro de Authority).
+const FP = (await load()).computeGroundIdentityFingerprint(authority());
+
 function input(overrides = {}) {
   const record = overrides.authorityRecord ?? authority();
   return {
@@ -64,9 +67,9 @@ function input(overrides = {}) {
     actor: { isOwner: true },
     token: token(),
     grid: GRID,
-    ground: { authorityRecord: record, publicProjection: publicOf(record), revision: "rev-1", fingerprint: "fp-1" },
+    ground: { authorityRecord: record, publicProjection: publicOf(record), revision: "rev-1", fingerprint: FP },
     pending: false,
-    policyEvidence: { policyVersion: "1.5.0", groundId: GROUND_ID, revision: "rev-1", fingerprint: "fp-1", provenanceOperationId: "drop-1" },
+    policyEvidence: { policyVersion: "1.5.0", groundId: GROUND_ID, revision: "rev-1", fingerprint: FP, provenanceOperationId: "drop-1", sceneId: "scene-a", status: "completed", intendedPickupEnabled: true },
     gmDecision: null,
     ...overrides
   };
@@ -127,7 +130,7 @@ test("PICKUP V1-01: pickupEnabled heredado solo NO acredita; true/false, evidenc
     "PICKUP_NOT_ENABLED", "false heredado → no normal (especial NO-GO)");
   assert.equal(evaluatePickupEligibility(input({ policyEvidence: { policyVersion: "1.4.3", groundId: GROUND_ID } })).code, "PICKUP_LEGACY_UNVERIFIED");
   assert.equal(evaluatePickupEligibility(input({ policyEvidence: { policyVersion: "1.5.0", groundId: OTHER_GROUND_ID } })).code, "PICKUP_AUTHORIZATION_MISMATCH");
-  const decision = { groundId: GROUND_ID, revision: "rev-1", fingerprint: "fp-1", decidedBy: "gm-a", decidedByGM: true, decision: "enable-normal" };
+  const decision = { groundId: GROUND_ID, revision: "rev-1", fingerprint: FP, decidedBy: "gm-a", decidedByGM: true, decision: "enable-normal" };
   assert.deepEqual(evaluatePickupEligibility(input({ policyEvidence: null, gmDecision: decision })), { eligible: true, code: null, mode: "normal" });
   assert.equal(evaluatePickupEligibility(input({ policyEvidence: null, gmDecision: { ...decision, revision: "rev-0" } })).code, "PICKUP_AUTHORIZATION_REVISION_MISMATCH");
   assert.equal(evaluatePickupEligibility(input({ policyEvidence: null, gmDecision: { ...decision, groundId: OTHER_GROUND_ID } })).code, "PICKUP_AUTHORIZATION_MISMATCH");
