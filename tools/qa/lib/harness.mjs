@@ -14,7 +14,9 @@ const ORDER = ["C0", "LOCK", "C3-D", "C4-D", "C5", "BACKUP", "STOP", "START", "C
 const sortChecks = checks => checks.slice().sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 const isPass = c => c?.status === "PASS";
 
-export async function runCommand(env, { command, config, authorized, unpause: wantUnpause = false }) {
+// heldLock (PLAT-01B §1): lock de entorno ya tomado por el llamador (acquireLock). Si se pasa, el comando
+// no adquiere ni libera el lock: lo retiene el llamador sin huecos hasta su propia limpieza.
+export async function runCommand(env, { command, config, authorized, unpause: wantUnpause = false, heldLock = null }) {
   const startedAt = new Date(env.clock.now()).toISOString();
   const checks = [];
   let clients = [];
@@ -23,6 +25,9 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
   const finish = () => buildReport({ command, startedAt, finishedAt: new Date(env.clock.now()).toISOString(), config, checks: sortChecks(checks), clients, processes, backups });
 
   const { c0, ctx } = await evaluateConfig(env, config, authorized);
+  const takeLock = () => heldLock
+    ? Promise.resolve({ check: pass("LOCK", { ...heldLock.check?.evidence, heldBy: heldLock.heldBy ?? "caller" }), release: async () => {} })
+    : acquireLock(env, ctx, command);
   checks.push(c0);
   if (!ctx) {
     checks.push(skip("C4-D", "prerequisito C0 FAIL"));
@@ -63,7 +68,7 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
   };
 
   if (command === "backup") {
-    const lock = await acquireLock(env, ctx, command);
+    const lock = await takeLock();
     checks.push(lock.check);
     if (!lock.release) return { report: finish(), ctx };
     try {
@@ -82,7 +87,7 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
   }
 
   if (command === "stop") {
-    const lock = await acquireLock(env, ctx, command);
+    const lock = await takeLock();
     checks.push(lock.check);
     if (!lock.release) return { report: finish(), ctx };
     try {
@@ -100,7 +105,7 @@ export async function runCommand(env, { command, config, authorized, unpause: wa
   // start | prepare: Fase D PASS obligatoria.
   const { ok: dOk, entries } = await phaseD();
   if (!dOk || foreign) return { report: finish(), ctx };
-  const lock = await acquireLock(env, ctx, command);
+  const lock = await takeLock();
   checks.push(lock.check);
   if (!lock.release) return { report: finish(), ctx };
   try {
