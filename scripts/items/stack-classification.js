@@ -15,7 +15,8 @@
 //   5. datos funcionales normalizados de `system` (mejoras, durabilidad, propiedades y cualquier campo
 //      futuro, por EXCLUSIÓN) salvo: `cantidad`, `equipado`, `equipadaCombate`, `slot` (asignación de
 //      slot: un apilable exige slot vacío, ver isStackable);
-//   6. efectos normalizados: sin `_id`, `_stats` ni `sort`, `origin` auto-referente → "self",
+//   6. efectos normalizados: sin `_id`, `_stats` ni `sort`, `origin` auto-referente → "self" SÓLO si
+//      es igual al UUID completo verificado del propio Item (S1-QA-01; nunca por id o sufijo),
 //      ordenados por su forma canónica;
 //   7. flags: igualdad profunda opaca de todas (terceros incluidos, p. ej. item-piles, sin
 //      interpretarlas), salvo `flags.core.sourceId` (ya contada en 3) y las marcas transitorias o de
@@ -118,14 +119,25 @@ export function isStackable(itemOrData) {
   return result(true, null, category);
 }
 
-function isSelfOrigin(origin, data) {
-  if (typeof origin !== "string" || origin === "") return false;
-  if (typeof data.uuid === "string" && data.uuid !== "" && origin === data.uuid) return true;
+// S1-QA-01: identidad verificada del propio Item. Sólo un UUID completo `Actor.<actorId>.Item.<itemId>`
+// o `Item.<itemId>` cuyo <itemId> coincide con `_id` (si existe). Sin UUID verificable no hay identidad
+// y ningún origin se normaliza (conservador: claves distintas).
+const SELF_UUID = /^(?:Actor\.([A-Za-z0-9]+)\.)?Item\.([A-Za-z0-9]+)$/;
+
+function verifiedItemUuid(uuid, data) {
+  if (typeof uuid !== "string" || uuid === "") return null;
+  const match = uuid.match(SELF_UUID);
+  if (!match) return null;
   const id = data._id ?? data.id;
-  return typeof id === "string" && id !== "" && (origin === `Item.${id}` || origin.endsWith(`.Item.${id}`));
+  if (id !== undefined && id !== null && String(id) !== match[2]) return null;
+  return uuid;
 }
 
-function normalizeEffects(effects, data) {
+function isSelfOrigin(origin, selfUuid) {
+  return typeof origin === "string" && origin !== "" && selfUuid !== null && origin === selfUuid;
+}
+
+function normalizeEffects(effects, selfUuid) {
   if (!Array.isArray(effects)) return [];
   return effects
     .map(effect => {
@@ -133,7 +145,7 @@ function normalizeEffects(effects, data) {
       const copy = {};
       for (const [key, value] of Object.entries(effect)) {
         if (EXCLUDED_EFFECT_FIELDS.includes(key)) continue;
-        copy[key] = key === "origin" && isSelfOrigin(value, data) ? "self" : value;
+        copy[key] = key === "origin" && isSelfOrigin(value, selfUuid) ? "self" : value;
       }
       return serialize(copy);
     })
@@ -170,6 +182,9 @@ export function stackKey(itemOrData) {
   const data = readData(itemOrData);
   const classification = isStackable(data);
   if (!classification.stackable) return null;
+  // El documento expone `uuid`; su toObject() no. Se prefiere el del documento.
+  const declaredUuid = typeof itemOrData?.uuid === "string" ? itemOrData.uuid : data.uuid;
+  const selfUuid = verifiedItemUuid(declaredUuid, data);
   const stats = isPlainObject(data._stats) ? data._stats : {};
   const legacySourceId = isPlainObject(data.flags?.core) ? (data.flags.core.sourceId ?? null) : null;
   return serialize({
@@ -185,7 +200,7 @@ export function stackKey(itemOrData) {
       duplicateSource: stats.duplicateSource ?? null
     },
     system: normalizeSystem(data.system),
-    effects: normalizeEffects(data.effects, data),
+    effects: normalizeEffects(data.effects, selfUuid),
     flags: normalizeFlags(data.flags)
   });
 }
