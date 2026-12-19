@@ -267,7 +267,7 @@ test("4-21 IDs de destino no colisionan con origen", async () => {
   assert.equal(new Set(b.items.map(item => item.id)).size, 2);
 });
 
-test("4-22 destino no recibe referencias de equipamiento ni flags privados", async () => {
+test("4-22 destino no recibe referencias de equipamiento y conserva flags exactas (ST-H1)", async () => {
   const a = makeActor("a22", [{ id: "p", name: "P", quantity: 1 }]); const b = makeActor("b22");
   const plan = await planFor(readySession(a, b, [offer(a.items[0], 1)]), [a, b]);
   assert.equal(plan.entries[0].incomingData.system.equipado, false); assert.equal(plan.entries[0].incomingData.system.slot, "");
