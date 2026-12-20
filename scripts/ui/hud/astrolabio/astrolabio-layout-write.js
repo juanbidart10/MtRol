@@ -58,8 +58,9 @@ export function buildAstrolabioLayoutUpdate({ identity, change } = {}) {
       update[`${prefix}.scale`] = clampAstrolabioScale(change.scale);
       break;
     case "lock":
-      if (!Object.hasOwn(change, "lock")) throw invalidChange("lock requerido");
-      update[`${prefix}.lock`] = change.lock === true;
+      // B-R2-04: solo booleanos; cualquier otro valor se rechaza sin payload.
+      if (typeof change.lock !== "boolean") throw invalidChange("lock requiere booleano");
+      update[`${prefix}.lock`] = change.lock;
       break;
     default:
       throw invalidChange(`tipo ${String(change?.kind)}`);
@@ -67,10 +68,20 @@ export function buildAstrolabioLayoutUpdate({ identity, change } = {}) {
   return Object.freeze({ userId, update: Object.freeze(update) });
 }
 
-/** Revalida al confirmar: cualquier cambio de usuario o actor cancela el gesto (cero escrituras cruzadas). */
+/**
+ * Revalida al confirmar (B-R2-03): valida el patrón estricto de usuario y actor, capturados y actuales, y luego
+ * la igualdad. Cualquier fallo cancela el gesto (cero escrituras cruzadas).
+ * @returns {{ok:true} | {ok:false, reason:"IDENTITY_UNAVAILABLE"|"INVALID_IDENTITY"|"USER_CHANGED"|"ACTOR_CHANGED", field?:string}}
+ */
 export function revalidateAstrolabioLayoutIdentity(captured, current) {
   if (!captured || !current || typeof captured !== "object" || typeof current !== "object") {
     return { ok: false, reason: "IDENTITY_UNAVAILABLE" };
+  }
+  for (const [source, identity] of [["captured", captured], ["current", current]]) {
+    for (const field of ["userId", "actorId"]) {
+      const value = identity[field];
+      if (typeof value !== "string" || !DOCUMENT_ID.test(value)) return { ok: false, reason: "INVALID_IDENTITY", field: `${source}.${field}` };
+    }
   }
   if (current.userId !== captured.userId) return { ok: false, reason: "USER_CHANGED" };
   if (current.actorId !== captured.actorId) return { ok: false, reason: "ACTOR_CHANGED" };

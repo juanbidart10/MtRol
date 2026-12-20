@@ -35,7 +35,8 @@ export function pxToNormalized(px, free) {
 
 /**
  * Calcula la colocación del contenedor 1280 × 400.
- * s = min(escala preferida, (ancho − 8)/1280, alto útil/400)  (AST-F1-03).
+ * s = min(escala preferida, horizontal, alto útil/400), horizontal = max((ancho − 8)/1280, min(ancho/1280, 0,5))
+ * (AST-F1-03 + B-R2-02: margen flexible).
  * Difiere de place() de la maqueta en dos puntos aprobados por Dirección (20/12/2026):
  *  - la preferencia no se multiplica por ancho/1280: solo se reduce si es imprescindible para caber;
  *  - el alto útil es el real entre insets (sin mínimo inventado de 100 px): nunca invade las barras.
@@ -50,11 +51,11 @@ export function computeAstrolabioPlacement({ viewport, insets, scale, x, y } = {
   const room = Math.max(0, height - insetTop - insetBottom);
   const requestedScale = clampAstrolabioScale(scale);
   const { width: baseWidth, height: baseHeight } = ASTROLABIO_BASE_SIZE;
-  const fitted = Math.min(
-    (width - ASTROLABIO_HORIZONTAL_GUTTER) / baseWidth,
-    room / baseHeight,
-    requestedScale
-  );
+  // B-R2-02: margen horizontal flexible. Con margen si entra; si no, hasta 0,5 sin margen cuando
+  // 640 px caben físicamente; por debajo, el ancho completo (reducción solo por insuficiencia real).
+  const withGutter = (width - ASTROLABIO_HORIZONTAL_GUTTER) / baseWidth;
+  const horizontal = Math.max(withGutter, Math.min(width / baseWidth, ASTROLABIO_SCALE_MIN));
+  const fitted = Math.min(horizontal, room / baseHeight, requestedScale);
   const effectiveScale = Math.max(0, fitted);
   const scaledWidth = baseWidth * effectiveScale;
   const scaledHeight = baseHeight * effectiveScale;

@@ -9,12 +9,13 @@ const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Saneado INYECTIVO (Q-A9/T7b): [A-Za-z0-9-] se conserva; cualquier otro carácter, incluido "_", se codifica
 // como `_<hex>_`. Así dos appIds distintos nunca producen el mismo prefijo de ids.
 const encodeAppId = appId => {
-  const text = String(appId ?? "");
-  if (!text) return "astrolabio";
+  // B-R2-01: appId obligatorio (vacío/ausente compartiría prefijo entre aplicaciones).
+  if (typeof appId !== "string" || !appId) throw new TypeError("astrolabioSvg: appId obligatorio (texto no vacío)");
+  const text = appId;
   return text.replace(/[^A-Za-z0-9-]/gu, char => `_${char.codePointAt(0).toString(16)}_`);
 };
 const assertIndex = (value, name) => {
-  if (!Number.isInteger(value) || value < 0) throw new TypeError(`astrolabioSvg: ${name} debe ser un entero ≥ 0`);
+  if (!Number.isSafeInteger(value) || value < 0) throw new TypeError(`astrolabioSvg: ${name} debe ser un entero seguro ≥ 0`);
 };
 
 /** Sufijo seguro por instancia: `<appId codificado>-<n>`. `n` lo aporta el llamador (sin contador module-level). */
@@ -42,6 +43,10 @@ export function instantiateAstrolabioSvg(svgText, suffix) {
   const ids = [...svgText.matchAll(/(?<![\w:-])id="([^"]+)"/g)].map(match => match[1]);
   if (!ids.length) return svgText;
   const renamed = Object.fromEntries(ids.map(id => [id, `${id}-${suffix}`]));
+  // B-R2-01: ningún id renombrado puede coincidir con un id real del mismo SVG (rechazo explícito).
+  for (const id of ids) {
+    if (ids.includes(renamed[id])) throw new TypeError(`instantiateAstrolabioSvg: colisión de id «${renamed[id]}» con un id real`);
+  }
   const alternatives = ids.map(escapeRegExp).sort((a, b) => b.length - a.length).join("|");
   const idPattern = new RegExp(`(?<![\\w:-])id="(${alternatives})"`, "g");
   const urlPattern = new RegExp(`url\\(\\s*(['"]?)#(${alternatives})\\1\\s*\\)`, "g");
