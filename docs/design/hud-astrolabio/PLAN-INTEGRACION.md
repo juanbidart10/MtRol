@@ -254,3 +254,287 @@ Numeración de tests: `T1`…`T12` = sección 6.1; `T13+` = nuevos de este delta
 | 2 | + pestañas/bancos (D-02, T17–T19), overlays D-10, D-08 (T33–T34), D-13 (T37), conservación vs 9 capturas. |
 | 3 | + layout D-04 (T20–T25), retrato/asa D-06 (T26–T28), Dharma D-07 (T29–T32, tras resolver B-07a…e), HUD-02/D-01 (T13–T16), oculto D-09 (T35–T36), T38. |
 | 4 | + paquete UAT (3 personajes) y check de empaquetado D-12 en PR propio MASTER (no mezclado con el HUD). |
+
+---
+
+## Delta R2 · QA preventiva R1 de Codex (AST-01…AST-09, Q-A1…Q-A11) · 20/12/2026
+
+Fuente única: dictamen íntegro de Codex sobre `83d0997`, publicado por Dirección en PR #25 (`issuecomment 7880882133`). Veredicto de origen: Fases 0/1 `PREVENTIVE_QA_PASS`; Fases 2/3/4 y D-12 `CHANGES_REQUIRED`. Este delta **es solo documental**: no reescribe §1–§7 ni el Delta R1, los enmienda por referencia. Si difieren, **prevalece R2 sobre R1 y R1 sobre el cuerpo**. No toca arte, geometría 1280 × 400 ni las 9 referencias (inmutables). No autoriza fases 2–4.
+
+Numeración: `Txx` = R1; sufijos nuevos (`T15a`…, `T20p`…) = R2. «p» = parte pura (Fase 1).
+
+### R2.0 · Fase 1 (estado, no se modifica)
+- **PR #26** `wave3/astrolabio-f1` queda **congelado en `e148910`** (RED `254a814`, CI `50535737216`, 2047/0) para la QA de implementación independiente de Codex.
+- Las pruebas puras que Codex adelantó (Q-A9, Q-A10, Q-A11) van en un **incremento apilado aparte**, **PR #27** `wave3/astrolabio-f1-r2` (base `e148910`, RED `bdb35c0`, GREEN `32e1d49`). #27 contiene:
+  - T4d (Q-A10).
+  - T7b, que reproduce un **defecto real**: `astrolabioSvgSuffix` colisionaba con appIds distintos (`app.1`/`app_1`). Se corrige con un saneado inyectivo.
+  - T7c (Q-A9: dos HUD × 10 ranuras × 2 rerenders).
+  - T20p/T21p (Q-A11: identidad, ruta y payload).
+  
+  En el RED se distingue **DEFECTO** (T7b) de **AUSENCIA** (resto). La AUSENCIA se acredita con una aserción sobre la exportación; no hay errores de import. #27 modifica 2 expectativas del T7 propio de #26 que fijaban la salida colisionante, y eso requiere ack.
+- **T6b** (cooldown sin duración → sin arco) ya está en #26.
+- **T4d contra el motor real** (`describeAction`, #22) se repite en Fase 2 (ver AST-04).
+
+### AST-01 · Persistencia interrumpida (ALTO · Q-A1 · bloquea Fase 3)
+**Se mantiene el esquema** `flags.mtrol.actionHud.layout.<actorId>` y la conversión legada solo en lectura (D-04). Se amplían las garantías de escritura.
+
+**Evidencia.** `action-hud-app.js:111–129` (#23 `4fbdd77`) enlaza `pointercancel` al mismo `up`, que llama a `savePosition`. Un gesto cancelado persiste. **Se corrige en Fase 3**: el arrastre del Astrolabio no reutiliza ese manejador.
+
+**Contrato del gesto.** Máquina de estados local de la app: `idle → dragging → (commit | cancel) → idle`.
+1. **`pointerdown`.** Se captura la identidad `{userId, actorId}` con `captureAstrolabioLayoutIdentity`. Se guarda el layout de origen y el `pointerId`, y se hace `setPointerCapture`. Si `lock:true` no hay transición.
+2. **`pointermove`.** Solo hay preview visual (`computeAstrolabioDragPosition`). **0 escrituras.**
+3. **`pointerup`** del mismo `pointerId`:
+   - Primero, `revalidateAstrolabioLayoutIdentity(capturada, actual)`.
+   - Si da `ok` y hubo desplazamiento por encima del umbral de clic (T27), se construye `buildAstrolabioLayoutUpdate({kind:"position"})` y se hace **1 escritura**.
+   - Si no da `ok`: cancelación sin escritura.
+4. **`pointercancel`**, o **`lostpointercapture` sin `pointerup` previo.** Cancelación: **0 escrituras** y se restituye visualmente el layout de origen.
+5. **Cambio de actor controlado, cierre, `_onClose` o rerender durante el arrastre.** Cancelación, más limpieza de listeners y del estado temporal. Nunca se escribe en el actor nuevo.
+6. **Escritura fallida.** Se notifica el error (`notify.warn`), se relee el flag y se re-renderiza con lo persistido. Nunca se reintenta con datos viejos.
+7. **`resize`.** Solo se recoloca visualmente con `computeAstrolabioPlacement` desde el layout normalizado. **0 escrituras automáticas.**
+
+**Escrituras acotadas por campo.**
+- Cada operación escribe **solo sus claves punteadas**: posición → `x,y`; escala → `scale`; bloqueo → `lock`. Es `User#update` con claves `flags.mtrol.actionHud.layout.<id>.<campo>`, y nunca un `setFlag` del objeto completo.
+- Una posición obsoleta no pisa la escala ni el bloqueo cambiados por otro cliente.
+- Con el mismo campo en dos clientes del mismo usuario rige la **última confirmación válida recibida**. Es una limitación documentada: Foundry no ofrece CAS sobre flags de User y **no se afirma ninguna garantía CAS**.
+
+**Regresión.**
+- Puras (Fase 1, #27): T20p, T21p.
+- Fase 3:
+  - T20 (`pointermove` × N → 0; `pointerup` → 1).
+  - T20b (`pointercancel` → 0 + restitución).
+  - T20c (`lostpointercapture` → cancelación).
+  - T20d (cambio de actor durante el arrastre → 0 escrituras en A y en B).
+  - T20e (cierre/rerender → sin listeners ni estado residual).
+  - T20f (dos clientes del mismo usuario: posición de C1 + escala de C2 → ambos campos sobreviven).
+  - T20g (escritura rechazada → error observable + relectura).
+  - T20h (`resize` → 0 escrituras).
+  - T21 a T25 sin cambios.
+
+### AST-02 · Atajos y conflictos efectivos (ALTO · Q-A2/Q-A5 · bloquea Fases 3 y 4)
+T15 se **divide**. La fuente efectiva en integración es `game.keybindings` (API v14 `ClientKeybindings`: `get`, `actions`, `bindings`, `activeKeys`). Se mantienen `PRIORITY`, el guard de formularios y la prohibición de listeners globales.
+- **T15a.** Snapshot estático de los defaults DEC-07 (1–0, Alt+1/2/3, `[`/`]`, Alt+H).
+- **T15b.** Lectura del registro efectivo vía `game.keybindings.get("mtrol", acción)` y `bindings`/`actions`. Doble en Fase 3; real en UAT.
+- **T15c.** Clasificación: toda coincidencia con un control del núcleo debe figurar en `ACTION_HUD_CORE_KEYBINDING_CONFLICTS` (`action-hud-constants.js:100–105`). Son los conflictos **permitidos** por DEC-07/HUD-F07: 1–0 con «Activate Hotbar Slot», Alt+1/2/3 con «Swap to Hotbar Page», `[`/`]` con «Send Canvas Objects to Back/Front».
+- **T15d.** Cualquier coincidencia nueva no listada falla.
+- **T15e.** Reasignación, múltiples bindings, binding vacío (placa vacía, T13) y modificadores.
+- **T15f.** Ningún preset opcional (Q–P/F1–F10) modifica `editable` de controles ajenos ni del propio sistema sin una acción explícita del usuario en «Configurar controles».
+
+T16 sigue igual (sin `keydown` global nuevo).
+
+**El retorno `false` solo prueba el no consumo.** El despacho nativo se certifica en UAT (AST-07).
+
+### AST-03 · Dharma vinculado al personaje (ALTO · Q-A4 · bloquea Fase 3)
+**Decisión aprobada (Dirección):** el disparador es el **medallón central**. Se usa el **selector nativo de dados** (`_onPrepareDharma` y su confirmación/cancelación, intactos). El **estado preparado queda vinculado al personaje**, con **cancelación segura**. La ranura utilitaria `BURN_DHARMA` se conserva (B-07c) y comparte controlador y estado con el panel.
+
+**Evidencia.** En `action-hud-controller.js:70–72, 136–162` (#23), `dharmaArmed` es un booleano de sesión. `activateSlot` vuelve a resolver el actor y consume el armado de cualquier actor. Secuencia adversarial (Codex): armar en A → cambiar a B → activar una competencia de B → Dharma aplicado a B.
+
+**Contrato.**
+1. **Un único estado transitorio**: `dharmaArmed = null | { actorUuid, userId, armedAt }`. Nunca se persiste. `toggleDharma` lo crea con el actor controlado actual.
+2. **Consumo.** `activateSlot` usa `dharma: true` solo si `dharmaArmed.actorUuid === actor.uuid` y `userId === game.user.id`. En cualquier otro caso se **desarma** sin aplicar y sin gasto (`notify.info` con motivo) y la activación sigue **sin** Dharma. Además se exige una confirmación explícita (cambio de actor = la intención no se traslada).
+3. **Invalidación** (desarma, 0 efectos de juego):
+   - cambio de actor controlado;
+   - pérdida de permiso `OWNER`;
+   - HUD oculto, desactivado o cerrado;
+   - `_onClose`;
+   - borrado del actor;
+   - cambio de usuario.
+4. **Cancelación del selector nativo** → desarmado sin gasto (ya cubierto por `_onPrepareDharma`, se verifica con espía).
+5. **Doble entrada.** Activar una ranura mientras el panel está abierto o con el foco dentro → no ejecuta. `slotLockKey` sigue siendo el guard de doble activación.
+6. `aria-pressed` en el medallón y en la ranura `BURN_DHARMA` reflejan el mismo estado.
+
+**Panel (B-07b/B-07d, OK condicionado por Codex).**
+- **Ubicación.** Popover propiedad de la **misma** `MtrolActionHudApp`, visualmente externo y anclado al medallón. Se posiciona con coordenadas efectivas del viewport (`getBoundingClientRect` del medallón escalado).
+- **Volteo.** Abre arriba si hay espacio y voltea abajo si no. Se ajusta horizontalmente a los bordes.
+- **Composición y delegación.** No altera la composición 1280 × 400. Usa la delegación de eventos de ApplicationV2 existente. No crea una segunda instancia del controlador. No depende de `overflow:visible` sin demostrar recorte y stacking en Foundry: queda como un nodo propio de la app fuera del contenedor escalado.
+- **Escape.** Solo se consume con el panel abierto y el foco dentro. Restaura el foco al medallón. Fuera del panel se conserva el comportamiento de Foundry. Con el selector nativo abierto, manda su propia gestión de Escape.
+- **Foco.** Tab confinado al panel mientras está abierto. Se cierra y limpia al ocultar, destruir o cambiar de actor, y el foco se restaura.
+- **Guard.** El guard de `action-hud-key-guard.js:24–53` cubre formularios, no botones. Por eso las ranuras se suprimen **explícitamente** mientras el panel tiene el foco (`panelOpen && panel.contains(activeElement)` → `activateSlot` devuelve `false` sin consumir).
+- **Hit-testing (B-07e).** Es geométricamente OK: hay 8 px entre medallón y retrato, 4 px a escala 0,5. Se exigen pruebas de centro, extremos y separación, y paso de eventos al canvas fuera de los controles.
+
+**Regresión (Fase 3):**
+- T29–T32 de R1.
+- T31b: armar A → cambiar a B → activar B → sin Dharma, desarmado, aviso.
+- T31c: pérdida de permiso, ocultar, cerrar o rerender → desarmado.
+- T31d: doble entrada con el panel abierto → 0 activaciones.
+- T31e: cancelar el selector nativo → 0 gasto.
+- T31f: medallón y ranura comparten estado (`aria-pressed` igual).
+- T30b: hit-testing de centro, bordes y gap de 8 px, y eventos fuera de los controles llegan al canvas.
+
+### AST-04 · Cooldown estructurado (ALTO · Q-A11 · bloquea Fase 2)
+**Evidencia.**
+- `action-description.js:267–275` (#22) entrega `cooldown {configured, roundsRemaining, availableAtRound, available}`.
+- `action-hud-actions.js:464–490` lo convierte en **texto** del tooltip.
+- `describe()` (`:635–683`) devuelve solo `available`, `unavailableReason` y `fields`.
+- `controller.js:232–249` no expone `configured`/`roundsRemaining`.
+
+El plan presuponía un dato que no llega, y `action-hud-actions.js` figuraba en «NO tocar».
+
+**Canal declarado (propuesta; requiere autorización acotada, DEC-R2-AST04).** Se hace una **proyección aditiva** en el resultado de `describe()` de `action-hud-actions.js`:
+- Campo `structured: Object.freeze({ cooldown: {configured, roundsRemaining, available} | null })`.
+- Se copia **del mismo `read`** (`describeAction`) que ya alimenta el tooltip.
+- `null` en las rutas sin lectura del motor (atributo sin motor, utilidades, consumibles sin cooldown).
+
+**Restricciones.**
+- Sin recalcular reglas.
+- Sin parsear textos traducidos.
+- Sin cambiar `fields`, el texto del tooltip, el flujo de ejecución ni `action-hud-engine.js`.
+
+El controlador agrega `cooldown` al contexto de la ranura y el Astrolabio aplica `computeAstrolabioCooldownArc` (Fase 1).
+
+**Regresión (Fase 2):**
+- **T6c.** Paridad: `structured.cooldown` es deep-equal al subconjunto de `describeAction(...).cooldown` para las mismas entradas.
+- **T6d.** Snapshot de `fields` y del tooltip sin cambios antes y después (ninguna aserción existente de `hud-01-*`/`hud-visual` se modifica).
+- T6b, T9, T12 y T12b sobre el contexto real.
+- **T4d-motor.** Repetir T4d con `describe()` real: el override no cambia `structured`, `fields` ni los argumentos de `service.activate`.
+
+**Si Dirección no autoriza tocar `action-hud-actions.js`:** el arco no se dibuja nunca (D-10 «sin duración calculable») y solo se muestra el candado. Es una degradación documentada, no un PASS de la paridad del arco.
+
+### AST-05 · Nombres por defecto y personalizados (MEDIO · bloquea Fase 2)
+**Evidencia.**
+- `action-hud-model.js:37–39, 59–68`: `normalizeBankLabel` convierte la ausencia en `defaultBankLabel(index)` («Banco N»).
+- `action-hud-storage.js:39–44` persiste esa etiqueta generada en cada escritura.
+- Hoy es imposible distinguir un default de una etiqueta explícita igual.
+
+**Corrección.**
+- El modelo conserva la ausencia: `bank.label = null` cuando no hay etiqueta explícita, y `bank.labelSource = "default" | "custom"`.
+- El default se resuelve **por índice en presentación**: 0 → «Combate», 1 → «Competencias», 2 → «Utilidades» (i18n es/en).
+- La escritura persiste `label: null` para defaults.
+- `renameBank("")` o «Restablecer nombre» vuelven a `null`.
+- Las etiquetas explícitas se preservan **aunque coincidan** con un nombre anterior o default.
+
+**Configuración histórica.** Las etiquetas «Banco N» ya persistidas por normalización **son indistinguibles** de una elección del usuario, así que se **preservan tal cual** (criterio de Codex: no hay heurística). El usuario las restablece con «Restablecer nombre». La consecuencia UX (quien ya usó el HUD sigue viendo «Banco N») queda para Dirección en DEC-R2-AST05.
+
+**Regresión (Fase 2):**
+- T17: sin etiqueta → default por índice; con etiqueta → escapada y truncada a 24.
+- T17b: histórico con «Banco 1» → se preserva, `labelSource:"custom"`.
+- T17c: etiqueta explícita igual al default → se preserva como `custom`.
+- T17d: restablecer → `null` y default.
+- T17e: ida y vuelta storage → `null` sigue siendo `null`.
+- T18 y T19 sin cambios.
+
+Toca `action-hud-model.js`/`action-hud-storage.js` (#15) solo en la normalización de etiquetas, con tests nuevos. Las aserciones existentes no se modifican; si alguna fija «Banco N» como persistido, se reporta para ack antes de cambiarla.
+
+### AST-06 · Accesibilidad a escala mínima (MEDIO · Q-A8 · bloquea la aceptación de Fase 2 y la UAT)
+**Evidencia.** `geometria.json:66–92`: ajustes y visibilidad miden 38 × 38. A escala 0,5 quedan en 19 × 19, con centros a 22 px (menos que el mínimo AA de 24 × 24, WCAG 2.5.8).
+
+**Corrección sin mover el arte.**
+- La **superficie efectiva** de cada control es una caja transparente centrada de `max(38, ⌈24 / s⌉)` px lógicos, de modo que mida ≥ 24 px CSS a la escala efectiva `s`.
+- Si dos superficies efectivas se solapan, se aplica la **excepción de espaciado de 2.5.8**: círculos de 24 px centrados sin intersección. Si tampoco se cumple, una **alternativa equivalente accesible**: los mismos comandos en el panel de ajustes del medallón y por atajo (Alt+H).
+- El medallón (57 × 57 → 28,5 px) cumple AA.
+- AAA (44 px) no es objetivo de este lote; queda declarado.
+
+**Estados textuales.**
+- Cada ranura tiene un nombre accesible.
+- `aria-disabled` y `aria-describedby` → motivo del bloqueo (`availability.humanReason`).
+- El cooldown restante va en texto accesible («Enfriamiento: 2 de 3 rondas»), no solo como arco.
+- El medallón tiene `aria-pressed` (Dharma armado), `aria-expanded` y `aria-controls` (panel).
+- El foco se recupera tras el rerender, por `data-slot-index`.
+- La navegación alternativa al arrastre es la asa con flechas + Enter (T28).
+- El contraste del texto y del foco visible se mide sobre las 3 familias.
+
+**Un candado puramente visual no acredita accesibilidad.**
+
+**Regresión.**
+- **T28b** (Fase 1 puro, posible): `astrolabioHitTarget(scale)` ≥ 24 px CSS para ajustes, visibilidad y medallón en s ∈ {0,5; 1; 1,3}.
+- Fase 2: T28, T30 y una matriz de accesibilidad estructural (roles/ARIA por estado).
+- UAT (AST-07): pasada con lector de pantalla.
+
+### AST-07 · UAT vinculante (ALTO · Q-A5 · bloquea el cierre de Fase 4)
+La UAT pasa de «matriz descriptiva» a **gates explícitos**, ejecutados en Foundry real y aislado (PLAT-01A, nunca un mundo de producción). Los dobles no certifican el despacho de teclado, foco ni macros. Cada fila es **PASS/FAIL/BLOCKED** con versión de Foundry, SHA y evidencia. **Ningún BLOCKED pasa a PASS por excepción documental.**
+
+| # | Contexto | HUD | Macro/acción nativa |
+| --- | --- | --- | --- |
+| U1 | Visible, ranura asignada y aplicable | 1 | 0 |
+| U2 | Visible, ranura vacía | 0 | 1 (macro del número) |
+| U3 | Oculto | 0 | 1 |
+| U4 | Desactivado (`actionHudEnabled=false`) | 0 | 1 |
+| U5 | Sin actor válido | 0 | según el núcleo |
+| U6 | Observer | 0 | según el núcleo |
+| U7 | Escribiendo en un formulario/chat | 0 | sin activación accidental (el carácter se escribe) |
+| U8 | Alt+H con el HUD oculto | reabre | sin acción de ranura; el foco no queda atrapado |
+| U9 | Alt+1/2/3 con el HUD visible / oculto | cambia banco / 0 | 0 / cambia página de hotbar |
+| U10 | `[`/`]` con el HUD visible / oculto | cicla banco / 0 | 0 / orden de objetos del canvas |
+| U11 | Bindings reasignados en «Configurar controles» | según el binding nuevo | la tecla vieja vuelve al núcleo |
+
+**Dharma real:**
+- D1: armar en el medallón → el selector nativo abre en la siguiente activación del mismo personaje.
+- D2: cancelar → 0 gasto.
+- D3: armar en A y cambiar a B → sin Dharma en B.
+- D4: Escape con el panel abierto o con el selector nativo.
+- D5: lector de pantalla sobre una ranura bloqueada, el cooldown, el medallón y la recuperación de foco.
+
+**Roles.** Owner, GM y Observer, con 3 personajes (físico, mágico, híbrido) más uno neutral si se dispone. Se usa una **macro de control** en la hotbar para observar el despacho nativo, junto con cancelación del arrastre, cambio de personaje durante el arrastre y el armado.
+
+**Preparar el procedimiento: GO documental condicionado. Ejecutar: BLOCKED** hasta la autorización de Dirección.
+
+### AST-08 · Integridad del paquete (ALTO · Q-A7 · bloquea empaquetado y publicación; no bloquea Fase 1)
+D-12 sigue siendo un **PR independiente de MASTER**, previo al release y fuera de las fases del HUD. Reemplaza el punto 2–4 del check D-12 de R1:
+1. **Construcción reproducible.** `build-package.mjs --sha <commit>` lee los bytes **del árbol Git del commit fijado**: `git ls-tree -r <sha>` + `git cat-file blob`, nunca el working tree. Si el SHA no se indica o no resuelve, falla.
+2. **Igualdad exacta.** Las entradas normalizadas del ZIP son **iguales** al manifiesto runtime esperado (no basta un superconjunto). Se rechazan duplicados, rutas ambiguas (`..`, absolutas, `\`, mayúsculas/minúsculas colisionantes), archivos inesperados y dependencias ausentes.
+3. **Allowlist completa.** Incluye todo lo que `system.json` y las plantillas o estilos referencian hoy (entrypoint `esmodules`, `styles`, `languages`, `packs` si aplica, `templates/**`, `assets/**` en uso), no solo lo del Astrolabio.
+4. **El test prueba el ZIP real.** `tests/release-package-contents.test.mjs` construye el ZIP en un directorio temporal y lo inspecciona. Comprueba:
+   - manifiestos y entrypoint;
+   - Handlebars, scripts, estilos y `lang`;
+   - los 37 assets del Astrolabio con su SHA-256;
+   - las dependencias runtime previas;
+   - la **ausencia** de `docs/design/**`, de las 9 PNG de `referencia/`, de `MT-HUD-Interactivo.html`, de ZIP anidados, de actas y de `tools/qa/`.
+   
+   Casos RED: archivo sobrante, recurso ausente, ZIP anidado, contenido divergente del commit (bytes del working tree ≠ blob).
+5. **Registro.** SHA del código, SHA-256 del ZIP, tamaño e inventario en el handoff. **No sube nada.** Release y adjunto: solo Juan/Bauti (D-11).
+
+### AST-09 · Representación del apilado (BAJO · no bloquea)
+Se corrige la condición 1 de R1. #15 y #22 **no** son una cadena: son ramas paralelas con ancestro común `ee7ed4d`, y #23 las reúne.
+```
+#15 HUD-01 ──────────┐
+                     ├── #23 HUD-VISUAL ── #25 Astrolabio (plan)
+#22 HUD-ENGINE-API ──┘
+develop dd9a226 ── #26 Fase 1 (e148910) ── #27 Fase 1 R2
+```
+#26/#27 parten de `develop` y no dependen de #15/#22/#23. El orden de integración recomendado por Dirección no cambia.
+
+### Respuestas Q-A1…Q-A11 incorporadas
+| Q | Codex | Dónde queda |
+| --- | --- | --- |
+| Q-A1 | CAMBIO | AST-01 |
+| Q-A2 | CAMBIO | AST-02 (T15a–f) |
+| Q-A3 | OK | R2.1 (comparación visual) |
+| Q-A4 | CAMBIO | AST-03 (B-07a–e resueltos) + AST-06 |
+| Q-A5 | CAMBIO | AST-02 + AST-07 (U1–U11) |
+| Q-A6 | OK | T27 obligatorio: clic sin desplazamiento → no abre ficha, no ejecuta, 0 escrituras; arrastre válido → 1; bloqueado → 0. Abrir ficha queda diferido. |
+| Q-A7 | CAMBIO | AST-08 |
+| Q-A8 | CAMBIO | AST-06 |
+| Q-A9 | OK | Capas: función pura (SVG), plantilla (estructura), `_onRender` (inserción DOM/listeners locales), motor (reglas). T7b/T7c en #27. En Fase 2 se suma T7d: 2 HUD montados + rerender consecutivo → sin nodos ni listeners duplicados ni referencias a instancias previas. T9/T32: cero efectos de juego (preferencias, consumos, Dharma, sockets, notificaciones, tiradas, tarjetas). |
+| Q-A10 | CAMBIO | T4d en #27 (puro) + T4d-motor en Fase 2 (AST-04) |
+| Q-A11 | CAMBIO | R2.2 (pruebas por fase) |
+
+### R2.1 · Comparación visual (Q-A3, adoptada)
+- **Geometría lógica:** 0 px de desviación respecto de `geometria.json`.
+- **Orden de pintura:** coincidencia exacta.
+- **Condiciones de captura:** 1280 × 400, escala 1, DPR 1.
+- **Métrica:** CIEDE2000. Un píxel queda fuera de tolerancia si **ΔE00 > 3**.
+- **Límite por captura:** **≤ 0,5 %** de píxeles fuera de tolerancia (≤ 2 560 px).
+- **Cobertura:** 9/9 capturas obligatorias.
+- **Entorno fijado:** navegador (Chromium de Playwright, versión registrada), fuentes, datos, animaciones desactivadas (`prefers-reduced-motion` + sin transiciones), fondo y rasterización.
+
+Las diferencias aprobadas (p. ej. placas DEC-07 frente a Q–P de la maqueta) se excluyen con **regiones declaradas antes** de ejecutar. Un elemento ausente, un icono equivocado o una pieza desplazada es **FAIL** aunque el global quede bajo el 0,5 %. El análisis va en un script reproducible versionado con la evidencia. **El umbral ΔE00 = 3 es recomendación de QA y requiere ratificación de Dirección (DEC-R2-VIS).**
+
+### R2.2 · Pruebas por fase (Q-A11, reemplaza la tabla «Fases tras R1»)
+| Fase | Pruebas |
+| --- | --- |
+| 0 | Contratos, decisiones, límites y ownership. |
+| 1 | T1–T7, T4b–d, T6b, T22–T23 (#26) + T4d, T7b–c, T20p–T21p (#27) + T28b (hit-target puro, si se autoriza). |
+| 2 | T8–T12, T12b, T6c–d, T4d-motor, T7d, T17–T19 (+T17b–e), T33–T34, T37, 9 capturas (R2.1), accesibilidad estructural. |
+| 3 | T13–T16 (T15a–f), T20–T32 (T20b–h, T30b, T31b–f), T35–T36, T38, concurrencia, cancelación, identidad Dharma. |
+| 4 | UAT U1–U11 y D1–D5 en Foundry real (BLOCKED hasta autorización). |
+| D-12 | PR independiente con prueba del ZIP real (AST-08). |
+
+Los RED distinguen **DEFECTO** reproducido de **AUSENCIA**. Un error de importación no basta como demostración.
+
+### Decisiones nuevas para Dirección (no se resuelven unilateralmente)
+- **DEC-R2-AST04.** Autorizar el toque acotado de `action-hud-actions.js` (solo la proyección aditiva `structured.cooldown` en `describe()`). Si no se autoriza, no hay arco.
+- **DEC-R2-AST05.** Las etiquetas «Banco N» históricas se preservan (sin heurística) y se ofrece «Restablecer nombre».
+- **DEC-R2-VIS.** Ratificar ΔE00 > 3 / 0,5 % / 2 560 px.
+- **DEC-R2-ID.** Las funciones del Astrolabio exigen id de documento de 16 alfanuméricos (formato `randomID` de Foundry). `isValidDocumentId` de #15 acepta `[A-Za-z0-9_-]{1,64}`. Se propone mantener el estricto en la subclave de layout; un actor con id fuera del formato no persiste layout y usa el default sin error.
+
+### Estado
+`DELTA_R2_READY_FOR_PREVENTIVE_QA` (documental). Fases 2–4: **NO-GO** hasta el PASS preventivo de este delta y la autorización de Dirección. Sin merges, sin `main`, sin release.
