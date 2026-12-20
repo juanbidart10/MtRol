@@ -573,3 +573,150 @@ Fuente: comentarios de Dirección en PR #25 (`issuecomment 7881192721`) y PR #27
 - **#26:** sigue congelado en `e148910` (ningún test de #26 cambia fuera de #27).
 - **#27:** BASE `e148910`, RED `bdb35c0` + `1208fe1`, GREEN = HEAD `1229890`. Suite local 2070/2069/0/1.
 - **#25:** este delta (HEAD del PR).
+
+---
+
+## Delta R2.2 · Corrección doble gate R3 (20/12/2026)
+
+**Fuentes:**
+- Informe de Codex «DOBLE GATE R2 — CHANGES_REQUIRED» sobre #25 `de24957` / #27 `1229890`.
+- Decisiones de Dirección del 20/12 (PR #25 `issuecomment 7889147411`).
+- Brief MASTER R3.
+
+**Alcance:** exclusivamente A-R2-01…05. Lo que ya tuvo PASS no se toca, y el arte, la geometría, las referencias y el motor no cambian. Donde difieran, **R2.2 prevalece** sobre R2.1, R2 y R1. Las Fases 2–4 siguen en NO-GO.
+
+### A-R2-01 · Persistencia: relectura, deriva y cancelación por bloqueo remoto
+Reemplaza el punto 3 y el párrafo «Escrituras acotadas por campo» de AST-01.
+
+**Al iniciar el gesto (`pointerdown`):**
+- Se captura `{userId, actorId}` (patrón `^[A-Za-z0-9]{16}$`, `captureAstrolabioLayoutIdentity`).
+- Se captura un **snapshot** del layout persistido `{x,y,scale,lock}`, leído del flag del User en ese momento.
+
+**Al confirmar (`pointerup` válido), en orden y sin `await` intermedios innecesarios:**
+1. `revalidateAstrolabioLayoutIdentity(capturada, actual)`. Tiene que dar `ok`; si no, se cancela con 0 escrituras.
+2. **Relectura** del flag del User actual (`user.getFlag("mtrol", astrolabioLayoutFlagPath(actorId))`), solo de los campos que afecta la operación más `lock`.
+3. **Comparación contra el snapshot.**
+   - Si `lock` pasó a `true` en otro cliente, se **aborta** con el diagnóstico `ASTROLABIO_LAYOUT_LOCKED_REMOTELY` y se restituye la vista desde la relectura.
+   - Si un campo afectado difiere del snapshot (otro cliente lo cambió), se **aborta** con el diagnóstico `ASTROLABIO_LAYOUT_DRIFT {field, expected, observed}`. Se ofrece **«Releer y reintentar»**: la vista se recoloca con lo releído y el usuario repite el gesto. **Nunca se sobrescribe en silencio.**
+   - Los campos no afectados no se comparan ni se escriben.
+4. Si no hay deriva, **1 escritura granular**: `User#update` solo con las claves punteadas confirmadas (`buildAstrolabioLayoutUpdate`).
+5. Si la escritura falla, aparece un error observable, se relee y se re-renderiza.
+
+**Bloqueo activado por otro cliente durante el arrastre:** si se observa `updateUser` con `lock:true` para la misma identidad mientras el estado es `dragging`, el arrastre se **cancela** con 0 escrituras y restitución.
+
+**Cero escrituras** ante: `pointercancel`, `lostpointercapture` sin `pointerup`, cambio de actor, cierre, rerender, `resize`, deriva, bloqueo remoto o identidad inválida.
+
+**Riesgo residual (declarado).** La relectura **no es CAS ni fencing de servidor**. Foundry no ofrece compare-and-set sobre flags de User, así que entre la relectura (paso 2) y la escritura (paso 4) puede colarse otra escritura del mismo usuario desde otro cliente. Una carrera en esa ventana se resuelve como «última escritura recibida» para ese campo. Lo que reduce el riesgo:
+- la ventana es mínima (sin `await` entre la comparación y el `update`);
+- los campos son disjuntos por operación;
+- los otros campos nunca se escriben.
+
+El riesgo **no se elimina**. Corresponde a Codex fijar la cobertura y el riesgo residual aceptable.
+
+**Contratos nuevos (Fase 3):**
+- **T20i.** Deriva: el snapshot tiene `x=0.2`; un remoto escribe `x=0.7`; el `pointerup` local da 0 escrituras, `ASTROLABIO_LAYOUT_DRIFT {field:"x"}`, la vista se recoloca en 0.7 y aparece la oferta de reintento.
+- **T20j.** Bloqueo remoto: durante `dragging` llega `updateUser` con `lock:true` → cancelación, 0 escrituras y restitución. Si en lugar de eso se detecta en la relectura del `pointerup` → `ASTROLABIO_LAYOUT_LOCKED_REMOTELY` y 0 escrituras.
+- **T20k.** Sin deriva en los campos afectados, pero con `scale` cambiada remotamente: la posición se escribe (1 escritura, solo `x,y`) y `scale` remota se preserva.
+
+T20f (R2) queda subsumido por T20k.
+
+**Partes puras ya en #27:** identidad, revalidación estricta, ruta y payload. La comparación de deriva será una función pura nueva, `compareAstrolabioLayoutDrift(snapshot, reread, fields)`, de Fase 3.
+
+### A-R2-02 · Dharma FAIL-CLOSED (reemplaza el punto 2 de AST-03; corrige T31b, T31c, T31e y D3)
+**Política (Dirección 20/12):** ante cualquier incoherencia, se cancela el **armado y la activación completa**. Nunca se ejecuta sin Dharma de manera inesperada.
+
+1. **Estado transitorio único.** `dharmaArmed = null | { actorUuid, userId, armedAt }`. Lo comparten el panel del medallón y la ranura `BURN_DHARMA`, en el mismo controlador, sin duplicar la ejecución.
+2. **Consumo.**
+   - Si coinciden `actorUuid === actor.uuid`, `userId === game.user.id` y el permiso `OWNER` sigue vigente: `service.activate(..., {dharma:true})` → `_onPrepareDharma` → selector nativo. **El gasto ocurre solo tras la confirmación de dados** y las validaciones vigentes del motor (sin cambios en el motor).
+   - Si **no** coinciden (armado en A y activación en B, permiso perdido, usuario distinto): la **activación completa se cancela**. Hay 0 tiradas, 0 consumos (MP/Dharma/usos), 0 tarjetas de chat y 0 avances de turno o cooldown. Se muestra el aviso `MTROL.ActionHud.Warn.DharmaCancelledIdentity`.
+3. **Evidencia transitoria anti-gesto accidental.**
+   - Al invalidar se guarda `dharmaInvalidated = { reason, actorUuid, at }` (solo en memoria, nunca persistido).
+   - La **siguiente** activación de ranura del mismo usuario se **absorbe**: no ejecuta, muestra el aviso y limpia `dharmaInvalidated`. Así, el gesto que el usuario había pensado «con Dharma» no se reinterpreta como una acción ordinaria.
+   - `dharmaInvalidated` se limpia sin efectos por un **Escape** explícito, al volver a abrir el panel del medallón o al rearmar.
+   - **No hay expiración por tiempo**: así no depende de relojes y es determinista en las pruebas.
+4. **Cancelación del selector nativo.** Equivale a una invalidación: desarmado, 0 tiradas, 0 consumos, 0 tarjetas, 0 avances. `_onPrepareDharma` y su UI nativa no se modifican; el HUD solo observa el resultado (cancelado/confirmado) que ya devuelve el flujo.
+5. **Invalidación por cambio de actor, ocultar, cerrar, borrar el actor o cambio de usuario.** Mismo tratamiento que en el punto 3: desarmado más `dharmaInvalidated`.
+6. **Se conservan:** el medallón como disparador, el panel externo de R2/AST-03, `BURN_DHARMA` y `aria-pressed` sincronizado.
+
+**Tests corregidos (Fase 3):**
+- **T31b.** Armar en A, cambiar a B y activar una ranura de B: 0 llamadas a `service.activate`, 0 tiradas, tarjetas, consumos y avances (espías), aviso visible, `dharmaArmed=null`, `dharmaInvalidated.reason="ACTOR_CHANGED"`. La siguiente activación también se absorbe; la que viene después ejecuta normalmente.
+- **T31c.** Pérdida de permiso, ocultar, cerrar o rerender con el armado activo: desarmado más `dharmaInvalidated` y 0 efectos. Un rerender **sin** cambio de identidad **no** invalida, porque el estado vive en el controlador.
+- **T31e.** Cancelar el selector nativo: 0 tiradas, 0 consumos, 0 tarjetas, 0 avances, desarmado.
+- **T31g (nuevo).** Armar en A y activar en A con confirmación de dados: **exactamente un** consumo de Dharma y una tirada (consumo único).
+
+### A-R2-03 · Cooldown: proyección exacta (corrige AST-04 / T6c)
+Proyección aditiva en `describe()` de `action-hud-actions.js`. Es la **excepción acotada de Fase 2** autorizada por Dirección y solo se implementa tras el PASS preventivo:
+```
+structured.cooldown = {
+  configured:      read.cooldown.configured,
+  roundsRemaining: read.cooldown.roundsRemaining,
+  available:       read.cooldown.available,
+  humanReason:     read.availability.humanReason   // de availability, no de cooldown
+}
+```
+- `read` es el **mismo** resultado de `describeAction` que alimenta el tooltip. Si no hay `read` (rutas sin lectura del motor) → `structured.cooldown = null`.
+- No se parsea texto traducido, no se duplica el motor y no se cambian disponibilidad, costes, ejecución ni handlers.
+
+**Consumo en el Astrolabio:** se reutilizan las funciones puras ya existentes de Fase 1 (`astrolabio-gauges.js`), sin lógica nueva:
+- `cooldownDashOffset(structured.cooldown)` → arco o `null`.
+- `resolveSlotOverlay({ empty, cooldown: structured.cooldown, availability: { allowed: description.available, humanReason: structured.cooldown?.humanReason ?? null } })` → `empty | cooldown | lock | none`.
+
+**T6c (corregido):** para cada ranura con `read`, se comprueba que
+- `structured.cooldown.configured/roundsRemaining/available` sea deep-equal a `read.cooldown.{configured, roundsRemaining, available}`, y
+- `structured.cooldown.humanReason === read.availability.humanReason`.
+
+También comprueba que el `overlay` del contexto sea igual a `resolveSlotOverlay(...)` con esas entradas. T6d (snapshot de `fields` y tooltip sin cambios) se mantiene.
+
+### A-R2-04 · Accesibilidad (reemplaza la «Corrección sin mover el arte» de AST-06)
+La solución principal **no** son superficies superpuestas. Se conservan el arte y la geometría.
+
+1. **Visibilidad.** Alt+H (keybinding existente, reasignable) es la alternativa funcional del control de visibilidad.
+2. **Ajustes.** Se agrega el **keybinding reasignable** `mtrol.actionHudSettings`, registrado con `game.keybindings.register`.
+   - **Sin binding por defecto.** No reemplaza ni comparte ningún control reservado de Foundry: por T15c/T15d no se agrega un default nuevo en conflicto. El usuario lo asigna en «Configurar controles».
+   - Abre el panel de ajustes con el foco en su primer control.
+   - Además, el panel de ajustes es **alcanzable por Tab** desde el HUD: el orden es pestañas → ranuras → medallón → ajustes → visibilidad.
+3. **Operación completa por teclado.** Todo control del HUD es un `<button>` (o tiene `role` equivalente) con nombre accesible, `aria-pressed` o `aria-expanded` según corresponda, y foco visible sobre las 3 familias. Tab y Shift+Tab recorren los controles, Enter y Espacio activan, Escape cierra los paneles. Nada depende solo del puntero.
+4. **Etiquetas y estados.** Los de AST-06 (`aria-disabled`/`describedby` con `humanReason`, cooldown en texto, `aria-pressed`/`expanded`/`controls`).
+5. **Hit-testing documentado (sin agrandar superficies por superposición).** Tabla de tamaños efectivos y espaciado a s ∈ {0,5; 1; 1,3} para ajustes, visibilidad y medallón, con su evidencia:
+
+| Control | Lógico | A 0,5 | Centros a 0,5 | Acceso alternativo |
+| --- | --- | --- | --- | --- |
+| Ajustes | 38 × 38 | 19 × 19 | 22 px | keybinding `actionHudSettings` + Tab |
+| Visibilidad | 38 × 38 | 19 × 19 | 22 px | Alt+H + Tab |
+| Medallón | 57 × 57 | 28,5 × 28,5 | — | Tab + Enter |
+
+   Por debajo de 24 px, el cumplimiento **no se apoya** en una excepción genérica de WCAG 2.5.8. Se acredita con la alternativa funcional equivalente (teclado y lector de pantalla), que debe quedar documentada con evidencia.
+6. **Pruebas.**
+   - **T28c.** Hit-testing de centro, bordes y gap a 0,5, 1 y 1,3 sobre la caja real: no hay intercepción cruzada y fuera de los controles los eventos llegan al canvas.
+   - **T28d.** Recorrido completo por Tab y activación por teclado de **todas** las funciones del HUD, incluidos ajustes, visibilidad, medallón y ranuras.
+   - **T28e.** `actionHudSettings` sin default y sin conflicto con los reservados (cruce con T15d).
+   - **UAT D5 ampliado.** Lector de pantalla (NVDA o el disponible) sobre ajustes y visibilidad a 0,5, además de lo de AST-07.
+7. **Criterio.** Si persiste una función inaccesible por teclado o lector de pantalla, la aceptación de Fase 2 y la UAT quedan **BLOCKED** (no PARTIAL ni PASS).
+
+### A-R2-05 · UAT (actualiza AST-07)
+U1–U11 y D1–D5 siguen siendo **gates obligatorios**. D3 cambia y se desdobla:
+
+| # | Caso | Resultado exigido |
+| --- | --- | --- |
+| D1 | Armar en el medallón, activar en el mismo personaje y confirmar los dados | Selector nativo; **un** consumo de Dharma, **una** tirada, **una** tarjeta (consumo único) |
+| D2 | Armar, activar y **cancelar** en el selector nativo | Cancelación total: 0 tiradas, 0 consumos, 0 tarjetas, 0 avances; desarmado |
+| D3a | Armar en A, **cambiar a B** y activar en B | Cancelación total de la acción en B + aviso; 0 tiradas, consumos, tarjetas y avances |
+| D3b | Tras D3a, siguiente activación | Absorbida (evidencia transitoria), sin ejecución; la que sigue a esa ejecuta normalmente |
+| D3c | Armar en A y revocar el permiso OWNER desde el GM | Cancelación total y desarmado |
+| D4 | Escape con el panel abierto o con el selector nativo | Como en R2 (local / nativo) |
+| D5 | Lector de pantalla | Ranura bloqueada, cooldown, medallón, ajustes y visibilidad a 0,5, y recuperación del foco |
+
+**Registro.** Se registran por separado cancelación (D2), cambio de actor (D3a/b), pérdida de permiso (D3c) y confirmación con consumo único (D1). Cada uno lleva PASS/FAIL/BLOCKED, versión de Foundry, SHA y evidencia (capturas del chat y del recurso Dharma antes y después). **Ningún BLOCKED pasa a PASS por excepción documental.** La ejecución sigue BLOCKED hasta autorización.
+
+### Matriz de cierre R2.2
+| Id | Corrección | Contratos | Fase |
+| --- | --- | --- | --- |
+| A-R2-01 | Snapshot + relectura + deriva → abortar con diagnóstico/reintento; cancelación por bloqueo remoto; sin CAS (declarado) | T20i, T20j, T20k | 3 |
+| A-R2-02 | Fail-closed total + evidencia transitoria anti-gesto; selector y gasto solo tras confirmación | T31b, T31c, T31e (corregidos), T31g, D1–D3c | 3 / 4 |
+| A-R2-03 | Proyección exacta (`humanReason` ← `availability`), reutiliza `cooldownDashOffset`/`resolveSlotOverlay` | T6c (corregido), T6d | 2 |
+| A-R2-04 | Alt+H + keybinding reasignable de ajustes sin default + Tab completo; hit-testing documentado; sin superficies superpuestas | T28c, T28d, T28e, D5 | 2 / 4 |
+| A-R2-05 | D3 → D3a/b/c de cancelación total; registro separado; U1–U11/D1–D5 obligatorios | U1–U11, D1–D5 | 4 |
+
+**Fase 1 R3 (#27):** B-R2-01…04, con RED `5adc2fc`, GREEN = HEAD `f410489` y BASE `e148910`. Ver el brief de #27.
+
+**Estado:** `DELTA_R2.2_READY_FOR_PREVENTIVE_QA`. Sin merges, sin `main`, sin release. Fases 2–4: NO-GO.
