@@ -71,3 +71,41 @@ export function listAstrolabioRuntimeAssetFiles() {
   }
   return files.filter((file, index) => files.indexOf(file) === index).sort();
 }
+
+// ── T4d (Q-A10): proyección de ranuras. El tema solo decide la presentación; la descripción del motor se
+// transporta como copia plana congelada en profundidad, idéntica con o sin override. No recalcula reglas. ──
+const isPlainObject = value => {
+  if (value === null || typeof value !== "object") return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+function freezePlainCopy(value, path) {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return value;
+  if (Array.isArray(value)) return Object.freeze(value.map((item, index) => freezePlainCopy(item, `${path}[${index}]`)));
+  if (isPlainObject(value)) {
+    const copy = {};
+    for (const [key, item] of Object.entries(value)) copy[key] = freezePlainCopy(item, `${path}.${key}`);
+    return Object.freeze(copy);
+  }
+  throw new TypeError(`projectAstrolabioSlots: valor no plano en ${path}`);
+}
+
+/**
+ * @param {Array<object|null>} slots  Descripciones del motor (datos planos), una por ranura; `null` = vacía.
+ * @param {{classDomain?: string, override?: string}} themeInput
+ * @returns {{theme: object, slots: Array<{index:number, engine: object|null, presentation:{dataTheme:string,family:string,gem:string|null}}>}}
+ */
+export function projectAstrolabioSlots(slots, themeInput = {}) {
+  if (!Array.isArray(slots)) throw new TypeError("projectAstrolabioSlots: slots debe ser un array");
+  const theme = resolveAstrolabioVisualTheme(themeInput);
+  const presentation = { dataTheme: theme.dataTheme, family: theme.family, gem: theme.gem };
+  return {
+    theme,
+    slots: slots.map((slot, index) => ({
+      index,
+      engine: freezePlainCopy(slot ?? null, `slots[${index}]`),
+      presentation: { ...presentation }
+    }))
+  };
+}

@@ -151,3 +151,55 @@ test("T23 · posición legada {left,top} px → normalizado en lectura, sin muta
     assert.equal(legacyPositionToAstrolabioLayout(bad, { viewport }), null);
   }
 });
+
+// ── AST-F1-03 (QA de implementación #26): la escala solo baja si es imprescindible para caber; sin invadir insets ──
+test("AST-F1-03 · DEFECTO: con espacio para 640×200 la escala pedida ≥ 0,5 se conserva (no se multiplica por ancho/1280)", () => {
+  const exact = computeAstrolabioPlacement({ viewport: { width: 648, height: 200 }, scale: 0.5, x: 0.5, y: 0.5 });
+  near(exact.scale, 0.5);
+  const mid = computeAstrolabioPlacement({ viewport: { width: 1000, height: 700 }, scale: 0.5 });
+  near(mid.scale, 0.5);
+  for (const width of [648, 800, 1000, 1279, 1366]) {
+    for (const height of [200, 400, 768]) {
+      for (const scale of [0.5, 0.7, 1, 1.3]) {
+        const p = computeAstrolabioPlacement({ viewport: { width, height }, scale });
+        const fit = Math.min((width - 8) / 1280, height / 400);
+        assert.ok(Math.abs(p.scale - Math.min(scale, fit)) <= 1e-9, `${width}×${height} @${scale}: ${p.scale}`);
+        assert.ok(p.scale >= 0.5 - 1e-9, `${width}×${height} @${scale}: ${p.scale}`);
+      }
+    }
+  }
+});
+
+test("AST-F1-03 · DEFECTO: altura útil < 100 no inventa espacio; el HUD queda dentro de los insets reales", () => {
+  const p = computeAstrolabioPlacement({ viewport: { width: 1920, height: 90 }, insets: { top: 40, bottom: 30 }, scale: 1, x: 0.5, y: 1 });
+  near(p.scale, 20 / 400);
+  assert.ok(p.top >= 40 - 1e-9, `top ${p.top} invade el inset superior`);
+  assert.ok(p.top + p.height <= 60 + 1e-9, `bottom ${p.top + p.height} invade el inset inferior`);
+  assert.equal(p.belowMinimum, true, "diagnóstico observable: no entra a escala mínima");
+  const none = computeAstrolabioPlacement({ viewport: { width: 1920, height: 50 }, insets: { top: 30, bottom: 30 }, scale: 1 });
+  near(none.scale, 0);
+  assert.ok(none.top >= 30 - 1e-9 && none.top + none.height <= 20 + 30 + 1e-9);
+  assert.equal(computeAstrolabioPlacement({ viewport: { width: 1920, height: 1080 }, scale: 1 }).belowMinimum, false);
+});
+
+// ── B-R2-02 (QA doble gate R2): margen horizontal flexible; 640 × 200 físicamente → escala 0,5 ──
+test("B-R2-02 · DEFECTO: 640, 647 y 648 px de ancho con alto ≥ 200 → escala 0,5 sin desbordar ni invadir insets", () => {
+  for (const width of [640, 647, 648]) {
+    for (const scale of [0.5, 1, 1.3]) {
+      const p = computeAstrolabioPlacement({ viewport: { width, height: 260 }, insets: { top: 30, bottom: 30 }, scale, x: 1, y: 1 });
+      assert.ok(Math.abs(p.scale - 0.5) <= 1e-9, `${width} @${scale}: ${p.scale}`);
+      assert.ok(p.left >= 0 && p.left + p.width <= width + 1e-9, `${width}: desborda en x`);
+      assert.ok(p.top >= 30 - 1e-9 && p.top + p.height <= 230 + 1e-9, `${width}: invade insets`);
+      assert.equal(p.belowMinimum, false);
+    }
+  }
+});
+
+test("B-R2-02 · por debajo de 640 px la escala baja solo lo imprescindible (ancho completo, sin margen)", () => {
+  const p = computeAstrolabioPlacement({ viewport: { width: 600, height: 400 }, scale: 1 });
+  near(p.scale, 600 / 1280);
+  assert.ok(p.width <= 600 + 1e-9);
+  assert.equal(p.belowMinimum, true);
+  const roomy = computeAstrolabioPlacement({ viewport: { width: 1000, height: 400 }, scale: 1 });
+  near(roomy.scale, 992 / 1280, 1e-9);
+});
