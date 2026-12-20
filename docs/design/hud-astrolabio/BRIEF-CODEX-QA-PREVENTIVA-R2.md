@@ -48,3 +48,14 @@ Q-A1…Q-A11 están mapeadas en la tabla «Respuestas Q-A1…Q-A11» del Delta R
 - Publicar en GitHub o entregar a Dirección para que lo pegue íntegro.
 
 Sin merges ni implementación de las fases 2–4 hasta tu PASS y la autorización de Dirección (D-11: Juan/Bauti).
+
+## Adenda R2.1 (20/12/2026): resoluciones de Dirección incorporadas
+Ver «Delta R2.1» en `PLAN-INTEGRACION.md`. Cambios en la matriz:
+- **AST-04:** pasa de `PENDING_DIRECTION` a `CLOSED_IN_DESIGN`. La excepción de Fase 2 sobre `action-hud-actions.js` queda autorizada; la proyección incluye `humanReason`.
+- **AST-05:** se suma T17f, y «Restablecer nombre» pasa a ser un comando accesible.
+- **DEC-R2-VIS y DEC-R2-ID:** ratificados.
+- **Preguntas 5 y 3:** quedan respondidas por Dirección. Siguen abiertas para Codex las preguntas 1, 2 y 4.
+
+Pedido de QA:
+- **QA preventiva** del Delta R2 + R2.1 en el HEAD de #25.
+- **QA de implementación** de #27 en `1229890`. Cubre AST-F1-01, 03, 04 y 05, y el ack de T7. Las pruebas en Windows de AST-F1-01 quedan a cargo de Codex.

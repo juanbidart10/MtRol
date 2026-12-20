@@ -538,3 +538,38 @@ Los RED distinguen **DEFECTO** reproducido de **AUSENCIA**. Un error de importac
 
 ### Estado
 `DELTA_R2_READY_FOR_PREVENTIVE_QA` (documental). Fases 2–4: **NO-GO** hasta el PASS preventivo de este delta y la autorización de Dirección. Sin merges, sin `main`, sin release.
+
+---
+
+## Delta R2.1 · Resoluciones de Dirección (20/12/2026)
+
+Fuente: comentarios de Dirección en PR #25 (`issuecomment 7881192721`) y PR #27 (`issuecomment 7881193025`). Son **autorizaciones de alcance**. **No** autorizan merges, publicación ni el comienzo de las Fases 2–4. Las decisiones DEC-R2-* del Delta R2 quedan **resueltas** así:
+
+| Id | Resolución |
+| --- | --- |
+| ACK T7 (#26) | Se autoriza cambiar exactamente las 2 expectativas del T7 que fijaban el saneado colisionante (`app<script>` → `app_3c_script_3e_-2` y `"onload="x` → `_22_onload_3d__22_x-0`). El sentido y la fuerza de las aserciones se conservan, más T7b/T7c. Hecho en #27 `bdb35c0`/`32e1d49`. |
+| DEC-R2-AST04 | **Excepción acotada y futura de Fase 2.** `action-hud-actions.js` solo admite la proyección aditiva de `cooldown` estructurado del **mismo** `describeAction` que lee el tooltip: `configured`, `roundsRemaining`, `available` y **`humanReason`** según el contrato. Prohibido: parsear texto traducido, duplicar el motor, o cambiar disponibilidad, costes, ejecución y handlers. Requiere el PASS preventivo de este delta antes de implementarse. AST-04 actualiza el campo a `structured.cooldown {configured, roundsRemaining, available, humanReason}`, y T6c lo compara con el subconjunto equivalente de `describeAction`. |
+| DEC-R2-AST05 | Se preservan **todos** los rótulos históricos guardados, incluido «Banco N». Los defaults Combate / Competencias / Utilidades se aplican **solo** si falta etiqueta explícita. Se agrega un **comando accesible «Restablecer nombre»** por índice: un botón con nombre accesible en el modo configuración y en el panel de ajustes, que no elimina ranuras ni reemplaza personalizaciones en silencio. Tests: legado (T17b), renombrado (T17), reset (T17d), y reset que no toca ranuras (T17f, nuevo). |
+| DEC-R2-VIS | **Ratificado** R2.1: raster fijo 1280 × 400, escala 1, DPR 1; navegador, fuentes y datos estables; geometría 0 px y orden de pintura exacto; CIEDE2000 ΔE00 > 3 en ≤ 0,5 % de los píxeles por captura (≤ 2 560 de 512 000); 9/9 capturas. Las regiones intencionales se declaran ex ante. Un componente ausente o desplazado es FAIL independientemente del porcentaje. |
+| DEC-R2-ID | Ver el detalle abajo. |
+
+**Detalle de DEC-R2-ID** (para construir la intención de escritura `flags.mtrol.actionHud.layout.<actorId>`):
+- Se aceptan **solo** `actor.id` y `user.id` con el patrón `^[A-Za-z0-9]{16}$`. La identidad se captura en `pointerdown` y se revalida en `pointerup`.
+- Prohibido usar `actor.uuid`, el UUID del token, un id arbitrario o una concatenación sin validar.
+- La persistencia **falla cerrada** con el diagnóstico `ASTROLABIO_LAYOUT_INVALID_IDENTITY` (+ `field`). No hay escritura parcial, y no se impide el render ni la lectura de entradas legadas.
+- El payload contiene solo `{x,y,scale,lock}` y no sobrescribe asignaciones (`actors.*`) ni preferencias ajenas (`actionHudEnabled`).
+- **Validación en composición** con actores reales y sintéticos de Foundry v14, para evitar falsos rechazos. Un caso incompatible se declara **BLOCKED** y no se inventan IDs.
+
+### Hallazgos de la QA de implementación de #26 (abiertos → corregidos en #27, pendientes de nueva QA)
+
+| Id | Corrección | Evidencia |
+| --- | --- | --- |
+| AST-F1-01 | `ROOT` con `fileURLToPath`, más un guardrail contra `URL#pathname` en `tests/hud-astrolabio-*`. **Las pruebas en Windows quedan pendientes**: este entorno es Linux. | RED `1208fe1` / GREEN `1229890` |
+| AST-F1-03 | `s = min(preferida, (ancho − 8)/1280, alto útil/400)`. La preferencia ya no se multiplica por ancho/1280, así que con espacio para 640 × 200 la escala ≥ 0,5 se conserva. El alto útil es el real entre insets (se elimina el mínimo inventado de 100 px) y el HUD nunca invade las barras. Se agrega `belowMinimum` como diagnóstico. Es una **divergencia deliberada de `place()` de la maqueta**, aprobada por Dirección. | RED: 0,253125 ≠ 0,5 y 0,25 ≠ 0,05 |
+| AST-F1-04 | T4d puro completo: 5 casos de override más proyección congelada. | #27 `32e1d49` |
+| AST-F1-05 | T20p/T21p puros completos: identidad estricta con diagnóstico, payload limitado a `{x,y,scale,lock}`, revalidación. | #27 `1229890` |
+
+**SHAs para la nueva QA:**
+- **#26:** sigue congelado en `e148910` (ningún test de #26 cambia fuera de #27).
+- **#27:** BASE `e148910`, RED `bdb35c0` + `1208fe1`, GREEN = HEAD `1229890`. Suite local 2070/2069/0/1.
+- **#25:** este delta (HEAD del PR).
