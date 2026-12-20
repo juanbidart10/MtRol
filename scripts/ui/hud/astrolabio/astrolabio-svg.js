@@ -6,11 +6,32 @@
 const SUFFIX_PATTERN = /^[A-Za-z0-9_-]+$/;
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Sufijo seguro por instancia: `<appId saneado>-<n>`. `n` lo aporta el llamador (sin contador module-level). */
+// Saneado INYECTIVO (Q-A9/T7b): [A-Za-z0-9-] se conserva; cualquier otro carácter, incluido "_", se codifica
+// como `_<hex>_`. Así dos appIds distintos nunca producen el mismo prefijo de ids.
+const encodeAppId = appId => {
+  const text = String(appId ?? "");
+  if (!text) return "astrolabio";
+  return text.replace(/[^A-Za-z0-9-]/gu, char => `_${char.codePointAt(0).toString(16)}_`);
+};
+const assertIndex = (value, name) => {
+  if (!Number.isInteger(value) || value < 0) throw new TypeError(`astrolabioSvg: ${name} debe ser un entero ≥ 0`);
+};
+
+/** Sufijo seguro por instancia: `<appId codificado>-<n>`. `n` lo aporta el llamador (sin contador module-level). */
 export function astrolabioSvgSuffix(appId, n) {
-  if (!Number.isInteger(n) || n < 0) throw new TypeError("astrolabioSvgSuffix: n debe ser un entero ≥ 0");
-  const base = String(appId ?? "").replace(/[^A-Za-z0-9_-]/g, "_") || "astrolabio";
-  return `${base}-${n}`;
+  assertIndex(n, "n");
+  return `${encodeAppId(appId)}-${n}`;
+}
+
+/**
+ * Sufijo por aplicación + render + ranura: `<appId codificado>-r<render>-s<slot>`.
+ * Termina siempre en `-s<dígitos>` (el simple en `-<dígitos>`), por lo que nunca coincide con astrolabioSvgSuffix.
+ * Cada rerender usa un `render` nuevo: ninguna referencia apunta a ids de la instancia anterior.
+ */
+export function astrolabioSvgInstanceSuffix({ appId, render, slot } = {}) {
+  assertIndex(render, "render");
+  assertIndex(slot, "slot");
+  return `${encodeAppId(appId)}-r${render}-s${slot}`;
 }
 
 export function instantiateAstrolabioSvg(svgText, suffix) {

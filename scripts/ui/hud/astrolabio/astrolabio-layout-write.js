@@ -1,2 +1,71 @@
-// HUD Astrolabio · escritura acotada del layout por usuario+actor (Fase 1, funciones puras).
-// RED: módulo sin exportaciones; las pruebas fallan por AUSENCIA declarada, no por error de importación.
+// HUD Astrolabio · escritura acotada del layout por usuario+actor (Fase 1, funciones puras; AST-01 nivel puro).
+// Subclave aprobada (D-04): flags.mtrol.actionHud.layout.<actorId> en el User, separada de las asignaciones
+// (actionHud.actors.<actorId>). Cada gesto escribe SOLO sus campos: una posición obsoleta nunca pisa escala ni
+// bloqueo cambiados por otro cliente. Sin CAS: entre clientes del mismo usuario rige la última confirmación válida
+// por campo (limitación documentada de Foundry). La interacción y la escritura efectiva son Fase 3.
+import { clampAstrolabioScale } from "./astrolabio-placement.js";
+
+const DOCUMENT_ID = /^[A-Za-z0-9]{16}$/;
+const FLAG_ROOT = "flags.mtrol";
+const LAYOUT_KEY = "actionHud.layout";
+export const ASTROLABIO_LAYOUT_CHANGE_KINDS = Object.freeze(["position", "scale", "lock"]);
+
+const isNumber = value => typeof value === "number" && Number.isFinite(value);
+const clamp01 = value => Math.min(1, Math.max(0, value));
+const invalidChange = detail => {
+  const error = new TypeError(`buildAstrolabioLayoutUpdate: cambio inválido (${detail})`);
+  error.code = "ASTROLABIO_LAYOUT_INVALID_CHANGE";
+  return error;
+};
+const assertDocumentId = (value, name) => {
+  if (typeof value !== "string" || !DOCUMENT_ID.test(value)) throw new TypeError(`astrolabioLayout: ${name} inválido`);
+  return value;
+};
+
+/** Captura la identidad al comenzar el gesto. Devuelve un objeto nuevo congelado `{userId, actorId}`. */
+export function captureAstrolabioLayoutIdentity({ userId, actorId } = {}) {
+  return Object.freeze({ userId: assertDocumentId(userId, "userId"), actorId: assertDocumentId(actorId, "actorId") });
+}
+
+/** Clave para `User#setFlag("mtrol", …)` / `getFlag`. */
+export function astrolabioLayoutFlagPath(actorId) {
+  return `${LAYOUT_KEY}.${assertDocumentId(actorId, "actorId")}`;
+}
+
+/**
+ * Payload de `User#update` con claves punteadas, acotado al tipo de cambio:
+ * position → {x,y} · scale → {scale} · lock → {lock}. Cambio inválido → TypeError code ASTROLABIO_LAYOUT_INVALID_CHANGE.
+ */
+export function buildAstrolabioLayoutUpdate({ identity, change } = {}) {
+  const { userId, actorId } = captureAstrolabioLayoutIdentity(identity ?? {});
+  const prefix = `${FLAG_ROOT}.${astrolabioLayoutFlagPath(actorId)}`;
+  const update = {};
+  switch (change?.kind) {
+    case "position":
+      if (!isNumber(change.x) || !isNumber(change.y)) throw invalidChange("position requiere x,y numéricos");
+      update[`${prefix}.x`] = clamp01(change.x);
+      update[`${prefix}.y`] = clamp01(change.y);
+      break;
+    case "scale":
+      if (!isNumber(change.scale)) throw invalidChange("scale requiere número");
+      update[`${prefix}.scale`] = clampAstrolabioScale(change.scale);
+      break;
+    case "lock":
+      if (!Object.hasOwn(change, "lock")) throw invalidChange("lock requerido");
+      update[`${prefix}.lock`] = change.lock === true;
+      break;
+    default:
+      throw invalidChange(`tipo ${String(change?.kind)}`);
+  }
+  return Object.freeze({ userId, update: Object.freeze(update) });
+}
+
+/** Revalida al confirmar: cualquier cambio de usuario o actor cancela el gesto (cero escrituras cruzadas). */
+export function revalidateAstrolabioLayoutIdentity(captured, current) {
+  if (!captured || !current || typeof captured !== "object" || typeof current !== "object") {
+    return { ok: false, reason: "IDENTITY_UNAVAILABLE" };
+  }
+  if (current.userId !== captured.userId) return { ok: false, reason: "USER_CHANGED" };
+  if (current.actorId !== captured.actorId) return { ok: false, reason: "ACTOR_CHANGED" };
+  return { ok: true };
+}
