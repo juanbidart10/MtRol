@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const FIXTURE = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/hud-astrolabio/sha256sums.json"), "utf8"));
 const RUNTIME_DIR = join(ROOT, FIXTURE.runtimePath);
 const MODULE_DIR = join(ROOT, "scripts/ui/hud/astrolabio");

@@ -7,8 +7,6 @@ export const ASTROLABIO_SCALE_MIN = 0.5;
 export const ASTROLABIO_SCALE_MAX = 1.3;
 /** Margen horizontal total de la maqueta (`innerWidth - 8`). */
 export const ASTROLABIO_HORIZONTAL_GUTTER = 8;
-/** Alto mínimo de la zona disponible (`Math.max(100, …)` de la maqueta). */
-export const ASTROLABIO_MIN_ROOM = 100;
 export const ASTROLABIO_DEFAULT_LAYOUT = Object.freeze({ x: 0.5, y: 0.88, scale: 1, lock: false });
 
 const isNumber = value => typeof value === "number" && Number.isFinite(value);
@@ -37,7 +35,11 @@ export function pxToNormalized(px, free) {
 
 /**
  * Calcula la colocación del contenedor 1280 × 400.
- * s = min((ancho − 8)/1280, alto disponible/400, min(1, ancho/1280) × escala preferida).
+ * s = min(escala preferida, (ancho − 8)/1280, alto útil/400)  (AST-F1-03).
+ * Difiere de place() de la maqueta en dos puntos aprobados por Dirección (20/12/2026):
+ *  - la preferencia no se multiplica por ancho/1280: solo se reduce si es imprescindible para caber;
+ *  - el alto útil es el real entre insets (sin mínimo inventado de 100 px): nunca invade las barras.
+ * `belowMinimum` = la escala efectiva quedó por debajo de 0,5 (diagnóstico para la vista).
  * @param {{viewport:{width:number,height:number}, insets?:{top?:number,bottom?:number}, scale?:number, x?:number, y?:number}} input
  */
 export function computeAstrolabioPlacement({ viewport, insets, scale, x, y } = {}) {
@@ -45,13 +47,13 @@ export function computeAstrolabioPlacement({ viewport, insets, scale, x, y } = {
   const height = Math.max(0, finiteOr(viewport?.height, 0));
   const insetTop = Math.max(0, finiteOr(insets?.top, 0));
   const insetBottom = Math.max(0, finiteOr(insets?.bottom, 0));
-  const room = Math.max(ASTROLABIO_MIN_ROOM, height - insetTop - insetBottom);
+  const room = Math.max(0, height - insetTop - insetBottom);
   const requestedScale = clampAstrolabioScale(scale);
   const { width: baseWidth, height: baseHeight } = ASTROLABIO_BASE_SIZE;
   const fitted = Math.min(
     (width - ASTROLABIO_HORIZONTAL_GUTTER) / baseWidth,
     room / baseHeight,
-    Math.min(1, width / baseWidth) * requestedScale
+    requestedScale
   );
   const effectiveScale = Math.max(0, fitted);
   const scaledWidth = baseWidth * effectiveScale;
@@ -71,6 +73,7 @@ export function computeAstrolabioPlacement({ viewport, insets, scale, x, y } = {
     freeY,
     x: nx,
     y: ny,
+    belowMinimum: effectiveScale < ASTROLABIO_SCALE_MIN,
     transformOrigin: "top left"
   };
 }

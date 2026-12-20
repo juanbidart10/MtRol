@@ -17,8 +17,15 @@ const invalidChange = detail => {
   error.code = "ASTROLABIO_LAYOUT_INVALID_CHANGE";
   return error;
 };
-const assertDocumentId = (value, name) => {
-  if (typeof value !== "string" || !DOCUMENT_ID.test(value)) throw new TypeError(`astrolabioLayout: ${name} inválido`);
+// Dirección 20/12: solo actor.id / user.id con ^[A-Za-z0-9]{16}$. Nunca uuid de actor/token ni concatenaciones.
+// Falla cerrada en persistencia con diagnóstico; la lectura/render de entradas legacy no pasa por acá.
+const assertDocumentId = (value, field) => {
+  if (typeof value !== "string" || !DOCUMENT_ID.test(value)) {
+    const error = new TypeError(`astrolabioLayout: ${field} inválido (se requiere id de documento de 16 alfanuméricos)`);
+    error.code = "ASTROLABIO_LAYOUT_INVALID_IDENTITY";
+    error.field = field;
+    throw error;
+  }
   return value;
 };
 

@@ -163,7 +163,7 @@ test("AST-F1-03 · DEFECTO: con espacio para 640×200 la escala pedida ≥ 0,5 s
       for (const scale of [0.5, 0.7, 1, 1.3]) {
         const p = computeAstrolabioPlacement({ viewport: { width, height }, scale });
         const fit = Math.min((width - 8) / 1280, height / 400);
-        near(p.scale, Math.min(scale, fit), `${width}×${height} @${scale}`);
+        assert.ok(Math.abs(p.scale - Math.min(scale, fit)) <= 1e-9, `${width}×${height} @${scale}: ${p.scale}`);
         assert.ok(p.scale >= 0.5 - 1e-9, `${width}×${height} @${scale}: ${p.scale}`);
       }
     }
