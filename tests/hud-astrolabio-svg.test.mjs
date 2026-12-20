@@ -115,3 +115,45 @@ test("T7c · sufijo de instancia distinto del sufijo simple para cualquier combi
     assert.throws(() => svgModule.astrolabioSvgInstanceSuffix({ appId: "a", ...bad }), TypeError);
   }
 });
+
+// ── B-R2-01 (QA doble gate R2): appId obligatorio, índices enteros seguros, sin colisión con ids reales ──
+test("B-R2-01 · DEFECTO: appId vacío o ausente se rechaza (antes caía en un prefijo compartido 'astrolabio')", () => {
+  for (const appId of [undefined, null, ""]) {
+    assert.throws(() => astrolabioSvgSuffix(appId, 0), TypeError, String(appId));
+    assert.throws(() => svgModule.astrolabioSvgInstanceSuffix({ appId, render: 0, slot: 0 }), TypeError, String(appId));
+  }
+});
+
+test("B-R2-01 · DEFECTO: índices deben ser enteros seguros", () => {
+  for (const n of [Number.MAX_SAFE_INTEGER + 1, 2 ** 60, -0.5, NaN]) {
+    assert.throws(() => astrolabioSvgSuffix("app", n), TypeError, String(n));
+    assert.throws(() => svgModule.astrolabioSvgInstanceSuffix({ appId: "app", render: n, slot: 0 }), TypeError, String(n));
+    assert.throws(() => svgModule.astrolabioSvgInstanceSuffix({ appId: "app", render: 0, slot: n }), TypeError, String(n));
+  }
+  assert.match(astrolabioSvgSuffix("app", Number.MAX_SAFE_INTEGER), /-9007199254740991$/);
+});
+
+test("B-R2-01 · DEFECTO: un id renombrado nunca coincide con un id real del mismo SVG (rechazo explícito)", () => {
+  const suffix = svgModule.astrolabioSvgInstanceSuffix({ appId: "hud", render: 0, slot: 1 });
+  const svg = `<svg><g id="g"/><g id="g-${suffix}"/><r fill="url(#g)"/></svg>`;
+  assert.throws(() => instantiateAstrolabioSvg(svg, suffix), error => error instanceof TypeError && /colisi/i.test(error.message));
+  // Con ids reales sin colisión, cada id renombrado queda en el espacio reservado del sufijo.
+  const ok = instantiateAstrolabioSvg('<svg><g id="g"/><g id="mtrol-action-hud"/></svg>', suffix);
+  for (const id of ids(ok)) assert.ok(id.endsWith(`-${suffix}`) && id !== "mtrol-action-hud", id);
+});
+
+test("B-R2-01 · T7c ampliado: 3 apps × 3 rerenders × 10 ranuras × todos los SVG del paquete → ids únicos y distintos de los ids reales", () => {
+  const names = readdirSync(DIR).filter(file => file.endsWith(".svg"));
+  const realIds = names.flatMap(name => ids(read(name)));
+  const all = [];
+  for (const appId of ["mtrol-action-hud", "mtrol-action-hud.1", "mtrol_action_hud"]) {
+    for (let render = 0; render < 3; render += 1) {
+      for (let slot = 0; slot < 10; slot += 1) {
+        const suffix = svgModule.astrolabioSvgInstanceSuffix({ appId, render, slot });
+        for (const name of names) all.push(...ids(instantiateAstrolabioSvg(read(name), suffix)));
+      }
+    }
+  }
+  assert.equal(new Set(all).size, all.length);
+  for (const id of all) assert.equal(realIds.includes(id), false, id);
+});

@@ -48,7 +48,8 @@ test("T21p · payload de escala y de bloqueo: un solo campo cada uno, normalizad
   assert.deepEqual(build({ identity, change: { kind: "scale", scale: 9, x: 0.1 } }).update, { [`${PREFIX}.scale`]: 1.3 });
   assert.deepEqual(build({ identity, change: { kind: "scale", scale: 0.1 } }).update, { [`${PREFIX}.scale`]: 0.5 });
   assert.deepEqual(build({ identity, change: { kind: "lock", lock: true, y: 0.3 } }).update, { [`${PREFIX}.lock`]: true });
-  assert.deepEqual(build({ identity, change: { kind: "lock", lock: "yes" } }).update, { [`${PREFIX}.lock`]: false });
+  // B-R2-04 (autorizado por Dirección, R3): `"yes"` ya no se normaliza a false; se rechaza sin payload (ver test B-R2-04).
+  assert.deepEqual(build({ identity, change: { kind: "lock", lock: false } }).update, { [`${PREFIX}.lock`]: false });
 });
 
 test("T21p · cambios inválidos no producen payload (cero escrituras), con código observable", () => {
@@ -68,7 +69,8 @@ test("T21p · revalidación al confirmar: mismo usuario y actor → ok; cambio d
   assert.deepEqual(revalidate(captured, { userId: USER, actorId: ACTOR_A }), { ok: true });
   assert.deepEqual(revalidate(captured, { userId: USER, actorId: ACTOR_B }), { ok: false, reason: "ACTOR_CHANGED" });
   assert.deepEqual(revalidate(captured, { userId: "UsrBBBBBBBBBBBB2", actorId: ACTOR_A }), { ok: false, reason: "USER_CHANGED" });
-  assert.deepEqual(revalidate(captured, { userId: USER, actorId: null }), { ok: false, reason: "ACTOR_CHANGED" });
+  // B-R2-03 (R3): identidad vacía/incompleta → rechazo explícito INVALID_IDENTITY (antes ACTOR_CHANGED).
+  assert.deepEqual(revalidate(captured, { userId: USER, actorId: null }), { ok: false, reason: "INVALID_IDENTITY", field: "current.actorId" });
   assert.deepEqual(revalidate(captured, null), { ok: false, reason: "IDENTITY_UNAVAILABLE" });
   assert.deepEqual(revalidate(null, { userId: USER, actorId: ACTOR_A }), { ok: false, reason: "IDENTITY_UNAVAILABLE" });
 });
@@ -106,4 +108,32 @@ test("T21p · (Dirección 20/12) el payload solo contiene claves {x,y,scale,lock
   ].flatMap(change => Object.keys(build({ identity, change }).update));
   for (const key of keys) assert.match(key, new RegExp(`^${PREFIX.replaceAll(".", "\\.")}\\.(x|y|scale|lock)$`));
   assert.ok(keys.every(key => !key.includes(".actors.") && !key.includes("actionHudEnabled")));
+});
+
+test("B-R2-03 · DEFECTO: revalidar exige ^[A-Za-z0-9]{16}$ en usuario y actor, capturados y actuales, además de igualdad", () => {
+  const revalidate = fn("revalidateAstrolabioLayoutIdentity");
+  const captured = fn("captureAstrolabioLayoutIdentity")({ userId: USER, actorId: ACTOR_A });
+  const cases = [
+    [{ userId: "Actor.x", actorId: "Actor.x" }, { userId: "Actor.x", actorId: "Actor.x" }, "captured.userId"],
+    [{ userId: USER, actorId: `Actor.${ACTOR_A}` }, { userId: USER, actorId: `Actor.${ACTOR_A}` }, "captured.actorId"],
+    [{ userId: "", actorId: "" }, { userId: "", actorId: "" }, "captured.userId"],
+    [{ userId: USER }, { userId: USER }, "captured.actorId"],
+    [captured, { userId: USER, actorId: `Scene.S.Token.${ACTOR_A}` }, "current.actorId"],
+    [captured, { userId: undefined, actorId: ACTOR_A }, "current.userId"],
+    [captured, {}, "current.userId"]
+  ];
+  for (const [a, b, field] of cases) {
+    assert.deepEqual(revalidate(a, b), { ok: false, reason: "INVALID_IDENTITY", field }, JSON.stringify([a, b]));
+  }
+  assert.deepEqual(revalidate(captured, { userId: USER, actorId: ACTOR_A }), { ok: true });
+});
+
+test("B-R2-04 · DEFECTO: bloqueo solo booleano; \"yes\"/\"true\"/null/1/undefined → ASTROLABIO_LAYOUT_INVALID_CHANGE sin payload", () => {
+  const build = fn("buildAstrolabioLayoutUpdate");
+  const identity = fn("captureAstrolabioLayoutIdentity")({ userId: USER, actorId: ACTOR_A });
+  for (const lock of ["yes", "true", null, 1, undefined, 0, "false"]) {
+    assert.throws(() => build({ identity, change: { kind: "lock", lock } }),
+      error => error instanceof TypeError && error.code === "ASTROLABIO_LAYOUT_INVALID_CHANGE", String(lock));
+  }
+  assert.deepEqual(build({ identity, change: { kind: "lock", lock: true } }).update, { [`${PREFIX}.lock`]: true });
 });

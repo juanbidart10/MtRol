@@ -181,3 +181,25 @@ test("AST-F1-03 · DEFECTO: altura útil < 100 no inventa espacio; el HUD queda 
   assert.ok(none.top >= 30 - 1e-9 && none.top + none.height <= 20 + 30 + 1e-9);
   assert.equal(computeAstrolabioPlacement({ viewport: { width: 1920, height: 1080 }, scale: 1 }).belowMinimum, false);
 });
+
+// ── B-R2-02 (QA doble gate R2): margen horizontal flexible; 640 × 200 físicamente → escala 0,5 ──
+test("B-R2-02 · DEFECTO: 640, 647 y 648 px de ancho con alto ≥ 200 → escala 0,5 sin desbordar ni invadir insets", () => {
+  for (const width of [640, 647, 648]) {
+    for (const scale of [0.5, 1, 1.3]) {
+      const p = computeAstrolabioPlacement({ viewport: { width, height: 260 }, insets: { top: 30, bottom: 30 }, scale, x: 1, y: 1 });
+      assert.ok(Math.abs(p.scale - 0.5) <= 1e-9, `${width} @${scale}: ${p.scale}`);
+      assert.ok(p.left >= 0 && p.left + p.width <= width + 1e-9, `${width}: desborda en x`);
+      assert.ok(p.top >= 30 - 1e-9 && p.top + p.height <= 230 + 1e-9, `${width}: invade insets`);
+      assert.equal(p.belowMinimum, false);
+    }
+  }
+});
+
+test("B-R2-02 · por debajo de 640 px la escala baja solo lo imprescindible (ancho completo, sin margen)", () => {
+  const p = computeAstrolabioPlacement({ viewport: { width: 600, height: 400 }, scale: 1 });
+  near(p.scale, 600 / 1280);
+  assert.ok(p.width <= 600 + 1e-9);
+  assert.equal(p.belowMinimum, true);
+  const roomy = computeAstrolabioPlacement({ viewport: { width: 1000, height: 400 }, scale: 1 });
+  near(roomy.scale, 992 / 1280, 1e-9);
+});
