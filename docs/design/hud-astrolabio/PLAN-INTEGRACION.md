@@ -720,3 +720,132 @@ U1–U11 y D1–D5 siguen siendo **gates obligatorios**. D3 cambia y se desdobla
 **Fase 1 R3 (#27):** B-R2-01…04, con RED `5adc2fc`, GREEN = HEAD `f410489` y BASE `e148910`. Ver el brief de #27.
 
 **Estado:** `DELTA_R2.2_READY_FOR_PREVENTIVE_QA`. Sin merges, sin `main`, sin release. Fases 2–4: NO-GO.
+
+---
+
+## Delta R2.3 · Cierre de Gate A (20/12/2026)
+
+**Fuente:** el doble dictamen R3 de Codex. En Gate B, la Fase 1 dio PASS sobre #27 `f410489`. En Gate A, el Delta R2.2 sobre `d7b2ab7` quedó en CHANGES_REQUIRED, y el brief de Dirección «Cierre Fase 1 y Delta R2.3» lo acota a tres hallazgos.
+
+**Alcance:** este delta es solo documental y se limita a A-R3-01, A-R3-02 y A-R3-03, más la UAT D3d–D3f. Lo que ya tuvo PASS no cambia. Donde difiera de R2.2, prevalece R2.3. Las Fases 2–4 siguen en NO-GO.
+
+### A-R3-01 · Dharma con selector asíncrono: revalidación post-`_onPrepareDharma`
+Complementa A-R2-02.
+
+`_onPrepareDharma` abre el selector nativo, que es **asíncrono**. Mientras el usuario elige los dados pueden cambiar el actor controlado, el permiso o el estado del controlador. Por eso:
+
+1. **Intento identificado.** Al armar se crea `intent = { intentId, userId, actorUuid, actorId, armedAt }`. El `intentId` es un contador del controlador, por instancia (nunca a nivel de módulo).
+2. **Antes de llamar a `_onPrepareDharma`** se aplican las validaciones de A-R2-02: mismo usuario, mismo actor, OWNER e intento vigente.
+3. **Después de que `_onPrepareDharma` resuelve con dados confirmados, y antes del handler de la acción** (`service.activate` → handler nativo), se revalida **en el mismo tick** y sin `await` intermedio:
+   - `game.user.id === intent.userId` (usuario original);
+   - el actor controlado actual tiene `uuid === intent.actorUuid` (actor original);
+   - `actor.testUserPermission(game.user, "OWNER")` sigue en `true` (OWNER vigente);
+   - `controller.intent?.intentId === intent.intentId` (el intento sigue vigente y no fue reemplazado ni rearmado);
+   - no hubo invalidación durante la espera, es decir, `controller.invalidations` no registró un evento con `at > intent.armedAt` para ese `intentId`.
+4. **Si falla cualquier condición:**
+   - se cancela **toda la acción**: no se llama al handler, y hay 0 tiradas, 0 gastos, 0 tarjetas, 0 avances y 0 cambios de cooldown;
+   - se limpia **solo la preparación de ese intento** (la selección de dados devuelta por el selector y `intent` si sigue siendo el mismo `intentId`);
+   - se registra la evidencia de invalidación (A-R3-02) con `reason`;
+   - se muestra un aviso.
+
+   No se toca ningún otro intento ni otra preparación.
+5. **A→B→A.** Volver al actor original durante la espera **no** revalida: el cambio a B ya registró una invalidación para ese `intentId`, así que la condición «sin invalidación durante la espera» falla y se cancela todo. La identidad final coincide, pero eso no basta.
+6. **Sin cambios en el motor.** `_onPrepareDharma`, el selector nativo y el gasto (que ocurre solo dentro del handler, tras confirmar) quedan intactos. El HUD agrega las comprobaciones antes y después de la llamada, pero no la modifica.
+
+**Tests (Fase 3):**
+- **T31h.** Mientras el selector espera hay un cambio A→B: el selector resuelve «confirmado», pero el handler recibe 0 llamadas y hay 0 tiradas, gastos, tarjetas y avances. La preparación del intento se limpia, `reason = "ACTOR_CHANGED_DURING_PROMPT"` y aparece el aviso.
+- **T31i.** Durante la espera hay pérdida de OWNER (el GM revoca), o una secuencia A→B→A. En los dos casos el handler recibe 0 llamadas con los mismos oráculos de cero efectos (`reason = "PERMISSION_LOST_DURING_PROMPT"` / `"INVALIDATED_DURING_PROMPT"`). Además, un segundo intento armado después en A **no** queda afectado por la limpieza.
+
+### A-R3-02 · Absorción de gestos: estados y transiciones explícitos
+Reemplaza el punto 3 de A-R2-02.
+
+**Estado del controlador** (en memoria, por instancia y ligado al usuario; nunca persistido):
+
+| Estado | Significado |
+| --- | --- |
+| `IDLE` | Sin intento de Dharma ni evidencia pendiente. |
+| `ARMED(intent)` | Hay un intento vigente de `intent.userId` sobre `intent.actorUuid`. |
+| `PROMPTING(intent)` | `_onPrepareDharma` está en curso para ese intento (A-R3-01). |
+| `INVALIDATED(evidence)` | Hubo una invalidación. `evidence = { userId, intentId, reason, actorUuid, at }`. Absorbe la **primera** activación posterior. |
+
+**Transiciones:**
+
+| Desde | Evento | Hacia | Efecto |
+| --- | --- | --- | --- |
+| `IDLE` | Armar (medallón / `BURN_DHARMA`) | `ARMED` | `intent` nuevo, `aria-pressed=true` |
+| `ARMED` | Desarmar explícito (el mismo control) | `IDLE` | Sin evidencia: la cancelación es consciente |
+| `ARMED` | Activación válida (A-R2-02 OK) | `PROMPTING` | Se llama a `_onPrepareDharma` |
+| `ARMED` | Activación inválida (otro actor/usuario, sin OWNER) | `INVALIDATED` | **La activación afectada no ejecuta nada** (0 efectos) + aviso |
+| `ARMED` | Cambio de actor, ocultar, cerrar, borrar el actor, pérdida de OWNER, cambio de usuario | `INVALIDATED` | 0 efectos + aviso |
+| `PROMPTING` | Selector cancelado | `INVALIDATED` | 0 efectos (A-R2-02 §4) |
+| `PROMPTING` | Confirmado y revalidación A-R3-01 OK | `IDLE` | El handler ejecuta **una** vez (consumo único) |
+| `PROMPTING` | Confirmado y revalidación A-R3-01 FALLA | `INVALIDATED` | 0 efectos, limpieza del intento |
+| `INVALIDATED` | **Primera** activación de ranura del mismo usuario, sin intervención consciente | `IDLE` | **Absorbida**: no ejecuta nada, aviso «acción anterior cancelada», se limpia la evidencia |
+| `INVALIDATED` | Escape (con foco en el HUD o en su panel) | `IDLE` | Limpia la evidencia y no ejecuta nada |
+| `INVALIDATED` | Reapertura consciente del panel del medallón | `IDLE` | Limpia la evidencia; el panel abre sin rearmar |
+| `INVALIDATED` | Rearme explícito | `ARMED` | Limpia la evidencia y crea un `intent` **nuevo** (nunca se reactiva el invalidado) |
+| `IDLE` | Activación de ranura | `IDLE` | Ejecución normal sin Dharma |
+
+**Garantías conservadas:**
+- La activación afectada por la invalidación no ejecuta nada.
+- La primera activación posterior sin intervención consciente se absorbe.
+- La **segunda** activación posterior ejecuta normalmente, porque desde `IDLE` sigue la regla de la última fila.
+- Escape, la reapertura consciente o el rearme limpian la evidencia.
+- La evidencia está ligada a `userId`: si otro usuario controla el HUD en el mismo cliente, no se aplica (y la limpia).
+- **Un intento invalidado nunca se reactiva**: el `intentId` no se reutiliza.
+- Activaciones por teclado y por clic pasan por la misma transición.
+
+**Tests corregidos:**
+- **T31b.** A queda `ARMED` y se cambia a B, lo que lleva a `INVALIDATED(reason ACTOR_CHANGED)` con aviso, sin activación.
+  1. La 1.ª activación en B **se absorbe**: 0 llamadas a `service.activate` y 0 efectos. El estado queda `IDLE`.
+  2. La 2.ª activación en B **ejecuta normalmente sin Dharma**: una llamada con `dharma:false`.
+  
+  Variante: si la activación en B ocurre mientras sigue `ARMED` (sin cambio de actor previo detectado), **esa** es la activación afectada. No ejecuta, pasa a `INVALIDATED`, la siguiente se absorbe y la posterior ejecuta.
+- **T31j (nuevo).** Desde `INVALIDATED`, cada salida (Escape, reapertura del panel, rearme) limpia la evidencia. Tras Escape, la siguiente activación ejecuta. El rearme produce un `intentId` distinto y el anterior queda sin efecto.
+
+### A-R3-03 · Cooldown ausente con `availability` válida
+Complementa A-R2-03.
+
+Existen respuestas válidas de `describeAction` con `availability` pero sin `cooldown` estructurado: rutas sin `gates.cooldown` y lecturas parciales. La proyección queda así:
+```
+structured.cooldown = read?.cooldown
+  ? { configured, roundsRemaining, available, humanReason: read.availability?.humanReason ?? null }
+  : null;
+structured.availability = { allowed: description.available,
+                            humanReason: read?.availability?.humanReason ?? description.unavailableReason ?? null };
+```
+- Con `cooldown = null` se llama a `resolveSlotOverlay({ empty, cooldown: null, availability: structured.availability })` (función ya existente). Si `allowed === false`, el resultado es **candado sin arco ni contador**, con motivo `humanReason` o, si falta, `description.unavailableReason`. Si no, `none`.
+- No se modifica el motor ni se parsea el tooltip. `description.unavailableReason` ya existe en el resultado de `describe()` y no es texto derivado del tooltip.
+
+**T6e (nuevo, Fase 2):**
+1. `read` con `availability` y sin `cooldown` → `structured.cooldown === null`, overlay `lock`, `arc === null`, `counter === null` y `reason === read.availability.humanReason`.
+2. Lo mismo con `humanReason` ausente → `reason === description.unavailableReason`.
+3. `allowed === true` sin cooldown → overlay `none`.
+4. Snapshot de `fields`/tooltip sin cambios (T6d).
+
+### UAT · D3d–D3f (se suman a A-R2-05)
+**Oráculo común ante una invalidación: «cero efectos».** El delta antes/después debe ser 0 en todo esto:
+- **Tiradas:** ningún `Roll` evaluado y ninguna animación de dados.
+- **Gastos:** Dharma, MP y usos sin cambio en el documento.
+- **Tarjetas:** ningún `ChatMessage` nuevo.
+- **Avances:** turno y ronda sin cambio, sin consumo de acción.
+- **Cooldown:** `roundsRemaining`/`availableAtRound` sin cambio.
+
+La evidencia por caso es el chat, los recursos Dharma/MP, el Combat Tracker y el estado de cooldown, capturados antes y después.
+
+| # | Caso | Resultado exigido |
+| --- | --- | --- |
+| D3d | Armar en A y activar; **con el selector abierto**, cambiar a B; confirmar dados | Cancelación total (cero efectos) + aviso; la siguiente activación se absorbe |
+| D3e | Armar en A y activar; con el selector abierto, el GM **revoca OWNER** en A; confirmar | Cancelación total (cero efectos) + aviso |
+| D3f | Armar en A y activar; con el selector abierto, cambiar **A→B→A**; confirmar | Cancelación total (cero efectos): volver a A no revalida |
+
+Siguen obligatorios U1–U11 y D1–D5 (con D3a–D3c). Cada fila se registra PASS/FAIL/BLOCKED con evidencia. La ejecución sigue BLOCKED hasta autorización.
+
+### Matriz de cierre R2.3
+| Id | Corrección | Contratos | Fase |
+| --- | --- | --- | --- |
+| A-R3-01 | Revalidación tras `_onPrepareDharma` y antes del handler (usuario, actor, OWNER, intento vigente, sin invalidación durante la espera); A→B, pérdida de OWNER y A→B→A cancelan todo; limpieza solo del intento afectado | T31h, T31i, D3d–D3f | 3 / 4 |
+| A-R3-02 | Máquina `IDLE`/`ARMED`/`PROMPTING`/`INVALIDATED` con transiciones explícitas; afectada = nada, 1.ª posterior absorbida, 2.ª normal; salidas conscientes; evidencia por usuario; sin reactivación | T31b (corregido), T31j, D3a/D3b | 3 / 4 |
+| A-R3-03 | `structured.cooldown = null` con `availability` válida; candado sin arco con `humanReason` o `unavailableReason`; sin motor ni parseo | T6e | 2 |
+
+**Estado:** `DELTA_R2.3_READY_FOR_PREVENTIVE_QA`. Sin merges, sin `main`, sin `system.json`, sin release.
