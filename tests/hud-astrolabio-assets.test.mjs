@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const FIXTURE = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/hud-astrolabio/sha256sums.json"), "utf8"));
@@ -74,4 +75,13 @@ test("Fase 1 · los módulos del Astrolabio son puros (sin globals de Foundry, D
       assert.match(match[1], /^\.\/astrolabio-[a-z-]+\.js$/, `${name}: import fuera del módulo puro (${match[1]})`);
     }
   }
+});
+
+test("AST-F1-01 · las pruebas del Astrolabio convierten file URL con fileURLToPath (sin .pathname, roto en Windows)", () => {
+  const testsDir = fileURLToPath(new URL(".", import.meta.url));
+  for (const name of readdirSync(testsDir).filter(file => /^hud-astrolabio-.*\.test\.mjs$/.test(file))) {
+    const code = readFileSync(join(testsDir, name), "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/(["'`]).*?\1/g, "\"\"");
+    assert.doesNotMatch(code, /import\.meta\.url\)\s*\.pathname|\)\.pathname\b/, `${name}: usa URL#pathname`);
+  }
+  assert.equal(ROOT, fileURLToPath(new URL("..", import.meta.url)));
 });

@@ -79,3 +79,31 @@ test("T21p · las funciones no mutan sus entradas", () => {
   const change = Object.freeze({ kind: "position", x: 0.25, y: 0.75 });
   assert.deepEqual(build({ identity, change }).update, { [`${PREFIX}.x`]: 0.25, [`${PREFIX}.y`]: 0.75 });
 });
+
+test("T20p · (Dirección 20/12) falla cerrada con diagnóstico: uuid de actor/token, ids arbitrarios o concatenados → ASTROLABIO_LAYOUT_INVALID_IDENTITY", () => {
+  const capture = fn("captureAstrolabioLayoutIdentity");
+  const bad = [
+    { userId: USER, actorId: `Actor.${ACTOR_A}` },
+    { userId: USER, actorId: `Scene.SceneAAAAAAAAAA1.Token.${ACTOR_A}` },
+    { userId: USER, actorId: `${ACTOR_A}.x` },
+    { userId: `User.${USER}`, actorId: ACTOR_A },
+    { userId: USER, actorId: "ActAAAAAAAAAAA_1" }
+  ];
+  for (const input of bad) {
+    assert.throws(() => capture(input), error => error instanceof TypeError && error.code === "ASTROLABIO_LAYOUT_INVALID_IDENTITY"
+      && typeof error.field === "string", JSON.stringify(input));
+  }
+  const build = fn("buildAstrolabioLayoutUpdate");
+  assert.throws(() => build({ identity: { userId: USER, actorId: `Actor.${ACTOR_A}` }, change: { kind: "position", x: 0.1, y: 0.2 } }),
+    error => error.code === "ASTROLABIO_LAYOUT_INVALID_IDENTITY", "sin payload parcial");
+});
+
+test("T21p · (Dirección 20/12) el payload solo contiene claves {x,y,scale,lock} bajo la subclave de layout del actor", () => {
+  const build = fn("buildAstrolabioLayoutUpdate");
+  const identity = fn("captureAstrolabioLayoutIdentity")({ userId: USER, actorId: ACTOR_A });
+  const keys = [
+    { kind: "position", x: 0.1, y: 0.2 }, { kind: "scale", scale: 1 }, { kind: "lock", lock: true }
+  ].flatMap(change => Object.keys(build({ identity, change }).update));
+  for (const key of keys) assert.match(key, new RegExp(`^${PREFIX.replaceAll(".", "\\.")}\\.(x|y|scale|lock)$`));
+  assert.ok(keys.every(key => !key.includes(".actors.") && !key.includes("actionHudEnabled")));
+});
