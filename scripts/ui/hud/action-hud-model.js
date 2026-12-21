@@ -38,6 +38,25 @@ export function defaultBankLabel(index) {
   return hudFormat("MTROL.ActionHud.UI.DefaultBank", { number: index + 1 });
 }
 
+// AST-05 (Astrolabio Fase 2): rótulo por defecto del banco según su índice, resuelto en presentación
+// (pestañas Combate / Competencias / Utilidades). Nunca se persiste: un banco sin rótulo explícito
+// guarda `label: null`.
+const BANK_TAB_LABEL_KEYS = Object.freeze([
+  "MTROL.ActionHud.UI.TabCombat",
+  "MTROL.ActionHud.UI.TabCompetencies",
+  "MTROL.ActionHud.UI.TabUtilities"
+]);
+
+export function defaultBankTabLabel(index) {
+  const key = BANK_TAB_LABEL_KEYS[index];
+  return key ? hudLocalize(key) : defaultBankLabel(index);
+}
+
+/** Rótulo visible: el explícito (`labelSource:"custom"`) tal cual, o el default por índice. */
+export function bankDisplayLabel(bank, index) {
+  return bank?.labelSource === "custom" ? bank.label : defaultBankTabLabel(index);
+}
+
 export function normalizeSlotDescriptor(raw) {
   if (!raw || typeof raw !== "object") return null;
   switch (raw.kind) {
@@ -56,15 +75,21 @@ export function normalizeSlotDescriptor(raw) {
   }
 }
 
-function normalizeBankLabel(value, index) {
-  const label = typeof value === "string" ? value.trim().slice(0, ACTION_HUD_BANK_LABEL_MAX) : "";
-  return label || defaultBankLabel(index);
+function explicitBankLabel(value) {
+  return typeof value === "string" ? value.trim().slice(0, ACTION_HUD_BANK_LABEL_MAX) : "";
 }
 
+// AST-05: `labelSource` distingue un rótulo explícito ("custom", se preserva siempre, incluso
+// «Banco N» histórico o igual al default) de la ausencia ("default"). `label` conserva el valor
+// legado «Banco N» para la ausencia por compatibilidad con HUD-01; la vista usa bankDisplayLabel.
 function normalizeBank(raw, index) {
   const slots = Array.isArray(raw?.slots) ? raw.slots : [];
+  // Idempotente: un banco ya normalizado con `labelSource:"default"` conserva la ausencia
+  // (su `label` es el valor legado «Banco N», no una elección del usuario).
+  const explicit = raw?.labelSource === "default" ? "" : explicitBankLabel(raw?.label);
   return Object.freeze({
-    label: normalizeBankLabel(raw?.label, index),
+    label: explicit || defaultBankLabel(index),
+    labelSource: explicit ? "custom" : "default",
     slots: Object.freeze(Array.from({ length: ACTION_HUD_SLOT_COUNT }, (_, slot) => normalizeSlotDescriptor(slots[slot])))
   });
 }
@@ -97,8 +122,13 @@ function toPlain(config) {
     version: normalized.version,
     activeBank: normalized.activeBank,
     theme: normalized.theme,
-    banks: normalized.banks.map(bank => ({ label: bank.label, slots: [...bank.slots] }))
+    banks: normalized.banks.map(bank => ({ label: persistedBankLabel(bank), slots: [...bank.slots] }))
   };
+}
+
+/** AST-05: valor persistible del rótulo (`null` para el default). */
+export function persistedBankLabel(bank) {
+  return bank?.labelSource === "custom" ? bank.label : null;
 }
 
 function assertPosition(bank, index) {
@@ -148,6 +178,14 @@ export function renameBank(config, bank, label) {
   assertPosition(bank);
   const next = toPlain(config);
   next.banks[bank].label = label;
+  return normalizeActionHudConfig(next);
+}
+
+/** AST-05: «Restablecer nombre». Solo vuelve el rótulo a `null`; no toca ranuras ni tema. */
+export function resetBankLabel(config, bank) {
+  assertPosition(bank);
+  const next = toPlain(config);
+  next.banks[bank].label = null;
   return normalizeActionHudConfig(next);
 }
 

@@ -1,0 +1,245 @@
+/* =========================================================
+   MT ACTION HUD · ASTROLABIO (Fase 2, presentación)
+   Contenedor 1280 × 400 con transformación uniforme (origen superior izquierdo).
+   La geometría de cada pieza llega en línea desde ASTROLABIO_GEOMETRY (geometria.json);
+   el z-index fija el orden de pintura. Estilos de piezas, pestañas, valores, controles
+   y ranuras portados de la maqueta aprobada por Dirección (D-01…D-13).
+   Todo queda acotado a .mtrol-astrolabio: no toca otros selectores.
+========================================================= */
+
+#mtrol-action-hud.is-astrolabio {
+  /* El mapa sigue recibiendo eventos fuera de los controles y del asa (CONTRATO §Montaje). */
+  pointer-events: none;
+}
+
+.mtrol-action-hud.mtrol-astrolabio {
+  --mtrol-astrolabio-scale: 1;
+  --mtrol-astrolabio-text: #f8ecd4;
+  --mtrol-astrolabio-focus: #ffe192;
+  padding: 0;
+  gap: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--mtrol-astrolabio-text);
+  font: 15px Georgia, "Times New Roman", serif;
+  pointer-events: none;
+}
+
+.mtrol-astrolabio *,
+.mtrol-astrolabio *::before,
+.mtrol-astrolabio *::after { box-sizing: border-box; }
+
+.mtrol-astrolabio__frame {
+  position: relative;
+  width: calc(1280px * var(--mtrol-astrolabio-scale));
+  height: calc(400px * var(--mtrol-astrolabio-scale));
+  pointer-events: none;
+}
+
+.mtrol-astrolabio__stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 400px;
+  transform: scale(var(--mtrol-astrolabio-scale));
+  transform-origin: 0 0;
+  user-select: none;
+  filter: drop-shadow(0 7px 7px #0009);
+  pointer-events: none;
+}
+
+.mtrol-astrolabio__stage > * { position: absolute; }
+
+.mtrol-astrolabio__stage img {
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+.mtrol-astrolabio__art { display: block; }
+
+.mtrol-astrolabio__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Retrato: recorte circular centrado. Es el asa de arrastre existente (#15); la persistencia
+   normalizada del arrastre es Fase 3. */
+.mtrol-astrolabio [data-astrolabio-portrait] {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.mtrol-astrolabio [data-astrolabio-portrait] img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Igual que la maqueta aprobada (prevalece el HTML): la imagen ocupa el círculo completo. */
+  object-fit: fill;
+}
+
+/* Medallón: arte inerte en Fase 2 (DEC-F2-02). El panel Dharma es Fase 3. */
+.mtrol-astrolabio__medallion { pointer-events: none; }
+
+/* Barras HP/MP: SVG en línea (viewBox 640) escalado a 320. */
+.mtrol-astrolabio__bar { pointer-events: none; }
+.mtrol-astrolabio__bar svg { display: block; width: 320px; height: 320px; }
+
+.mtrol-astrolabio__val {
+  border: 1px solid #b78648;
+  border-radius: 14px;
+  background: #160e1a;
+  text-align: center;
+  font: 16px/23px Georgia, "Times New Roman", serif;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.mtrol-astrolabio__val--hp { color: #ffb3ae; }
+.mtrol-astrolabio__val--mp { color: #98ddff; }
+
+/* Botones del Astrolabio: aislados de los estilos de botón del núcleo. */
+.mtrol-astrolabio .mtrol-astrolabio__stage button {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  line-height: normal;
+  letter-spacing: normal;
+  text-shadow: none;
+  box-shadow: none;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  font: 21px Georgia, "Times New Roman", serif;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.mtrol-astrolabio .mtrol-astrolabio__stage button:hover,
+.mtrol-astrolabio .mtrol-astrolabio__stage button:focus-visible {
+  filter: brightness(1.35);
+  outline: 2px solid var(--mtrol-astrolabio-focus);
+  outline-offset: 0;
+}
+
+/* Ajustes y visibilidad: 38 × 38, iconos de 26. */
+.mtrol-astrolabio .mtrol-astrolabio__stage .mtrol-astrolabio__control {
+  background: #170e23;
+  border: 2px solid #e6b461;
+  border-radius: 50%;
+}
+.mtrol-astrolabio .mtrol-astrolabio__stage .mtrol-astrolabio__control.is-active { box-shadow: inset 0 0 9px #ecac49; }
+.mtrol-astrolabio__control img { width: 26px; height: 26px; }
+
+/* Pestañas = bancos (D-02). Contenedores a pantalla completa del escenario, sin apilamiento propio. */
+.mtrol-astrolabio__tabs,
+.mtrol-astrolabio .mtrol-action-hud__slots {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 400px;
+  margin: 0;
+  padding: 0;
+  display: block;
+  list-style: none;
+  pointer-events: none;
+}
+.mtrol-astrolabio .mtrol-astrolabio__stage .mtrol-astrolabio__tab {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 28px;
+}
+.mtrol-astrolabio .mtrol-astrolabio__stage .mtrol-astrolabio__tab.is-active {
+  background: linear-gradient(#402210, #72431a, #392214);
+  border: 2px solid #ffd37a;
+  box-shadow: inset 0 0 9px #ecac49;
+}
+.mtrol-astrolabio__tab img { width: 33px; height: 33px; }
+.mtrol-astrolabio__tab-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+
+/* Ranuras: 80 × 80. Icono recortado con el polígono de .action, una superposición, marco y placa a y −10. */
+.mtrol-astrolabio .mtrol-astrolabio__slot { position: absolute; margin: 0; padding: 0; pointer-events: none; }
+.mtrol-astrolabio .mtrol-astrolabio__stage .mtrol-astrolabio__slot .mtrol-action-hud__slot-button {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  overflow: visible;
+  border-radius: 0;
+}
+.mtrol-astrolabio__slot .mtrol-action-hud__slot-button > * { position: absolute; }
+.mtrol-astrolabio .mtrol-astrolabio__slot .mtrol-action-hud__slot-button img {
+  width: 80px;
+  height: 80px;
+  object-fit: fill;
+  filter: none;
+}
+.mtrol-astrolabio .mtrol-astrolabio__slot .mtrol-action-hud__slot-button .mtrol-astrolabio__overlay--empty { width: 32px; height: 32px; }
+.mtrol-astrolabio__action { clip-path: polygon(13% 5%, 87% 5%, 95% 13%, 95% 87%, 87% 95%, 13% 95%, 5% 87%, 5% 13%); }
+.mtrol-astrolabio__cooldown { width: 80px; height: 80px; }
+.mtrol-astrolabio__cooldown svg { display: block; width: 80px; height: 80px; }
+.mtrol-astrolabio__counter { top: 28px; font: bold 24px Georgia, "Times New Roman", serif; }
+.mtrol-astrolabio .mtrol-astrolabio__slot .mtrol-astrolabio__key {
+  top: -10px;
+  left: auto;
+  min-width: 38px;
+  padding: 0 6px;
+  color: #190e07;
+  font: bold 15px/23px Georgia, "Times New Roman", serif;
+  text-align: center;
+  text-shadow: none;
+  background: url("../../assets/ui/hud/astrolabio/placa-atajo.webp") center / 100% 100% no-repeat;
+}
+.mtrol-astrolabio__slot.is-drop-target .mtrol-action-hud__slot-button { filter: brightness(1.6); }
+.mtrol-astrolabio .mtrol-astrolabio__slot.is-armed .mtrol-action-hud__slot-button { box-shadow: 0 0 10px 3px rgba(255, 140, 40, 0.8); }
+.mtrol-astrolabio .mtrol-astrolabio__slot .mtrol-action-hud__slot-clear { z-index: 1; pointer-events: auto; }
+
+/* Ajustes (modo configuración): panel sobre el Astrolabio, fuera del contenedor 1280 × 400. */
+.mtrol-astrolabio .mtrol-action-hud__config {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  width: min(760px, 100vw);
+  max-height: 50vh;
+  overflow: auto;
+  padding: 8px 10px;
+  background: #161523f2;
+  border: 1px solid #b89055;
+  border-radius: 12px;
+  font: 13px system-ui, sans-serif;
+  pointer-events: auto;
+}
+.mtrol-astrolabio .mtrol-action-hud__config-close { float: right; width: 24px; height: 24px; padding: 0; }
+.mtrol-astrolabio .mtrol-action-hud__reset-label { width: 24px; height: 24px; padding: 0; }
+.mtrol-astrolabio .mtrol-action-hud__config button:focus-visible,
+.mtrol-astrolabio .mtrol-action-hud__config input:focus-visible,
+.mtrol-astrolabio .mtrol-action-hud__config select:focus-visible { outline: 2px solid var(--mtrol-astrolabio-focus); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mtrol-astrolabio *,
+  .mtrol-astrolabio *::before,
+  .mtrol-astrolabio *::after { transition: none !important; animation: none !important; }
+}

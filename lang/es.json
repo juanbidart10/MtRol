@@ -88,6 +88,7 @@
         "SpecialRoute": "Se ejecuta como {label}"
       },
       "Warn": {
+        "DharmaBusy": "Ya hay un Dharma del HUD en curso. Terminá o cancelá el selector abierto antes de armar otro.",
         "DharmaNotEligible": "Esta acción no admite Dharma: la hoja no ofrece «Quemar Dharma» para ella o no tiene dados iniciales elegibles.",
         "SheetNoDharma": "La hoja de este personaje no expone la preparación de Dharma.",
         "NoCombat": "No hay un combate activo.",
@@ -159,7 +160,18 @@
         "SlotEmptyAria": "Ranura {key} vacía",
         "ClearSlot": "Vaciar ranura",
         "Theme": "Tema",
-        "ConfigHint": "Arrastrá una acción a una ranura. Arrastrá entre ranuras para moverlas; clic derecho o × para vaciar."
+        "ConfigHint": "Arrastrá una acción a una ranura. Arrastrá entre ranuras para moverlas; clic derecho o × para vaciar.",
+        "CloseConfig": "Cerrar ajustes (Escape)",
+        "TabCombat": "Combate",
+        "TabCompetencies": "Competencias",
+        "TabUtilities": "Utilidades",
+        "ResetBankLabel": "Restablecer nombre del banco {number}",
+        "HudRegion": "MT Action HUD: {name}",
+        "SlotCooldownAria": "{slot}. En enfriamiento: {rounds} rondas restantes",
+        "SlotLockedAria": "{slot}. No disponible: {reason}",
+        "SlotLockedNoReason": "motivo no informado",
+        "VitalHp": "Vida {value}",
+        "VitalMp": "Maná {value}"
       },
       "Restriction": {
         "Blocking": "Bloquea",
