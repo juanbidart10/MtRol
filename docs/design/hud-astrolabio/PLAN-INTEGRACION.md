@@ -849,3 +849,158 @@ Siguen obligatorios U1–U11 y D1–D5 (con D3a–D3c). Cada fila se registra PA
 | A-R3-03 | `structured.cooldown = null` con `availability` válida; candado sin arco con `humanReason` o `unavailableReason`; sin motor ni parseo | T6e | 2 |
 
 **Estado:** `DELTA_R2.3_READY_FOR_PREVENTIVE_QA`. Sin merges, sin `main`, sin `system.json`, sin release.
+
+---
+
+## Delta R2.4 · Fase 3 Dharma y UAT (21/12/2026)
+
+**Fuente.** Codex hizo la QA preventiva de R2.3 sobre `9ebc3ad`:
+- **Fase 2:** `PREVENTIVE_QA_PASS`.
+- **Fases 3–4:** `CHANGES_REQUIRED`.
+
+Dirección emitió el brief «Delta R2.4 + preparación Fase 2» (21/12).
+
+**Alcance.** Solo documental. Corrige **únicamente** A-R4-01…04 y no toca nada que ya tenga PASS (Fase 1 integrada en `develop@17d0f18`, Fase 2 con PASS preventivo). Donde R2.4 difiera de R2.3, prevalece R2.4. Las Fases 3–4 siguen en NO-GO.
+
+### Hallazgo de lectura de código (base de A-R4-02)
+Sobre #23 `4fbdd77` (`scripts/ui/hud/action-hud-actions.js`, `scripts/sheets/actors/personaje-sheet.js`):
+
+1. **Almacén compartido por `actionKey`.**
+   - `sheet._mtrolPreparedDharmaSpends` es un `Map` con clave `actionKey` (`item:<id>` / `attribute:<attr>`), creado en `_installDharmaBurnControls` (l. 1351–1352).
+   - Lo comparten **la hoja** (botón nativo) y **el HUD**. El HUD llega con un control sintético `createSyntheticDharmaControl` (actions l. 89) y un evento `createSyntheticDharmaPrepareEvent` (l. 101), cuyo botón sintético tiene siempre `disabled:false`.
+2. **`_onPrepareDharma`** (hoja l. 1434–1468):
+   - Primero hace `_updatePreparedDharmaState(actionKey, null)`, que **borra** cualquier preparación previa de esa clave, incluida una legítima de la hoja.
+   - Después hace `await selectDharmaSpendForRoll(...)`, que es el selector nativo asíncrono.
+   - Al volver hace `_updatePreparedDharmaState(actionKey, context)` **sin comprobar** si mientras tanto empezó otra preparación de la misma clave.
+   - Consecuencia: **un selector antiguo que resuelve tarde sobrescribe una preparación posterior**.
+3. **Lectura y limpieza en los handlers.**
+   - `_onRollAtributo` (l. 1952–1971) y `_executeCompetenciaRoll` (l. 2258+) leen el gasto con `_getPreparedDharmaSpend(event)` (l. 1964 / 2348).
+   - En `finally` limpian **la clave entera**: l. 1970 / 2362 / 2389 / 2403.
+   - En `_executeCompetenciaRoll` la lectura (l. 2348) ocurre **después** de varios `await` con efectos posibles: `selectCompetenceExecutionMode` y `prepareCompetenceModeIntent` (l. 2301–2303), `declareOppositionResponse` (l. 2328).
+4. **Ruta HUD (`activate`, actions l. 307–350).**
+   - Secuencia: `prepareDharma` → `await sheet._onPrepareDharma(...)` → comprueba `sheet._getPreparedDharmaSpend(event)` → `sheet[resolved.method](event)`.
+   - Entre esa comprobación y la lectura efectiva del handler hay `await` intermedios (punto 3).
+
+### A-R4-01 · Intentos de Dharma: id único, invalidación irreversible y sin timestamps
+Reemplaza el mecanismo «`invalidations` con `at > armedAt`» de A-R3-01 y el `intentId` como contador de A-R3-01 §1.
+
+1. **`intentId` único.** Se genera con `foundry.utils.randomID(16)` al armar. Nunca se reutiliza ni se deriva del reloj ni de un contador reiniciable.
+2. **Registro de invalidación irreversible.**
+   - El controlador mantiene `invalidatedIntents`, un conjunto por instancia (no a nivel de módulo) de los `intentId` invalidados.
+   - Un id que entra **no sale nunca** mientras viva el controlador.
+   - Ninguna transición lleva de `INVALIDATED` a `ARMED/PROMPTING` con el mismo id.
+3. **Transición explícita `PROMPTING → INVALIDATED`.** Mientras `state = PROMPTING(intent)`, estos eventos pasan a `INVALIDATED(evidence)` y agregan `intent.intentId` a `invalidatedIntents` **en el mismo handler del evento**, de forma síncrona:
+   - cambio de actor controlado;
+   - pérdida de OWNER (`updateActor` con `ownership` o `updateUser`);
+   - cambio de usuario;
+   - ocultar, cerrar o borrar el actor.
+4. **Descarte de resoluciones tardías.** Cuando `_onPrepareDharma` resuelve, la continuación **sigue** solo si se cumplen todas estas condiciones:
+   - `state.kind === "PROMPTING"`;
+   - `state.intent.intentId === intentId` (el id capturado al llamar);
+   - `!invalidatedIntents.has(intentId)`;
+   - las comprobaciones de identidad de A-R3-01 §3: usuario, actor original y OWNER.
+   
+   En cualquier otro caso es una **resolución tardía**: se descarta, se limpia **solo** la preparación de ese intento (A-R4-02) y hay cero efectos.
+5. **Independencia de timestamps.** Ninguna decisión usa `Date.now`, `armedAt` ni el orden temporal. `armedAt` queda **solo como dato de evidencia** para la UAT (A-R4-04).
+6. **A→B→A.** El paso a B dispara el punto 3 y el `intentId` queda invalidado. Volver a A no cambia nada, porque la invalidación es irreversible y la resolución se descarta por el punto 4.
+
+**T31i (regresión ampliada, Fase 3).** Variantes con **reloj constante** (`Date.now` fijo y el mismo `armedAt` para todo):
+- A→B→A durante `PROMPTING` → resolución descartada. Cero efectos: el handler recibe 0 llamadas, 0 tiradas, 0 gastos, 0 tarjetas, 0 cooldown y 0 avances.
+- Pérdida de OWNER durante `PROMPTING` → igual.
+- Invalidación seguida de un rearme inmediato con el mismo `Date.now` → el intento nuevo tiene **otro** `intentId` y la resolución tardía del primero se descarta sin tocar el segundo.
+- `invalidatedIntents` conserva el id tras cualquier transición posterior.
+
+### A-R4-02 · Preparación nativa compartida: frontera por intento
+**Objetivo.** Un selector antiguo no puede sobrescribir una preparación legítima posterior, ni del HUD ni de la hoja. Cada intento es dueño de su preparación y la limpieza es selectiva. La revalidación va inmediatamente antes del **consumo efectivo**. Se mantienen sin cambios las reglas, `selectDharmaSpendForRoll` y su UI.
+
+**Diseño propuesto (Fase 3, requiere autorización de alcance):**
+1. **Clave con dueño.**
+   - El control sintético del HUD lleva `dataset.mtrolDharmaIntent = intentId`.
+   - La hoja calcula la clave del almacén con `_preparedDharmaKey(control)`: `actionKey` si no hay intento (la ruta nativa de la hoja **no cambia**) y `${actionKey}#${intentId}` si lo hay.
+   - Así, la preparación del HUD **no comparte entrada** con la de la hoja ni con otro intento.
+2. **Generación por clave.**
+   - `_onPrepareDharma` registra `gen = ++this._mtrolDharmaPrepareGen[key]` antes del `await`.
+   - Al volver, escribe solo si `this._mtrolDharmaPrepareGen[key] === gen`. Si no, descarta.
+   - Esto corrige también la carrera nativa (dos clics rápidos en la hoja).
+3. **Sin borrado ajeno.** `_onPrepareDharma` deja de limpiar la entrada de otra clave: el `_updatePreparedDharmaState(actionKey, null)` inicial se aplica solo a **su** clave. Las preparaciones de la hoja (`actionKey`) y de otros intentos (`#otro`) se conservan.
+4. **Limpieza selectiva.** Los `finally` de `_onRollAtributo` y `_executeCompetenciaRoll` limpian `_preparedDharmaKey(control)`, no `actionKey` entero. El HUD, ante una invalidación o una resolución tardía, limpia **solo** `${actionKey}#${intentId}`.
+5. **Revalidación inmediatamente antes del consumo efectivo.** Se agrega un punto de control fail-closed en la hoja: `_assertDharmaIntent(event)`. Es la **primera sentencia** de `_onRollAtributo` y de `_executeCompetenciaRoll` cuando el control trae `mtrolDharmaIntent`, es decir, antes de cualquier `await` con efectos (l. 2301–2328).
+   - Llama al callback de revalidación que aporta el control sintético (`control.mtrolRevalidate()`). El HUD lo implementa con A-R4-01 §4.
+   - También exige que exista la entrada `${actionKey}#${intentId}`.
+   - Si falla, lanza `MTROL_DHARMA_INTENT_INVALID` y el handler no hace nada: 0 tiradas, gastos, tarjetas, avances y cooldown.
+   - Además, `_getPreparedDharmaSpend(event)` con intento devuelve **solo** la entrada de ese intento.
+   - Sin intento (hoja nativa), el comportamiento es idéntico al actual.
+6. **Ruta HUD.** `activate` mantiene la comprobación previa (A-R3-01) y pasa el control con intento.
+
+**Archivos que requerirían cambios en Fase 3 (se pide autorización de alcance; no se tocan antes):**
+
+| Archivo | Cambio acotado | Hoy |
+| --- | --- | --- |
+| `scripts/sheets/actors/personaje-sheet.js` | `_preparedDharmaKey`, generación por clave en `_onPrepareDharma`, limpieza selectiva en los `finally` (l. 1970/2362/2389/2403), `_assertDharmaIntent` como primera sentencia de `_onRollAtributo`/`_executeCompetenciaRoll`. Sin cambios en reglas, fórmula, selector ni gasto. | «NO tocar» (§3.2) |
+| `scripts/ui/hud/action-hud-actions.js` | `createSyntheticDharmaControl` con `mtrolDharmaIntent` + `mtrolRevalidate`; `prepareDharma`/`activate` con limpieza selectiva. | Excepción AST-04 solo para la proyección de Fase 2 |
+| `scripts/ui/hud/action-hud-controller.js` | Máquina de A-R3-02 + `invalidatedIntents` + `intentId`. | En alcance de Fase 3 |
+| `tests/hud-astrolabio-dharma-*.test.mjs` (nuevos) | T31b/h/i/j/k + regresiones nativas de la hoja. | — |
+
+No se tocan `scripts/rolls/**` (`selectDharmaSpendForRoll`, `dharma-spend-service`) ni `scripts/runtime/**`.
+
+**Regresiones nuevas (Fase 3):**
+- **T31k (dos intentos consecutivos sobre la misma acción).**
+  1. El intento 1 abre el selector y queda pendiente. Se invalida y se rearma: el intento 2 abre el selector para el mismo `actionKey`.
+  2. El intento 2 resuelve primero (gasto 2) y después el 1 resuelve tarde (gasto 1).
+  3. Resultado esperado: entrada `#2` = gasto 2, entrada `#1` inexistente, y el handler del intento 2 lee gasto 2. Una sola tirada y un solo gasto.
+  
+  Orden inverso (el 1 resuelve antes que el 2): el 1 se descarta por la invalidación y el 2 queda intacto.
+- **T31l (preparación ajena conservada).** La hoja prepara `actionKey` (nativo, gasto N). El HUD prepara e invalida su intento sobre el mismo `actionKey`. Resultado: la entrada nativa sigue con gasto N y la del intento no existe.
+- **T31m (nativa, sin HUD).** Doble clic rápido en el botón de la hoja: la resolución tardía del primero no pisa al segundo. La ruta nativa sin intento es idéntica al comportamiento actual (snapshot de `_getPreparedDharmaSpend`).
+- **T31n (punto de control fail-closed).**
+  - Intento invalidado entre `activate` y el handler → `MTROL_DHARMA_INTENT_INVALID`, 0 llamadas a `selectCompetenceExecutionMode`/`declareOppositionResponse`, cero efectos.
+  - Intento válido → exactamente una tirada y un gasto.
+
+### A-R4-03 · D3a/D3b y T31b unificados
+Reemplaza el T31b de R2.3 y la UAT D3a/D3b.
+
+| Caso | Estado previo | Evento | Transiciones | Activación 1 | Activación 2 | Activación 3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **1 · Cambio de actor ya observado** | `ARMED(A)` | Se observa el cambio A→B (hook de control) **antes** de activar | `ARMED → INVALIDATED(ACTOR_CHANGED)` en el hook, con aviso | **Absorbida**: 0 efectos, aviso, `→ IDLE` | **Normal** sin Dharma (`dharma:false`), 1 ejecución | — |
+| **2 · Cambio detectado al activar** | `ARMED(A)` sin cambio observado (p. ej. el control de B se resolvió en el mismo tick) | Activación en B | La activación 1 **es la afectada**: `ARMED → INVALIDATED(ACTOR_CHANGED_AT_ACTIVATION)`, cancelada | **Cancelada**: 0 efectos, aviso | **Absorbida**: 0 efectos, `→ IDLE` | **Normal** sin Dharma, 1 ejecución |
+
+**Efectos.** «0 efectos» significa 0 llamadas a `service.activate`, 0 tiradas, 0 gastos, 0 tarjetas, 0 cooldown y 0 avances. Ningún caso aplica Dharma en B. En los dos casos, Escape, la reapertura consciente o el rearme desde `INVALIDATED` limpian la evidencia (T31j).
+
+**T31b** se divide en T31b-1 (caso 1) y T31b-2 (caso 2), con espías por activación. **UAT:** D3a = caso 1 y D3b = caso 2, con las mismas columnas.
+
+### A-R4-04 · UAT D3d–D3f con evidencia verificable
+Completa la tabla de R2.3.
+
+**Registro obligatorio por corrida (planilla de evidencia):**
+- **Identidad:** `game.user.id`, actor controlado (`id`, `uuid`) y `actor.testUserPermission(user,"OWNER")`.
+- **Intento:** `intentId` y `state.kind`.
+- **Momentos:** **antes** de armar, **durante** el selector (con el diálogo abierto) y **después** de resolver.
+- **Preparaciones:** claves presentes en `sheet._mtrolPreparedDharmaSpends` de A (y de B), antes y después. Se verifica que la del intento **desaparece** y que una preparación nativa de la hoja (`actionKey`), si se preparó como control, **se conserva**.
+- **Oráculo de cero efectos:**
+  - número de `ChatMessage` (antes/después);
+  - `system.recursos.dharma` y MP de A y B;
+  - usos del ítem;
+  - `roundsRemaining`/`availableAtRound` de la acción;
+  - `combat.turn`/`combat.round` y consumo de acción;
+  - Rolls evaluados (log `MTROL`).
+- **Lectura de esos campos:** con un snippet de solo lectura en la consola del cliente bajo prueba, que entrega Fase 4. No escribe ni modifica nada.
+
+| # | Caso | Evidencia específica | PASS | FAIL | BLOCKED |
+| --- | --- | --- | --- | --- | --- |
+| D3d | Selector abierto, A→B, confirmar | Identidades antes/durante/después; `intentId` en `invalidatedIntents`; entrada `#intentId` ausente; nativa conservada | Cero efectos + aviso; la siguiente activación absorbida | Cualquier efecto, Dharma aplicado o preparación ajena perdida | Entorno sin 2 actores propios o sin consola |
+| D3e | Selector abierto, el GM revoca OWNER, confirmar | `OWNER` true → false durante; `intentId` invalidado | Cero efectos + aviso | Cualquier efecto | Sin GM disponible para revocar |
+| D3f | Selector abierto, **A→B→A** explícito (registrar los dos cambios con hora local), confirmar | Tres lecturas de identidad (A, B, A); `intentId` invalidado en el paso a B y que sigue invalidado al volver a A | Cero efectos | Ejecución tras volver a A | No se puede alternar el control durante el diálogo |
+
+**Regla de veredicto.** PASS solo con todas las evidencias. FAIL ante cualquier efecto observado o evidencia contradictoria. BLOCKED si falta entorno o capacidad de observación, y **nunca** se convierte en PASS por excepción documental. Siguen obligatorios U1–U11 y D1–D5. La ejecución sigue BLOCKED hasta autorización.
+
+### Matriz de cierre R2.4
+| Id | Corrección | Contratos | Fase |
+| --- | --- | --- | --- |
+| A-R4-01 | `intentId` único (`randomID`), `invalidatedIntents` irreversible, `PROMPTING → INVALIDATED` síncrono, descarte de resoluciones tardías, sin timestamps | T31i ampliado (reloj constante, A→B→A, rearme) | 3 |
+| A-R4-02 | Clave con dueño `${actionKey}#${intentId}`, generación por clave, sin borrado ajeno, limpieza selectiva, `_assertDharmaIntent` como primera sentencia del handler; archivos listados; **autorización de alcance pedida** | T31k, T31l, T31m, T31n | 3 |
+| A-R4-03 | Casos 1 y 2 con estados, transiciones y efectos; T31b-1/2 = D3a/D3b | T31b-1, T31b-2, D3a, D3b | 3 / 4 |
+| A-R4-04 | Planilla de evidencia (identidad, `intentId`, antes/durante/después, preparaciones propia/ajena, oráculo cero efectos) y criterios PASS/FAIL/BLOCKED por caso | D3d, D3e, D3f | 4 |
+
+**Decisión pedida a Dirección (DEC-R2.4-SCOPE).** Autorizar para Fase 3 el cambio acotado en `scripts/sheets/actors/personaje-sheet.js` descrito en A-R4-02, además de `action-hud-actions.js`/`action-hud-controller.js`. Si no se autoriza, no hay manera de impedir desde el HUD que un selector antiguo sobrescriba la entrada compartida. En ese caso, la alternativa fail-closed es **deshabilitar Quemar Dharma desde el HUD**, conservando la ruta de la hoja.
+
+**Estado:** `DELTA_R2.4_READY_FOR_PREVENTIVE_QA`. Sin merges, sin `main`, sin release.
