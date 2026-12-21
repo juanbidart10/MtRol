@@ -26,6 +26,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: tools/visual/astrolabio/package-lock.json
+      - name: Install visual-test devDependencies (lockfile exacto, DEC-F2-01)
+        run: npm ci --prefix tools/visual/astrolabio --ignore-scripts --no-audit --no-fund
       - name: Validate manifests
         run: |
           node -e "JSON.parse(require('fs').readFileSync('system.json','utf8')); JSON.parse(require('fs').readFileSync('template.json','utf8'))"
