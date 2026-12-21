@@ -1,1 +1,180 @@
-{}
+{
+  "MTROL": {
+    "ActionHud": {
+      "Category": {
+        "Attack": "Attack",
+        "Special": "Special ability",
+        "Spell": "Spell",
+        "Competency": "Competency",
+        "Consumable": "Consumable",
+        "Attribute": "Attribute",
+        "Utility": "Utility"
+      },
+      "Utility": {
+        "PrepareTurn": {
+          "Label": "Prepare",
+          "Description": "Switches to Preparing. Same action as the sheet's Prepare button."
+        },
+        "BurnDharma": {
+          "Label": "Burn Dharma",
+          "Description": "Arms Dharma for the next action: opens the same dice selector as the sheet's “Burn/Spend Dharma” and then runs the action."
+        },
+        "EndTurn": {
+          "Label": "End turn",
+          "Description": "Ends this character's active turn. Same entry point as the combat tracker's “End turn” button."
+        }
+      },
+      "Slot": {
+        "Missing": "Action not found",
+        "MissingReason": "The item in this slot is no longer on the character.",
+        "Unsupported": "{name} is not an action supported by the HUD."
+      },
+      "Field": {
+        "Pending": "Pending ({api})",
+        "Formula": "Formula",
+        "FormulaResolved": "Resolved formula",
+        "Damage": "Damage",
+        "Bonuses": "Bonuses and breakdown",
+        "Dharma": "Dharma",
+        "DharmaAvailable": "Available Dharma",
+        "MpCost": "MP cost",
+        "HpCost": "HP cost",
+        "Cooldown": "Cooldown",
+        "Availability": "Availability",
+        "Requirements": "Requirements and restrictions",
+        "Description": "Description",
+        "Effect": "Effect",
+        "Quantity": "Quantity",
+        "Value": "Value",
+        "Conditional": "Conditional factors",
+        "Restrictions": "Restrictions"
+      },
+      "Value": {
+        "NoRoll": "No roll configured",
+        "NoDamage": "No damage",
+        "DharmaEligible": "Supports Burn Dharma",
+        "DharmaNotEligible": "Does not support Dharma",
+        "MpCost": "{cost} MP",
+        "MpCostStack": "{cost} MP · stacked {stack}",
+        "NoCooldown": "No cooldown",
+        "CooldownReady": "{rounds} rounds · available",
+        "CooldownWaiting": "{rounds} rounds · {remaining} rounds left (round {round})",
+        "Available": "Available",
+        "Unavailable": "Unavailable: {reason}",
+        "NoRequirements": "No declared restrictions",
+        "NoDescription": "No description",
+        "KnownTotal": "Known: {total}",
+        "NoKnownBonuses": "No known modifiers",
+        "ConditionalHint": "Resolved when rolling",
+        "NoConditional": "No conditional factors",
+        "HpCost": "{cost} HP",
+        "NoHpCost": "No HP cost",
+        "DamageResolved": "{formula} → {resolved}",
+        "RestrictionSummary": "Blocking: {blocking} · notices: {notices}",
+        "NoRestrictions": "No restrictions"
+      },
+      "Reason": {
+        "OnCooldown": "On cooldown",
+        "ActionUnavailable": "Action unavailable.",
+        "ConsumableNotOwner": "The user does not have OWNER on the character.",
+        "ConsumableInvalid": "Invalid consumable."
+      },
+      "Requirement": {
+        "Opposition": "Requires target opposition",
+        "ReactionOnly": "Only as a response to an active opposition",
+        "NatureMagical": "Magical nature",
+        "NaturePhysical": "Physical nature",
+        "Role": "Role: {role}",
+        "SpecialRoute": "Runs as {label}"
+      },
+      "Warn": {
+        "DharmaNotEligible": "This action does not support Dharma: the sheet does not offer “Burn Dharma” for it or it has no eligible initial dice.",
+        "SheetNoDharma": "This character's sheet does not expose Dharma preparation.",
+        "NoCombat": "There is no active combat.",
+        "NotActiveTurn": "It is not {name}'s active turn.",
+        "ThisCharacter": "this character",
+        "NotOwner": "You do not control this character.",
+        "SheetNoAction": "This character's sheet does not expose this action.",
+        "ExecutionFailed": "The action could not be run.",
+        "OperationFailed": "MT Action HUD: operation failed.",
+        "DropRejected": "MT Action HUD: that action cannot be assigned to a slot."
+      },
+      "Error": {
+        "CurrentUserOnly": "The HUD can only write to the current user.",
+        "InvalidActorId": "Invalid actor id for the HUD: {id}",
+        "InvalidBank": "Invalid HUD bank: {bank}",
+        "InvalidSlot": "Invalid HUD slot: {slot}",
+        "UnsupportedAction": "Unsupported HUD action.",
+        "EngineRequired": "The HUD requires the engine's native entry points."
+      },
+      "Theme": {
+        "Auto": "Automatic (class domain)",
+        "Physical": "Physical (crimson)",
+        "Magical": "Magical (violet)",
+        "Hybrid": "Hybrid (emerald)",
+        "Neutral": "Neutral"
+      },
+      "Setting": {
+        "Enabled": {
+          "Name": "MT Action HUD",
+          "Hint": "Shows MtRol's floating action HUD for this user."
+        },
+        "Position": {
+          "Name": "MT Action HUD position"
+        }
+      },
+      "Keybinding": {
+        "Hint": "MtRol MT Action HUD shortcut. Only acts with the HUD visible and an owned character (slots only when assigned) and never while typing; otherwise the key goes to Foundry. Rebindable in Configure Controls.",
+        "Slot1": "MT Action HUD | Slot 1",
+        "Slot2": "MT Action HUD | Slot 2",
+        "Slot3": "MT Action HUD | Slot 3",
+        "Slot4": "MT Action HUD | Slot 4",
+        "Slot5": "MT Action HUD | Slot 5",
+        "Slot6": "MT Action HUD | Slot 6",
+        "Slot7": "MT Action HUD | Slot 7",
+        "Slot8": "MT Action HUD | Slot 8",
+        "Slot9": "MT Action HUD | Slot 9",
+        "Slot10": "MT Action HUD | Slot 0",
+        "Bank1": "MT Action HUD | Bank 1",
+        "Bank2": "MT Action HUD | Bank 2",
+        "Bank3": "MT Action HUD | Bank 3",
+        "PrevBank": "MT Action HUD | Previous bank",
+        "NextBank": "MT Action HUD | Next bank",
+        "Toggle": "MT Action HUD | Show or hide"
+      },
+      "UI": {
+        "DragHud": "Drag HUD",
+        "Banks": "Banks",
+        "PrevBank": "Previous bank",
+        "NextBank": "Next bank",
+        "DefaultBank": "Bank {number}",
+        "BankAria": "Bank {number}: {label}",
+        "DharmaArmed": "Dharma armed: the next action opens the sheet's dice selector",
+        "DharmaIdle": "Burn Dharma on the next action",
+        "Configure": "Configure HUD",
+        "Hide": "Hide HUD (Alt+H)",
+        "NoActor": "Select an owned character",
+        "Slots": "Active bank slots",
+        "SlotAria": "Slot {key}: {name} ({type})",
+        "SlotEmptyAria": "Slot {key} empty",
+        "ClearSlot": "Clear slot",
+        "Theme": "Theme",
+        "ConfigHint": "Drag an action onto a slot. Drag between slots to move them; right-click or × to clear."
+      },
+      "Restriction": {
+        "Blocking": "Blocks",
+        "Notice": "Notice"
+      },
+      "Bonus": {
+        "UnlessFumble": "unless fumble"
+      },
+      "Conditional": {
+        "Preparation": "Preparation",
+        "Dharma": "Dharma",
+        "CriticalChain": "Critical chain",
+        "Fumble": "Fumble (total 0)",
+        "RollResultEffects": "Effects on the result"
+      }
+    }
+  }
+}
