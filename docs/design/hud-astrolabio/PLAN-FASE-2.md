@@ -104,3 +104,14 @@ Cada prueba tiene primero un RED que distingue **DEFECTO** de **AUSENCIA** (nunc
 - **Esfuerzo:** 1,5–2 días.
 - **Commits:** RED (tests + arnés), GREEN (plantilla/CSS/app/controller/model/actions), informe VIS.
 - **Entrega:** PR draft `wave3/astrolabio-f2` con BASE/RED/GREEN/HEAD, CI, matriz cerrada, informe VIS y brief de QA de implementación para Codex.
+
+## 8. Hallazgo de integración AST-INT-01 (P2, bloquea la integración de #25 y el VIS de Fase 2)
+**Evidencia.** El CI `pull_request` 50836185533 de #25 (merge con `develop@17d0f18`) da **1 fallo**: `tests/hud-astrolabio-assets.test.mjs:46` (T1, Fase 1) afirma `existsSync("docs/design/hud-astrolabio") === false`, con el mensaje «Fase 1 no agrega docs/design a esta rama». El run `workflow_dispatch` sobre la rama sola (`50836176535`) da verde porque no compone con `develop`.
+
+**Causa.** Esa aserción era un control de alcance **de la rama** de Fase 1, pero quedó integrada como invariante del repo. Choca con #25, que versiona el paquete de diseño (D-12 lo excluye del ZIP, no del repo), y con VIS-01…09, que necesitan `docs/design/hud-astrolabio/referencia/`.
+
+**Corrección propuesta (requiere ack de Dirección y Codex: es un test existente certificado):**
+- Reemplazar esa línea por la intención real: la ruta runtime `assets/ui/hud/astrolabio/` no contiene documentos, referencias, HTML ni ZIP (ya cubierto en el mismo test), y ningún archivo runtime referencia `docs/design/` (T1 siguiente, ya existe).
+- La exclusión del ZIP queda en AST-08/D-12.
+- Va en un PR propio contra `develop`, con RED (CI de la composición #25+develop en rojo) y GREEN.
+- No se toca hasta que haya ack.
