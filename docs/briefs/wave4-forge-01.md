@@ -1,10 +1,12 @@
-# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R2
+# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R3
 
 RIESGO: CRÍTICO (persistencia de PendingAction, recovery de daño, motor compartido) · OWNER: A5 (motor), A2 (hoja), MASTER (HUD, esquema) · BASE: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
 ESTADO: `DESIGN_READY_FOR_PREVENTIVE_QA`. Sin cambios funcionales. Implementar requiere aprobación de Dirección.
 
 Cambios de R2: decisiones de Dirección del 2026-12-22 sobre herencia del daño de contraataque (§7.1) e implementación visual (§21), maqueta aprobada incorporada al repositorio, y decisiones pendientes renumeradas desde DEC-FORGE-07 (§18).
+
+Cambios de R3: resolución de Dirección del 2026-12-22 (versión, fuentes, orden de paquetes, MP, redondeo, pifias y cupos; §18), planificación contra v1.4.5 (§22), impacto del redondeo sobre fórmulas legacy (§23), E2 dividido en motor y selector, y una corrección: `getCanonicalDamageFormula` conserva su firma (§7).
 
 Convenciones: **[P]** comprobado con una sonda ejecutada sobre la base (reutiliza el arnés de `tests/opposed-damage-flow.test.mjs`; no se commiteó). **[C]** leído en el código. **[H]** hipótesis que exige laboratorio Foundry 14.
 
@@ -98,7 +100,7 @@ damageVariant = responseDeclaration.selectedCapability === "COUNTERATTACK" ? "CO
 
 `responseDeclaration` ya pasó dominio, política de clase, permisos y guard, y se persiste antes de la tirada. Es la prueba de "contraataque válido". Vale para ambos ganadores: cada uno usa la variante de **su propia** habilidad.
 
-**Resolución de fórmula.** `getCanonicalDamageFormula(item, declaredMode, { variant })`, única función para motor, hoja, Forja y HUD:
+**Resolución de fórmula.** Función nueva `resolveDamageFormula(item, declaredMode, { variant })`, que devuelve `{ formula, inherited, source }`. Es la única regla para motor, hoja, Forja y HUD. `getCanonicalDamageFormula(item, declaredMode)` sigue devolviendo una cadena con la fórmula normal, delegando en ella: el PR #22 y el censo dependen de esa firma. (R2 proponía cambiar su valor de retorno; habría roto a #22.)
 
 1. Con modo: `mode.counterDamageFormula` → `mode.damageFormula`.
 2. Sin modo: `counterDamageFormula` → fórmula normal vigente (incluye el fallback legacy `danio`).
@@ -119,7 +121,7 @@ damageVariant = responseDeclaration.selectedCapability === "COUNTERATTACK" ? "CO
 - `"0"`, `" 0 "` y `0` son valores explícitos: no heredan. El motor actual ya acepta `"0"` como fórmula de daño, concede el derecho y completa la operación con total 0 **[P]**.
 - Una fórmula inválida se rechaza en dos puntos: al guardar (no se escribe nada y se conserva el borrador) y en la autoridad al iniciar o declarar la acción. **Nunca** cae a la fórmula normal como reemplazo silencioso.
 - La fórmula de contraataque sólo se usa con `damageVariant = COUNTERATTACK`. En Defensa, Esquiva o sin oposición de contraataque se usa la normal.
-- `getCanonicalDamageFormula` informa el origen: `{ formula, inherited }`. Hoja, Forja y HUD muestran ese dato; no lo deducen comparando textos. Una fórmula explícita igual a la normal **no** es heredada.
+- `resolveDamageFormula` informa el origen con `inherited`. Hoja, Forja y HUD muestran ese dato; no lo deducen comparando textos. Una fórmula explícita igual a la normal **no** es heredada.
 - Las habilidades existentes no tienen el campo, por lo que heredan y conservan su resultado sin reconfiguración.
 
 La sintaxis la valida `Roll.validate` de Foundry. En las pruebas automáticas esa función no existe, así que `2d8 +` hoy pasa el validador bajo Node **[P]**. Las pruebas de E1 deben proveer un doble que rechace, y el laboratorio confirmar el rechazo real **[H]**.
@@ -195,7 +197,7 @@ total = base + extras + Σ ajustes → orbes → localización → armadura → 
 - Pifia: el total es 0 y no hay ajuste.
 - Varios multiplicadores sobre un mismo atributo: se multiplican entre sí y se redondea una sola vez.
 - Sigue siendo exclusivo del daño y respeta `requiresCombat`.
-- Para `@atributos.x` plano, C es el bonificador. Aplicarle el piso baja 0,5 el resultado con atributos impares (Fuerza 5: 7,5 → 7) y corrige FG-H6. Es el único cambio propuesto sobre habilidades existentes, y necesita aprobación expresa.
+- El piso es regla aprobada para los componentes de la Forja (`@atributosTirada`). Para `@atributos.x` plano **no se cambia nada** hasta que Dirección apruebe el impacto detallado en §23.
 - Frenesí (×2 con HP ≤ 25 %) no es un multiplicador de atributo y no se toca.
 
 **Despertar**
@@ -226,7 +228,8 @@ total = base + extras + Σ ajustes → orbes → localización → armadura → 
 | Paquete | Archivos | Dueño |
 | --- | --- | --- |
 | E1 Contraataque | `models/competencia-model.js`, `scripts/actions/{combat-ability-policy,action-definition-resolver,action-engine,action-damage-engine}.js`, `scripts/combat/damage-authorized.js` (metadata) | A5 |
-| E2 Usos | `opposition-policy.js`, `action-definition-resolver.js`, `action-engine.js`, `scripts/combat/turn-state.js`, `personaje-sheet.js` (selector) | A5 + A2 |
+| E2a Usos, motor | `opposition-policy.js`, `action-definition-resolver.js`, `action-engine.js`, `scripts/combat/turn-state.js` | A5 |
+| E2b Usos, selector | `personaje-sheet.js` | A2 |
 | E3 Atributos | `formula-parser.js`, `combat-ability-policy.js`, `dice-engine.js` (traza aditiva) | A1 + A5 |
 | E4 Pasivas | `effect-handlers.js`, `effect-types.js`, `passive-assignment-resolver.js`, `awakening-service.js`, `progression-commands.js`, `action-damage-engine.js` | A5 + A1 |
 | V1 Forja visual | `competencia-sheet.js`, `competencia-sheet.html`, `styles/sheets/competencia.css` (o hoja nueva con el mismo alcance), fuentes locales, SVG nuevos, proyección pura de vista previa | A2 |
@@ -243,11 +246,12 @@ No se modifican `resolution-engine.js`, `transaction-coordinator.js`, recibos MP
 | Perder la variante en reintento, F5 o cambio de Primary (E1) | Crítico | FI-1..FI-5 y pruebas de recovery |
 | Regresión de CORE-01 al tocar el motor de dados (E3/E4) | Alto | Sólo traza aditiva; suites `critical-chain-*` sin cambios |
 | Regresión de habilidades existentes (E2) | Alto | `legacy` por defecto y prueba diferencial antes/después |
-| Aumento de pifias (E3) | Alto, de diseño | Tabla §9 a decisión de Dirección |
+| Aumento de pifias (E3) | Bloqueante de E3 | Dirección no autoriza cambiar las probabilidades todavía. Alternativas en §22.3 |
 | Doble multiplicación o piso incorrecto (E4) | Medio | Función pura con tabla de casos |
 | Activar Despertares guardados por fuera del sistema (E4) | Medio | Censo previo; no hay código que escriba selecciones |
 | Conflicto con #22, #29 y Fase 3 en `personaje-sheet.js` | Medio | Montar después de #22; un dueño por vez |
-| Reabrir certificaciones de la v1.4.5 | Alto | Ver §16 |
+| Reabrir certificaciones de la v1.4.5 | Alto | Ver §16 y §22 |
+| Selector de uso en `personaje-sheet.js` a la vez que la Fase 3 | Alto | E2b empieza después de integrar la Fase 3 |
 
 ## 14. PARALLELIZATION
 
@@ -269,7 +273,7 @@ RED antes de cada GREEN.
 - AC-08: la variante sobrevive a F5, reenvío, reintento tras fallo, cambio de Primary y reconciliación. Una sola aplicación de daño.
 - AC-09: fórmula corregida entre fallo y reintento: usa la corregida **de la misma variante**.
 - AC-10: contraataque de dominio incompatible sigue rechazado y no cambia la variante.
-- AC-11: diferencial: todas las habilidades sin campos nuevos dan el mismo resultado que en `17d0f18`, salvo el piso si se aprueba.
+- AC-11: diferencial: todas las habilidades sin campos nuevos dan el mismo resultado que en `17d0f18`, sin excepciones. El piso legacy, si se aprueba, va en un cambio aparte con su propia prueba.
 - AC-12: Ofensiva + Esquiva `by-use` que gana esquivando concede un cuadro y ningún daño. FG-H2, FG-H3 y FG-H4 cubiertos.
 - AC-13: `@atributosTirada` expande a dado real; crítico, pifia, Dharma/Karma y 2.000 ms conformes. Tercer atributo bloqueado sólo en la Forja.
 - AC-14: multiplicador con dado normal, crítico simple, cadena, pifia, dos atributos y piso. Ejemplo: Fuerza 5, d10 = 4, ×1,5 → floor(13,5) = 13.
@@ -287,11 +291,11 @@ RED antes de cada GREEN.
 
 ## 16. V145_FEASIBILITY
 
-**Forja completa: NO VIABLE en v1.4.5.** El brief RELEASE-145-CLOSURE-01 R2 la deja fuera de alcance y pide no adelantar sus mecánicas. El plan de release ya ubica el candidato cerca del 27/12, sin margen. Además, los cuatro paquetes de motor necesitan QA preventiva, QA de implementación y runtime en el único laboratorio.
+Dirección mantiene **v1.4.5** como versión objetivo de FORGE-01 completa, con la publicación condicionada a certificación (DEC-FORGE-07). MASTER no traslada paquetes de versión: si uno no llega, lo informa y decide Dirección.
 
-**Sólo E1 (dos fórmulas): viable con costo.** Es el paquete más chico y sus archivos centrales no están tocados por los PR del candidato. Aun así, modifica la persistencia y la ejecución del daño: suma dos rondas de QA y obliga a repetir en runtime el flujo de daño y su recovery sobre el candidato.
-
-**Recomendación:** v1.4.5 sin Forja; la Forja completa pasa a v1.5.0, y la QA preventiva de este contrato corre desde ahora porque no compite por el laboratorio.
+- **E1, E2, V1, V2:** viables técnicamente. No hay impedimento de diseño conocido. Corren la fecha del candidato (§22).
+- **E3:** **bloqueado** por una contradicción entre dos reglas (§22.3).
+- **E4:** viable. Mantiene los cupos actuales. Depende de la traza por dado de E3 sólo para multiplicar `@atributosTirada`; el Despertar no depende de ella.
 
 ## 17. ESTIMATED_HOURS
 
@@ -312,23 +316,27 @@ El calendario lo definen las rondas de QA y el laboratorio, no estas horas.
 
 ## 18. Decisiones de Dirección
 
-**Aprobadas (2026-12-22):**
+**Resueltas (2026-12-22):**
 
-- DEC-FORGE-01 a 04: brief original.
-- DEC-FORGE-05: herencia del daño en contraataque (§7.1).
-- DEC-FORGE-06: maqueta definitiva e implementación visual (§21).
+| ID | Resolución |
+| --- | --- |
+| DEC-FORGE-01 a 04 | Brief original |
+| DEC-FORGE-05 | Herencia del daño en contraataque (§7.1) |
+| DEC-FORGE-06 | Maqueta definitiva, identidad negro y dorado (§21) |
+| DEC-FORGE-07 | Versión objetivo v1.4.5; publicación condicionada a certificación |
+| DEC-FORGE-08 | El redondeo hacia abajo es regla aprobada. El cambio sobre fórmulas legacy se analiza por separado (§23) y **no** se implementa todavía |
+| DEC-FORGE-09 | No modificar todavía las probabilidades de pifia (§22.3) |
+| DEC-FORGE-10 | No modificar todavía las excepciones de cupos de Despertar |
+| DEC-FORGE-12 | El consumo de MP no cambia; la vista previa muestra el costo real |
+| DEC-FORGE-13 | Cinzel y Noto Sans locales, con licencia OFL 1.1, aisladas a la Forja |
 
-**Pendientes.** En R1 llevaban los números 05 a 11; se renumeran para no pisar las aprobadas. La antigua 09 (segunda fórmula vacía) quedó resuelta por DEC-FORGE-05.
+**Pendientes:**
 
-| ID | Antes | Pregunta | Propuesta |
+| ID | Pregunta | Propuesta | Frena |
 | --- | --- | --- | --- |
-| DEC-FORGE-07 | 05 | Versión de la Forja | v1.5.0 completa |
-| DEC-FORGE-08 | 06 | Aplicar el piso también a las habilidades actuales con multiplicador | Sí (−0,5 con atributo impar) |
-| DEC-FORGE-09 | 07 | Aceptar el aumento de pifias de §9 | A confirmar: cambia el balance. Sólo afecta a E3 |
-| DEC-FORGE-10 | 08 | Segundo cupo de Despertar de Subyugador y Celestial | Conservarlo como excepción |
-| DEC-FORGE-11 | 10 | Pasiva racial activa antes de su `unlockLevel` | Dejarla como está |
-| DEC-FORGE-12 | 11 | Costo de MP según el uso | No: sigue por categoría |
-| DEC-FORGE-13 | nueva | Incorporar Cinzel y Noto Sans como archivos locales (§21.5) | Sí |
+| DEC-FORGE-14 | Cómo se comporta el 1d10 de atributo frente a la pifia (§22.3) | A decidir por Dirección | E3 |
+| DEC-FORGE-15 | Aplicar el piso a fórmulas legacy (§23) | Decidir con el censo del mundo real | Sólo ese cambio |
+| DEC-FORGE-11 | Pasiva racial activa antes de su `unlockLevel` | Dejarla como está | Nada |
 
 ## 19. Preguntas para la QA preventiva (Codex)
 
@@ -338,13 +346,13 @@ El calendario lo definen las rondas de QA y el laboratorio, no estas horas.
 - Q-4: ¿el ajuste posterior por componente es equivalente a multiplicar el componente, en toda combinación de cadena crítica?
 - Q-5: ¿FG-H6 afecta hoy la reconciliación de `damage.apply` en Foundry real? De ser así, ¿merece un arreglo propio antes de la Forja?
 
-- Q-6: ¿queda alguna lectura de fórmula de daño que deba usar `{ formula, inherited }` y no esté en §12?
+- Q-6: ¿queda alguna lectura de fórmula de daño que deba usar `resolveDamageFormula` y no esté en §12?
 
 ## 20. NEXT_ACTION
 
-1. Codex: QA preventiva sobre el SHA exacto de R2.
-2. Dirección: aprobación del contrato y decisiones pendientes de §18.
-3. Con ambos: E1 RED/GREEN en rama propia, luego E2, luego integración de V1.
+1. Codex: QA preventiva sobre el SHA exacto, con `docs/briefs/wave4-forge-01-codex-brief.md`.
+2. Dirección: aprobación del contrato, después de la QA.
+3. Con ambas: E1 en RED/GREEN. V1 en paralelo en rama propia, sin integrar.
 
 ## 21. VISUAL_CONTRACT (DEC-FORGE-06, aprobada)
 
@@ -403,14 +411,14 @@ El calendario lo definen las rondas de QA y el laboratorio, no estas horas.
 | Espadas cruzadas | `assets/ui/hud/astrolabio/combate.svg` |
 | Bota, escudo, pluma, espada, dado, tilde | SVG nuevos y simples |
 | Arte de vista previa e icono | Contenido de cada habilidad. Ya existen `muro-de-fuego.png` y `ojo-de-ulghur.png`; el dibujo exacto de la maqueta no está en el repositorio y no es imprescindible |
-| **Tipografía de títulos** | **Falta** |
-| **Tipografía de textos** | **Falta** |
+| **Tipografía de títulos** | Faltaba. Cinzel Bold, aprobada |
+| **Tipografía de textos** | Faltaba. Noto Sans, aprobada |
 
 **Único recurso imprescindible: las tipografías.**
 
 - `assets/fonts/morpheus.ttf` no es una fuente: son 144 bytes de texto CSS, y ningún `@font-face` la carga. Los títulos de MTROL usan hoy la serif genérica del equipo, salvo que Morpheus esté instalada.
 - Comparadas contra la maqueta, **Cinzel Bold** en versalitas y **Noto Sans** son las más próximas de las seis probadas. Ambas tienen licencia SIL OFL 1.1.
-- Propuesta: archivos `woff2` locales con su licencia, unos 15 KB por peso, declarados con nombres propios de la Forja. Sin CDN. No se cambia la tipografía del resto del sistema ni se arregla `morpheus.ttf` en este trabajo.
+- Aprobado (DEC-FORGE-13): archivos `woff2` locales con su licencia, unos 15 KB por peso, declarados con nombres propios de la Forja. Sin CDN. No se cambia la tipografía del resto del sistema ni se arregla `morpheus.ttf` en este trabajo.
 
 ### 21.6 Criterios visuales
 
@@ -421,3 +429,81 @@ El calendario lo definen las rondas de QA y el laboratorio, no estas horas.
 - AC-28: ventana reducida sin controles cortados ni superpuestos. Ningún control sin efecto.
 
 Las capturas se generan con un script de QA que usa el Chromium del entorno. No se agrega una dependencia al sistema ni al CI actual. La maqueta es una ilustración, así que la igualdad píxel a píxel no es un criterio alcanzable: la medida es geometría, color y revisión de Dirección. La captura final se hace en Foundry 14.
+
+- Las fuentes y sus licencias van en `assets/fonts/forja/`. El manifiesto de empaquetado del PR #31 ya incluye `assets/` completo.
+- `@font-face` se declara en `styles/sheets/competencia.css`, ya importada: V1 no necesita tocar `styles/mtrol.css`.
+
+## 22. Planificación contra v1.4.5
+
+Comparada con el roadmap RELEASE-145-CLOSURE-01 R2 y con la composición de prueba del candidato (`8713525`: develop + #29 + #28 + #25 + #21 + #24). El calendario del release lo mantiene ese roadmap; aquí sólo se fijan dependencias y conflictos.
+
+### 22.1 Dependencias y conflictos de archivos
+
+Diferencia real entre `develop` y la composición sobre los archivos de la Forja: sólo `competencia-engine.js`, `personaje-sheet.js` y `styles/mtrol.css` **[P]**.
+
+| Orden | Paquete | Empieza después de | Conflicto con el release |
+| --- | --- | --- | --- |
+| 1 | E1 | QA preventiva y aprobación | Ninguno de archivos. Cambia el flujo de daño que certifica el runtime |
+| 2a | E2a motor | E1 | Ninguno de archivos |
+| 2b | E2b selector | E2a, #22 y Fase 3 del Astrolabio | `personaje-sheet.js` |
+| 3 | V1 Forja | Desarrollo: en paralelo con E1. Integración: E1, E2a y E2b | Ninguno |
+| 4 | V2 HUD | #22, #23, #29, Fase 3 y E2a | `action-evaluation.js`, `action-description.js`, `action-hud-actions.js` |
+| 5 | E3 | DEC-FORGE-14 y E2a | `dice-engine.js`: obliga a repetir la regresión de dados de CORE-01 |
+| 6 | E4 | E3 para el multiplicador; el Despertar, después de E1 | Ninguno de archivos |
+
+### 22.2 Camino crítico
+
+`QA preventiva → aprobación → E1 → QA → E2a → QA → (Fase 3 integrada) → E2b + V1 + V2 → QA → E3 → QA → E4 → QA → candidato → runtime → paquete`
+
+- Rondas de Codex en serie: al menos 7 si todas pasan a la primera.
+- Con el supuesto del roadmap (hasta 12 h por ronda), son hasta 3,5 días sólo de QA, sin correcciones. El candidato previsto para el ~27/12 no alcanza a contener los seis paquetes.
+- E1 y E2a son los únicos que pueden avanzar sin esperar la Fase 3.
+- El runtime necesita casos nuevos en el mismo laboratorio: contraataque ganado por cada lado, recovery de la variante, usos múltiples, Forja con dos usuarios y, si entra E3, dados y Dice So Nice.
+
+### 22.3 Bloqueos
+
+| ID | Bloqueo | Afecta | Quién lo destraba |
+| --- | --- | --- | --- |
+| BF-01 | QA preventiva de este contrato | Todos los de motor | Codex |
+| BF-02 | Aprobación del contrato | Todos | Dirección |
+| BF-03 | Contradicción de reglas del dado de atributo | E3 y su parte de E4 | Dirección (DEC-FORGE-14) |
+| BF-04 | `personaje-sheet.js` y archivos del HUD ocupados por #22, #23, #29 y Fase 3 | E2b, V2 y la integración de V1 | Release |
+| BF-05 | Un solo laboratorio, en secuencia | Certificación | Dirección |
+
+**BF-03.** DEC-FORGE-03 pide que cada atributo aporte 1d10 + bonificador. Con la regla vigente, un 2 natural en ese d10 anula la tirada, así que agregarlo sube la pifia total (§9). Dirección pidió no modificar todavía esas probabilidades. No se pueden cumplir las dos cosas sin elegir:
+
+- **A. Regla vigente:** el d10 de atributo puede pifiar y abrir críticos. La pifia de 1d20 pasa de 5,3 % a 15,8 % con un atributo y a 25,1 % con dos. No se toca la regla por dado.
+- **B. Dado sin pifia ni crítico:** el d10 de atributo sólo suma. La probabilidad de pifia queda igual que hoy. Exige una excepción nueva en el motor de dados.
+- **C. Postergar E3:** los atributos siguen como bonificador plano.
+
+E1, E2, V1 y V2 no dependen de esta decisión y no alteran ninguna probabilidad.
+
+## 23. Impacto del redondeo sobre fórmulas legacy (DEC-FORGE-08 / 15)
+
+**Alcance real.** Sólo dos pasivas multiplican un atributo **[C]**:
+
+| Pasiva | Raza | Atributo | Condición |
+| --- | --- | --- | --- |
+| Sed de Batalla ×1,5 | Orco | Fuerza | Sólo en combate |
+| Elemental ×1,5 | Gnomo | Aura | Siempre |
+
+Cambia únicamente el daño de esas razas, con **atributo impar**, en fórmulas que contienen `@atributos.fuerza` o `@atributos.aura`. La tirada de confrontación, los atributos pares y las demás razas no cambian.
+
+**Magnitud**, con Fuerza 5 (7,5 → 7) **[P]** salvo indicación:
+
+| Caso | Hoy | Con piso | Diferencia |
+| --- | --- | --- | --- |
+| Una referencia en la fórmula | 7,5 | 7 | −0,5 |
+| `2 * @atributos.fuerza` | 15 | 14 | −1 |
+| Frenesí activo (×2 posterior) **[C]** | +15 | +14 | −1 |
+| Orbe Ignis (×1,05 con piso) sobre 15,5 de daño | 16 | 15 | −1 |
+
+**HP realmente perdido.** El HP es un campo entero. Si Foundry redondea al entero más cercano al guardar, 92 HP − 7,5 = 84,5 queda en 85: el objetivo ya pierde 7, igual que con el piso. En el caso de una referencia, el jugador vería cambiar el número de la tarjeta pero no el HP. Depende del redondeo interno de Foundry **[H]** y debe confirmarse en laboratorio.
+
+**Relación con FG-H6.** El recibo guarda `hpAfter = 84,5` y la recuperación compara con igualdad exacta contra el HP guardado **[C]**. Si Foundry lo guardó como entero, una recuperación interrumpida justo ahí no reconoce el daño ya aplicado. Es un defecto actual, independiente de la Forja, y se confirma en el mismo laboratorio.
+
+**Procedimiento propuesto**
+
+1. Ampliar el censo de sólo lectura para listar, en el mundo real, los personajes Orco y Gnomo con atributo impar y las habilidades afectadas.
+2. Presentar la lista a Dirección con antes y después.
+3. Sólo con esa aprobación, aplicar el piso a legacy en un cambio separado. Mientras tanto, E1 a E4 no modifican `applyAttributeDamageMultiplier` para `@atributos.x`.
