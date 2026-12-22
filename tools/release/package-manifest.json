@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "packageName": "mtrol.zip",
+  "include": [
+    "system.json",
+    "template.json",
+    "scripts/",
+    "models/",
+    "templates/",
+    "styles/",
+    "lang/",
+    "assets/",
+    "packs/"
+  ],
+  "exclude": [],
+  "required": {
+    "paths": ["system.json", "template.json", "scripts/mtrol.js"],
+    "prefixes": [{ "prefix": "assets/ui/hud/astrolabio/", "minCount": 37 }],
+    "allTemplates": true,
+    "systemJsonReferences": true
+  }
+}
