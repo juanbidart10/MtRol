@@ -1,8 +1,10 @@
-# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R1
+# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R2
 
 RIESGO: CRÍTICO (persistencia de PendingAction, recovery de daño, motor compartido) · OWNER: A5 (motor), A2 (hoja), MASTER (HUD, esquema) · BASE: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
 ESTADO: `DESIGN_READY_FOR_PREVENTIVE_QA`. Sin cambios funcionales. Implementar requiere aprobación de Dirección.
+
+Cambios de R2: decisiones de Dirección del 2026-12-22 sobre herencia del daño de contraataque (§7.1) e implementación visual (§21), maqueta aprobada incorporada al repositorio, y decisiones pendientes renumeradas desde DEC-FORGE-07 (§18).
 
 Convenciones: **[P]** comprobado con una sonda ejecutada sobre la base (reutiliza el arnés de `tests/opposed-damage-flow.test.mjs`; no se commiteó). **[C]** leído en el código. **[H]** hipótesis que exige laboratorio Foundry 14.
 
@@ -59,7 +61,7 @@ FG-H1..H5 no se manifiestan en habilidades de un solo uso, que es lo que la conf
 - Multiplicador por componente con piso.
 - Elección de Despertar (servicio, comando, UI) y su proveedor de pasivas.
 - Descripción canónica de la fórmula de contraataque en HUD-ENGINE-API.
-- Interfaz de la Forja. **La maqueta aprobada no está en el repositorio ni en los archivos del proyecto.**
+- Interfaz de la Forja según la maqueta aprobada (§21).
 
 ## 5. DATA_MODEL_PROPOSAL
 
@@ -67,7 +69,7 @@ Sólo campos nuevos, opcionales, en `CompetenciaDataModel`:
 
 | Campo | Tipo e inicial | Significado |
 | --- | --- | --- |
-| `counterDamageFormula` | String, `""` | Daño del ganador en contraataque. Vacío = hereda la fórmula normal |
+| `counterDamageFormula` | String, `""` | Daño del ganador en contraataque. Vacío = hereda la fórmula normal (§7.1) |
 | `counterDamageSourceAttribute` | String nullable, `null` | Atributo de origen de esa variante. Null = hereda `damageSourceAttribute` |
 | `useResolution` | `"legacy"` \| `"by-use"`, `"legacy"` | Activa la consecuencia por uso (§8) |
 | `executionModes[].counterDamageFormula` | String, `""` | Vacío = hereda la fórmula normal **de ese modo**, nunca la del Item |
@@ -109,6 +111,18 @@ damageVariant = responseDeclaration.selectedCapability === "COUNTERATTACK" ? "CO
 | Empate con Contraataque declarado | Segunda de quien gane el desempate vigente |
 | Defensa, Esquiva o sin contraataque | Normal |
 | Segunda fórmula vacía | Normal (herencia) |
+
+### 7.1 Herencia (DEC-FORGE-05, aprobada)
+
+- La herencia se resuelve **al leer**. Nunca se copia la fórmula normal en el campo de contraataque: si cambia la normal, cambia la heredada.
+- "Vacío" es exclusivamente `null`, `undefined` o texto que queda vacío tras `trim`. Se compara con la cadena vacía; está prohibido usar `||` o convertir a booleano.
+- `"0"`, `" 0 "` y `0` son valores explícitos: no heredan. El motor actual ya acepta `"0"` como fórmula de daño, concede el derecho y completa la operación con total 0 **[P]**.
+- Una fórmula inválida se rechaza en dos puntos: al guardar (no se escribe nada y se conserva el borrador) y en la autoridad al iniciar o declarar la acción. **Nunca** cae a la fórmula normal como reemplazo silencioso.
+- La fórmula de contraataque sólo se usa con `damageVariant = COUNTERATTACK`. En Defensa, Esquiva o sin oposición de contraataque se usa la normal.
+- `getCanonicalDamageFormula` informa el origen: `{ formula, inherited }`. Hoja, Forja y HUD muestran ese dato; no lo deducen comparando textos. Una fórmula explícita igual a la normal **no** es heredada.
+- Las habilidades existentes no tienen el campo, por lo que heredan y conservan su resultado sin reconfiguración.
+
+La sintaxis la valida `Roll.validate` de Foundry. En las pruebas automáticas esa función no existe, así que `2d8 +` hoy pasa el validador bajo Node **[P]**. Las pruebas de E1 deben proveer un doble que rechace, y el laboratorio confirmar el rechazo real **[H]**.
 
 **Invariantes**
 
@@ -215,12 +229,12 @@ total = base + extras + Σ ajustes → orbes → localización → armadura → 
 | E2 Usos | `opposition-policy.js`, `action-definition-resolver.js`, `action-engine.js`, `scripts/combat/turn-state.js`, `personaje-sheet.js` (selector) | A5 + A2 |
 | E3 Atributos | `formula-parser.js`, `combat-ability-policy.js`, `dice-engine.js` (traza aditiva) | A1 + A5 |
 | E4 Pasivas | `effect-handlers.js`, `effect-types.js`, `passive-assignment-resolver.js`, `awakening-service.js`, `progression-commands.js`, `action-damage-engine.js` | A5 + A1 |
-| V1 Forja visual | `competencia-sheet.js`, `competencia-sheet.html`, estilos y assets nuevos, compositor puro nuevo | A2 |
+| V1 Forja visual | `competencia-sheet.js`, `competencia-sheet.html`, `styles/sheets/competencia.css` (o hoja nueva con el mismo alcance), fuentes locales, SVG nuevos, proyección pura de vista previa | A2 |
 | V2 HUD | `action-evaluation.js`, `action-description.js`, `action-hud-actions.js` | MASTER |
 
 No se modifican `resolution-engine.js`, `transaction-coordinator.js`, recibos MP ni la autoridad.
 
-**Separación visual / motor.** V1 puede entregarse primero sobre los campos actuales (nombre, categoría, capacidades, consecuencia, fórmulas, dominio) sin tocar el motor. Los controles de E1 a E4 se incorporan recién cuando su paquete esté integrado, para no mostrar controles inertes.
+**Separación visual / motor.** La maqueta muestra dos controles que dependen del motor: Daño en contraataque (E1) y Usos permitidos combinables (E2). Como no se admiten controles sin funcionalidad, V1 se **integra** después de E1 y E2. Maquetado, estilos, SVG y vista previa pueden desarrollarse antes, en su rama. E3 y E4 no tienen controles en la maqueta y no bloquean V1.
 
 ## 13. RISK_MATRIX
 
@@ -237,14 +251,14 @@ No se modifican `resolution-engine.js`, `transaction-coordinator.js`, recibos MP
 
 ## 14. PARALLELIZATION
 
-- Independientes: V1 sobre campos actuales; compositor de fórmulas puro; censo; función pura de multiplicador.
+- Independientes: desarrollo de V1 en rama propia (integra después de E1 y E2); censo; función pura de multiplicador.
 - En serie: E1 → E2 (comparten `action-engine.js` y `action-definition-resolver.js`). E3 → E4 (la traza por dado).
 - E1 y E3 pueden ir a la vez si E3 espera a E1 en `combat-ability-policy.js`.
 - V2 después de #22 y de E1/E2.
 
 | Requiere QA preventiva | No la requiere (QA normal por SHA) |
 | --- | --- |
-| E1, E2, E3, E4 | V1 sobre campos actuales, compositor puro, censo, V2 |
+| E1, E2, E3, E4 | V1, censo, V2 |
 
 ## 15. QA_ACCEPTANCE_CRITERIA
 
@@ -264,6 +278,11 @@ RED antes de cada GREEN.
 - AC-17: paridad exacta de fórmula entre hoja, Forja, HUD y ejecución.
 - AC-18: abrir y cerrar la Forja no escribe nada; una fórmula avanzada queda idéntica byte a byte.
 - AC-19: MP cobrado una vez, sin cambios por uso o variante.
+- AC-20: vacío, espacios, `null` y ausente heredan; `"0"`, `" 0 "` y `0` no heredan y completan con daño 0.
+- AC-21: cambiar la fórmula normal cambia la heredada sin escribir el campo de contraataque.
+- AC-22: fórmula de contraataque inválida rechazada al guardar y en la autoridad, sin caer a la normal y sin cobrar MP.
+- AC-23: vista previa con ambas fórmulas y marca "heredado" según `inherited`; explícita igual a la normal no se marca.
+- AC-24 a AC-28: criterios visuales de §21.6.
 - Runtime Foundry 14: dos jugadores + GM, contraataque ganado por cada lado, F5 a mitad de operación, DSN, y confirmación de la etiqueta de dado.
 
 ## 16. V145_FEASIBILITY
@@ -284,26 +303,32 @@ Tiempo activo de agente, incluidas pruebas automáticas. No incluye a Codex, las
 | E2 | 1–2 |
 | E3 | 0,75–1,25 |
 | E4 | 1–2 |
-| V1 (con maqueta) | 1,5–2,5 |
+| V1 (con pruebas visuales) | 2–3 |
 | V2 | 0,5–1 |
 | Censo, documentación y correcciones de QA | 1,5–2,5 |
-| **Total** | **7–13** |
+| **Total** | **7,5–13,5** |
 
 El calendario lo definen las rondas de QA y el laboratorio, no estas horas.
 
 ## 18. Decisiones de Dirección
 
-Si se aprueba el contrato sin comentarios, rigen las propuestas.
+**Aprobadas (2026-12-22):**
 
-| ID | Pregunta | Propuesta |
-| --- | --- | --- |
-| DEC-FORGE-05 | Versión de la Forja | v1.5.0 completa |
-| DEC-FORGE-06 | Aplicar el piso también a las habilidades actuales con multiplicador | Sí (−0,5 con atributo impar) |
-| DEC-FORGE-07 | Aceptar el aumento de pifias de §9 | A confirmar: cambia el balance |
-| DEC-FORGE-08 | Segundo cupo de Despertar de Subyugador y Celestial | Conservarlo como excepción |
-| DEC-FORGE-09 | Segunda fórmula vacía | Hereda la normal |
-| DEC-FORGE-10 | Pasiva racial activa antes de su `unlockLevel` | Dejarla como está |
-| DEC-FORGE-11 | Costo de MP según el uso | No: sigue por categoría |
+- DEC-FORGE-01 a 04: brief original.
+- DEC-FORGE-05: herencia del daño en contraataque (§7.1).
+- DEC-FORGE-06: maqueta definitiva e implementación visual (§21).
+
+**Pendientes.** En R1 llevaban los números 05 a 11; se renumeran para no pisar las aprobadas. La antigua 09 (segunda fórmula vacía) quedó resuelta por DEC-FORGE-05.
+
+| ID | Antes | Pregunta | Propuesta |
+| --- | --- | --- | --- |
+| DEC-FORGE-07 | 05 | Versión de la Forja | v1.5.0 completa |
+| DEC-FORGE-08 | 06 | Aplicar el piso también a las habilidades actuales con multiplicador | Sí (−0,5 con atributo impar) |
+| DEC-FORGE-09 | 07 | Aceptar el aumento de pifias de §9 | A confirmar: cambia el balance. Sólo afecta a E3 |
+| DEC-FORGE-10 | 08 | Segundo cupo de Despertar de Subyugador y Celestial | Conservarlo como excepción |
+| DEC-FORGE-11 | 10 | Pasiva racial activa antes de su `unlockLevel` | Dejarla como está |
+| DEC-FORGE-12 | 11 | Costo de MP según el uso | No: sigue por categoría |
+| DEC-FORGE-13 | nueva | Incorporar Cinzel y Noto Sans como archivos locales (§21.5) | Sí |
 
 ## 19. Preguntas para la QA preventiva (Codex)
 
@@ -313,8 +338,86 @@ Si se aprueba el contrato sin comentarios, rigen las propuestas.
 - Q-4: ¿el ajuste posterior por componente es equivalente a multiplicar el componente, en toda combinación de cadena crítica?
 - Q-5: ¿FG-H6 afecta hoy la reconciliación de `damage.apply` en Foundry real? De ser así, ¿merece un arreglo propio antes de la Forja?
 
+- Q-6: ¿queda alguna lectura de fórmula de daño que deba usar `{ formula, inherited }` y no esté en §12?
+
 ## 20. NEXT_ACTION
 
-1. Dirección: DEC-FORGE-05 a 11 y entrega de la maqueta aprobada.
-2. Codex: QA preventiva sobre el SHA exacto.
-3. Con ambos: E1 RED/GREEN en rama propia, y V1 cuando esté la maqueta.
+1. Codex: QA preventiva sobre el SHA exacto de R2.
+2. Dirección: aprobación del contrato y decisiones pendientes de §18.
+3. Con ambos: E1 RED/GREEN en rama propia, luego E2, luego integración de V1.
+
+## 21. VISUAL_CONTRACT (DEC-FORGE-06, aprobada)
+
+### 21.1 Referencia
+
+- Archivo: `docs/design/forja/maqueta-aprobada.png`, 1536×1024.
+- SHA-256: `5fdc3c22c0361dab994fd3e9d3a2b3b13b31a5ae104426f7e7d4b13c9d75d5fa`.
+- La imagen ya incluye los dos campos de daño. No se proponen variantes ni se altera la distribución.
+- Es referencia de diseño: no se empaqueta en `mtrol.zip` ni se usa como fondo.
+
+### 21.2 Controles y datos
+
+| Maqueta | Dato | Estado |
+| --- | --- | --- |
+| Icono | `img` | Existe |
+| Nombre | `name` | Existe |
+| Nivel − / + | `system.nivel`, 1 a 5 | Existe; botones deshabilitados en los extremos |
+| Categoría | `system.categoria` | Existe |
+| Dominio | `system.actionDomain` | Existe; `responseDomain` vacío ya lo hereda |
+| Ataque, Movimiento | `OFFENSIVE`, `MOVEMENT` | Existe el dato; hoy `MOVEMENT` está oculto en la hoja. Combinar usos requiere E2 |
+| Defensa, Esquiva, Contraataque | `DEFENSE`, `DODGE`, `COUNTERATTACK` | Ídem; `REACTION` se deriva al guardar |
+| Tirada | `system.formula` | Existe |
+| Daño normal | `system.damageFormula` | Existe |
+| Daño en contraataque (opcional) | `system.counterDamageFormula` | Requiere E1 |
+| Imagen de vista previa | `system.banner`; si falta, `img` | Existe |
+| Costo base | `calcularConsumoMP` | Existe, sólo lectura |
+| Animaciones y sonido | `system.fx.*` | Existe; lo ejecuta Sequencer |
+| Opciones avanzadas | Todos los demás campos de la hoja actual | Existe; ninguno se pierde |
+| Cancelar / Guardar habilidad | Ver §21.3 | Cambio de comportamiento |
+
+### 21.3 Comportamiento
+
+- **Guardado explícito.** La hoja de Item hereda de Foundry el guardado al cambiar cada campo y al cerrar. Con Cancelar y Guardar, la Forja trabaja sobre un borrador: sólo Guardar escribe. Cancelar y la X descartan.
+- Si el Item cambia por fuera mientras hay un borrador, no se pisa ni se pierde: se avisa, y al guardar se envían sólo los campos editados (mecanismo `_renderedSubmission` ya existente).
+- **Daño en contraataque vacío:** el campo muestra como texto de ayuda la fórmula que hereda, y la vista previa la muestra con la marca "heredado".
+- **Vista previa:** se actualiza al escribir, con una proyección pura que usa las mismas funciones que el motor. No tira dados ni escribe.
+- **"Configuración válida"** refleja el validador real. Si falla, muestra el motivo y bloquea Guardar.
+- Usuario sin rol GM: sólo lectura, sin Guardar, como hoy.
+- Se conserva la cabecera funcional de Foundry (arrastrar, cerrar), estilizada como la maqueta. Sus acciones extra pasan a Opciones avanzadas.
+- Teclado, foco visible y etiquetas accesibles en casillas, botones y desplegables.
+
+### 21.4 Diferencias de contenido
+
+- **Costo.** La maqueta muestra 5 MP para un Hechizo de nivel 1. La regla vigente cobra el nivel: 1 MP **[P]**. Se trata como texto de ejemplo; la vista previa muestra el costo real.
+- **Atributos (E3).** No hay selector en la maqueta: se escriben en las fórmulas y se validan. No se agrega un control.
+- **Pasiva y Despertar (E4).** Son del personaje, no de la habilidad. No van en esta pantalla.
+- **Consecuencia y respuestas permitidas al rival.** Quedan en Opciones avanzadas.
+
+### 21.5 Recursos: qué se reproduce y qué falta
+
+| Elemento | Solución |
+| --- | --- |
+| Marcos, esquinas, divisores, placas, brillos, botones | CSS y SVG |
+| Fondo oscuro con textura | Degradados CSS y ruido SVG |
+| Monograma MT | SVG; `medallon-mt.webp` como referencia existente |
+| Espadas cruzadas | `assets/ui/hud/astrolabio/combate.svg` |
+| Bota, escudo, pluma, espada, dado, tilde | SVG nuevos y simples |
+| Arte de vista previa e icono | Contenido de cada habilidad. Ya existen `muro-de-fuego.png` y `ojo-de-ulghur.png`; el dibujo exacto de la maqueta no está en el repositorio y no es imprescindible |
+| **Tipografía de títulos** | **Falta** |
+| **Tipografía de textos** | **Falta** |
+
+**Único recurso imprescindible: las tipografías.**
+
+- `assets/fonts/morpheus.ttf` no es una fuente: son 144 bytes de texto CSS, y ningún `@font-face` la carga. Los títulos de MTROL usan hoy la serif genérica del equipo, salvo que Morpheus esté instalada.
+- Comparadas contra la maqueta, **Cinzel Bold** en versalitas y **Noto Sans** son las más próximas de las seis probadas. Ambas tienen licencia SIL OFL 1.1.
+- Propuesta: archivos `woff2` locales con su licencia, unos 15 KB por peso, declarados con nombres propios de la Forja. Sin CDN. No se cambia la tipografía del resto del sistema ni se arregla `morpheus.ttf` en este trabajo.
+
+### 21.6 Criterios visuales
+
+- AC-24: a 1536×1024, posición y tamaño de cada panel, campo y botón a no más de 8 px de la maqueta.
+- AC-25: comparación lado a lado y superpuesta por región, adjunta al PR. Se excluyen de la medición el arte y los textos variables.
+- AC-26: aislamiento. Todos los selectores cuelgan de la clase raíz de la Forja; las capturas de hoja de personaje, hoja de objeto y HUD son idénticas antes y después.
+- AC-27: estados cubiertos: heredado, explícito, cero, inválido, sólo lectura, nivel 1 y 5, y secciones desplegadas.
+- AC-28: ventana reducida sin controles cortados ni superpuestos. Ningún control sin efecto.
+
+Las capturas se generan con un script de QA que usa el Chromium del entorno. No se agrega una dependencia al sistema ni al CI actual. La maqueta es una ilustración, así que la igualdad píxel a píxel no es un criterio alcanzable: la medida es geometría, color y revisión de Dirección. La captura final se hace en Foundry 14.
