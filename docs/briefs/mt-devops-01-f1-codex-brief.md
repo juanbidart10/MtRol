@@ -10,7 +10,7 @@ Riesgo: CRÍTICO (independencia de QA, credenciales, procesos, persistencia). Ve
 - Decisiones de Dirección ya aprobadas: D-DO-01..08 y correcciones P0-01..03 / P1-01..03 (contrato §2).
 - El repo es **público**.
 - PLAT-01A está certificado y no se modifica; PLAT-01C (restore) no existe.
-- Dirección aprobó DEC-F1-01..06 (§19.1). DEC-F1-07 (§19.8) está pendiente de Dirección: auditar el diseño igual.
+- Dirección aprobó DEC-F1-01..06 (§19.1). DEC-F1-07 (§19.8) también aprobada (App + rulesets).
 - Observaciones preliminares de Dirección (no reemplazan tu veredicto): permisos efectivos del token, STOP con supervisores bloqueados, ACL de trusted/control, clave de QA, reutilización de veredictos, invalidación por cambio de refs, código no confiable, sesiones efímeras vs reanudación, coherencia F2/F3, gastos. El delta §19.4 responde a cada una.
 
 ## Preguntas

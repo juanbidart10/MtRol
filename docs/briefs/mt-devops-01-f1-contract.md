@@ -10,14 +10,14 @@ REVISION: DIRECTION_APPROVAL (Delta R1, §19; prevalece sobre las secciones que 
 BASE_SHA: develop 17d0f18 (main 49fc8a9)
 F0_STATUS: AUDIT_COMPLETE (bloqueantes residuales §1.3 + RB-10/RB-11 de §19.4)
 STATUS: DIRECTION_APPROVED_AWAITING_PREVENTIVE_QA
-APPROVED_DECISIONS: D-DO-01..08; DEC-F1-01..06; P0-01..03 y P1-01..03 obligatorias
+APPROVED_DECISIONS: D-DO-01..08; DEC-F1-01..07; P0-01..03 y P1-01..03 obligatorias
 ARCHITECTURE: §3–§6 con Delta R1 §19
 SECURITY_GATES: §7–§12 con Delta R1 §19
 ACCEPTANCE_CRITERIA: §15 reemplazada por §19.7
 ESTIMATED_EFFORT: §19.9
 QA_BRIEF: docs/briefs/mt-devops-01-f1-codex-brief.md (R1, Q-1..Q-16)
 F2_AUTHORIZATION: BLOCKED
-NEXT_ACTION: QA preventivo de Codex sobre el HEAD exacto; DEC-F1-07 (§19.2) de Dirección
+NEXT_ACTION: QA preventivo de Codex sobre el HEAD exacto (DEC-F1-07 aprobada, §19.8)
 ```
 Convenciones: rutas locales con marcadores (`<REPO_PRINCIPAL>`, `C:\MT\...`); el repo es público y no lleva rutas personales ni identificadores de cuentas que no sean públicos. "Debe" = requisito verificable; todo requisito tiene un ID.
 
@@ -605,7 +605,9 @@ Nuevos bloqueantes residuales:
 | MVP-CERT | Codex certifica F2 sobre el SHA exacto; Dirección fija límites con las métricas |
 | F3 | Lotes reales (REQ-AUTH-01..03), dependencias, varios worktrees, reanudación: P-03, P-05, N-08, N-18..N-21 y repetición de N-06/N-07 con lotes reales |
 
-### 19.8 Decisión pendiente de Dirección
+### 19.8 Decisión de Dirección DEC-F1-07
+
+**APPROVED (22/12/2026 06:36, opción (a) + (b)).** La aplicación (crear la App, cambiar rulesets) queda para la preparación autorizada de F2 y la hace Juan; RB-10 sigue abierto hasta que N-09 ampliada pase.
 
 - **DEC-F1-07** · Para cumplir DEC-F1-02 con un control efectivo (RB-10):
   - (a) GitHub App propia como identidad de `mt-orch`, sin rol admin;
