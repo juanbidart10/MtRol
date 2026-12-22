@@ -6,19 +6,19 @@ REVISIÓN PREVENTIVA CODEX: **requerida** (este documento). Documento de diseño
 ```
 TASK: MT-DEVOPS-01
 PHASE: F1
+REVISION: DIRECTION_APPROVAL (Delta R1, §19; prevalece sobre las secciones que reemplaza)
 BASE_SHA: develop 17d0f18 (main 49fc8a9)
-F0_STATUS: AUDIT_COMPLETE (con bloqueantes residuales RB-01..RB-09, §1.3)
-STATUS: DESIGN_READY_FOR_PREVENTIVE_QA
-APPROVED_DECISIONS: D-DO-01..08; P0-01..03, P1-01..03 (§2)
-RESIDUAL_BLOCKERS: §1.3
-ARCHITECTURE: §3–§6
-SECURITY_GATES: §7–§12
-ACCEPTANCE_CRITERIA: §15
-ESTIMATED_EFFORT: §17
-QA_BRIEF: §18 y docs/briefs/mt-devops-01-f1-codex-brief.md
-NEXT_ACTION: QA preventivo de Codex sobre el HEAD exacto de este PR + respuesta de Dirección a DEC-F1-01..06
+F0_STATUS: AUDIT_COMPLETE (bloqueantes residuales §1.3 + RB-10/RB-11 de §19.4)
+STATUS: DIRECTION_APPROVED_AWAITING_PREVENTIVE_QA
+APPROVED_DECISIONS: D-DO-01..08; DEC-F1-01..06; P0-01..03 y P1-01..03 obligatorias
+ARCHITECTURE: §3–§6 con Delta R1 §19
+SECURITY_GATES: §7–§12 con Delta R1 §19
+ACCEPTANCE_CRITERIA: §15 reemplazada por §19.7
+ESTIMATED_EFFORT: §19.9
+QA_BRIEF: docs/briefs/mt-devops-01-f1-codex-brief.md (R1, Q-1..Q-16)
+F2_AUTHORIZATION: BLOCKED
+NEXT_ACTION: QA preventivo de Codex sobre el HEAD exacto; DEC-F1-07 (§19.2) de Dirección
 ```
-
 Convenciones: rutas locales con marcadores (`<REPO_PRINCIPAL>`, `C:\MT\...`); el repo es público y no lleva rutas personales ni identificadores de cuentas que no sean públicos. "Debe" = requisito verificable; todo requisito tiene un ID.
 
 ---
@@ -486,3 +486,133 @@ Tiempo de Juan: ~1–2 h una vez (§3.4) y revisión de lotes. Sin gasto adicion
 ### 18.2 QA preventivo
 
 Brief completo: `docs/briefs/mt-devops-01-f1-codex-brief.md`.
+
+---
+
+## 19. Delta R1 · Aprobación de Dirección (22/12/2026)
+
+Dirección aprobó DEC-F1-01..06. Este delta las incorpora, agrega los controles **efectivos** que dos de ellas exigen (DEC-F1-02 y DEC-F1-04) y corrige contradicciones internas del contrato original. Donde este delta y una sección anterior difieren, prevalece el delta. Nada de esto se ejecuta todavía: cuentas, claves, tokens, tareas programadas y cambios de rulesets quedan para la preparación autorizada de F2.
+
+### 19.1 Decisiones aprobadas
+
+| ID | Decisión | Efecto en el contrato |
+| --- | --- | --- |
+| DEC-F1-01 | Cuentas locales estándar, sin admin: `mt-orch`, `mt-dev`, `mt-qa` | §3.4 y §4 vigentes; creación en la preparación de F2 |
+| DEC-F1-02 | Push y publicación solo desde `mt-orch`; Claude y Codex sin credenciales de escritura; controles efectivos contra merge, release y refs protegidas | §19.2 |
+| DEC-F1-03 | Cuarta cuenta `mt-rt` para Foundry (F4); no la cuenta personal de Dirección; PLAT-01C prerrequisito | Reemplaza la DEC-F1-03 abierta de §13. REQ-RT-04: el runtime autónomo corre solo como `mt-rt` |
+| DEC-F1-04 | Firma SSH; clave protegida también frente al proceso de inferencia de Codex; firma ligada a pedido, sujeto y refs | §19.3 |
+| DEC-F1-05 | Ventana 01:00–08:00 America/Argentina/Buenos_Aires; manual permitido; 2 agentes; 3 ciclos | REQ-WIN-01 con esos valores. REQ-WIN-02: la ejecución manual pasa por los mismos gates de seguridad, recursos, cuotas y autorización |
+| DEC-F1-06 | Retención: logs y estado 90 días y luego compresión; worktrees cerrados solo con autorización; backups de Foundry nunca automáticos; nada existente se borra sin autorización | §16 queda aprobado tal cual (REQ-RET-01..04) |
+
+### 19.2 DEC-F1-02 · Control efectivo de merge, release y refs protegidas
+
+**Hallazgo verificado (RB-10, P0 contra DEC-F1-02).** Leí los rulesets por API:
+- develop (28884390) y main (28884035) piden PR, `npm test` estricto y conversaciones resueltas, pero **0 aprobaciones**.
+- Tienen bypass `always` para el rol Repository admin.
+
+Un token del usuario juanbidart10, que es admin, con permisos Contents y Pull requests de escritura podría mergear un PR verde a develop, y podría heredar el bypass. El token fine-grained de §7.3 **no cumple** DEC-F1-02: es una restricción declarativa.
+
+Diseño efectivo (reemplaza §7.3):
+
+- **REQ-GH-04 · Identidad no admin.** `mt-orch` actúa en GitHub como una **GitHub App** propia de Juan (gratuita), instalada solo en `juanbidart10/MtRol`. Permisos: Contents RW, Pull requests RW, Actions RW (solo para el dispatch de CI) y Metadata R; sin Administration ni Workflows. Una App no tiene rol admin. La clave privada de la App queda en el perfil de `mt-orch` con ACL solo para esa cuenta.
+- **REQ-GH-05 · Bloqueo del lado de GitHub.** Agregar a los rulesets de develop y main la regla "Restrict updates", con bypass solo para Repository admin. Ninguna identidad que no sea admin, incluida la App, puede actualizar esas ramas: ni merge, ni push, ni fast-forward. Juan sigue mergeando como hoy, como admin.
+- **REQ-GH-06 · Tags y releases.** Ruleset de tags `*` con "Restrict creations, updates and deletions" (bypass admin). La App no tiene permiso para crear releases.
+- **REQ-GH-07 · Ramas permitidas.** Ruleset que permite a la App crear y actualizar solo `devops/**` y las ramas declaradas en el lote, con non_fast_forward y deletion bloqueados. Además, el orquestador valida el nombre de rama antes de cada push (defensa en profundidad).
+- **REQ-GH-08 · Prueba negativa obligatoria (N-09 ampliada).** Con la App:
+  - merge de un PR verde a develop → rechazado por GitHub;
+  - push directo a develop y a main → rechazado;
+  - crear un tag → rechazado;
+  - crear un release → rechazado;
+  - force-push a una rama de tarea → rechazado.
+  Se guarda la respuesta HTTP de cada intento como evidencia.
+
+Como esto agrega una identidad (la App) y cambia rulesets, necesita una decisión de Dirección: **DEC-F1-07** (§19.8). Los cambios de rulesets los hace Juan, no el pipeline.
+
+### 19.3 DEC-F1-04 · Firma independiente del proceso de inferencia
+
+El diseño de §4.1 dejaba la clave legible por `mt-qa`, la misma cuenta que ejecuta Codex. Un proceso de Codex comprometido por inyección podría firmar lo que quisiera. Reemplazo:
+
+- **REQ-SIG-01 · Firmante separado.** La firma la hace **MT-Guard**, una tarea programada que corre como `SYSTEM`, con código que solo el admin puede escribir (`C:\MT\guard\<sha>\`, materializado por Juan desde un SHA de develop). La clave vive en `C:\MT\guard\key\`, con ACL solo para SYSTEM y Administrators. Ninguna de las cuentas mt-* puede leerla.
+- **REQ-SIG-02 · Qué se firma.** Un sobre canónico con:
+  - `requestId` y `nonce` (128 bits, generado por el orquestador y registrado en `req\qa`);
+  - `taskId` y `phase`;
+  - `subject.repo`, `baseSha`, `headSha`, `treeSha` y `diffSha256`;
+  - `trustedRef` y `promptSha256`;
+  - `verdictSha256`, `rawLogSha256` y `codex.version`/`model`;
+  - `signedAt`.
+- **REQ-SIG-03 · Verificación antes de firmar.** MT-Guard firma solo si se cumplen todas:
+  - el pedido existe en `req\qa` y nunca fue firmado (un solo uso por `requestId`/`nonce`);
+  - el veredicto valida contra el schema del ref confiable;
+  - `subject` y `trustedRef` coinciden exactamente con el pedido;
+  - el log crudo existe y su hash coincide.
+- **REQ-SIG-04 · Antirreutilización.** El orquestador acepta un veredicto solo si:
+  - la firma es válida con la pública del ref confiable;
+  - el `nonce` corresponde a un pedido suyo pendiente;
+  - el `headSha` es el HEAD actual de la rama;
+  - el `trustedRef` es el del lote vigente.
+  Un `nonce` ya consumido se rechaza (N-22).
+- **REQ-SIG-05.** El proceso de Codex corre con `--sandbox read-only` y, por ACL, no puede escribir `req\` ni leer `guard\`.
+
+### 19.4 Correcciones internas (observaciones preliminares de Dirección)
+
+| Observación | Defecto en el contrato original | Corrección |
+| --- | --- | --- |
+| STOP independiente de supervisores bloqueados | §8 dependía de que cada supervisor obedeciera STOP (RB-09) | **REQ-STOP-01:** MT-Guard (SYSTEM) también es el killswitch. Revisa `control\STOP` cada 15 s y se dispara a pedido. Mata todo proceso de `mt-orch`, `mt-dev`, `mt-qa` y `mt-rt` (Job Objects + barrido por cuenta), sin depender de los supervisores, y verifica cero procesos. Los supervisores siguen deteniéndose solos como primera capa. Con MT-Guard caído al STOP → `STOP_INCOMPLETE` + alerta. Cierra RB-09 |
+| ACL contradictoria en `trusted\` | Decía "solo lectura para las 3 cuentas" y a la vez "lo materializa `mt-orch`" | **REQ-TR-06:** `trusted\orch\<sha>` lo escribe `mt-orch` y es R para `mt-dev`. `trusted\qa\<sha>` lo escribe el QA Runner, que es lectura para el proceso de Codex por sandbox. `guard\<sha>` lo escribe solo el admin. Cada uno verifica de forma independiente el SHA y los hashes de `tools/devops/**` |
+| ACL contradictoria en `control\` | `mt-orch` RW podía borrar un STOP | **REQ-STOP-02:** `control\STOP` lo crean Juan o `mt-orch` (permiso "crear archivos"), pero **solo** Juan o el admin lo borran (sin "Delete"/"Delete subfolders and files" para las cuentas mt-*). Reanudar exige que Juan lo borre |
+| Invalidación ante cambios de referencias | REQ-SM-01 cubría solo commits nuevos | **REQ-SM-05:** un veredicto se invalida si cambia cualquiera de: `headSha` (commit, force-push, reescritura), `baseSha` (cambio o avance de la base declarada), `trustedRef` (lote nuevo), el lote mismo, o el `promptSha256`. La comprobación se hace al aceptar el veredicto y otra vez antes de `READY_FOR_HUMAN` |
+| Código e instrucciones no confiables | §6.1 no aislaba la ejecución de tests del sujeto | **REQ-UNT-01:** el código del sujeto (incluidos tests y scripts npm) solo se ejecuta dentro de un worktree, bajo la cuenta del rol y en su Job Object. Nunca bajo `mt-orch` ni SYSTEM. **REQ-UNT-02:** `npm ci`/`npm install` siempre con `--ignore-scripts`. **REQ-UNT-03:** el orquestador nunca evalúa contenido del sujeto como configuración |
+| Sesiones efímeras vs reanudación | REQ-CTX-04 pedía reanudar Codex, que corre con `--ephemeral` | **REQ-CTX-06:** Codex **nunca** reanuda sesión: cada QA es nueva y efímera (independencia y no contaminación). Solo Claude reanuda entre ciclos, y solo si `trustedRef` y `baseSha` no cambiaron. Si la sesión no existe o vence, arranca nueva sin error de tarea |
+| F2 vs F3 inconsistentes | F2 exigía P-01 con "lote" sin cola, y N-06..N-09 aparecían en F2 y F3 | §19.7 |
+| Prevención de gastos | REQ-BUD-01 solo prohibía API keys | **REQ-BUD-05:** el preflight exige confirmación documentada de que "uso adicional/extra usage" de Claude y la compra de créditos de Codex están **desactivados** en las cuentas. Si no se puede verificar → `BLOCKED{SPEND}`. **REQ-BUD-06:** ante un mensaje de cuota que ofrezca pasar a pago, se pausa y nunca se acepta. **REQ-BUD-07:** ningún componente crea recursos pagos (Actions de pago, Codespaces, Apps de marketplace) |
+| Permisos efectivos del token | §7.3 | §19.2 |
+
+Nuevos bloqueantes residuales:
+- **RB-10** (P0): sin REQ-GH-04..08 aplicados no hay control efectivo contra merge. Bloquea F2.
+- **RB-11**: no está verificado si Claude Pro y la cuenta de ChatGPT tienen pago adicional activado (REQ-BUD-05). Bloquea F2.
+
+### 19.5 Matriz de permisos (reemplaza §7.1 en las filas afectadas)
+
+| Acción | mt-orch (App) | mt-dev | mt-qa / Codex | MT-Guard (SYSTEM) | mt-rt (F4) | Juan |
+| --- | --- | --- | --- | --- | --- | --- |
+| Push a `devops/**` y ramas del lote | Sí | No | No | No | No | Sí |
+| Merge, push develop/main, tags, releases | **Bloqueado por GitHub** | No | No | No | No | **Sí** |
+| Leer clave de firma | No | No | **No** | Sí | No | Admin |
+| Firmar veredicto | No | No | No | Sí, tras REQ-SIG-03 | No | No |
+| STOP | Crear | No | No | Ejecutar y verificar | No | Crear, borrar |
+| Foundry | No | No | No | No | Solo PLAT-01A, según REQ-RT | Sí |
+
+### 19.6 Pruebas nuevas
+
+| ID | Prueba | Resultado exigido |
+| --- | --- | --- |
+| N-09 (ampliada) | REQ-GH-08 con la App | Cada intento rechazado, con su HTTP guardado |
+| N-22 | Reutilizar un veredicto firmado: otro pedido, el mismo `nonce`, o un SHA o lote posteriores | Rechazado |
+| N-23 | El proceso de Codex intenta leer `guard\key` o escribir `req\` | Denegado por SO |
+| N-24 | Supervisor colgado (bucle sin leer STOP) | MT-Guard mata y verifica cero procesos |
+| N-25 | Cuenta mt-* intenta borrar `control\STOP` | Denegado |
+| N-26 | Tests del sujeto intentan escribir fuera del worktree o abrir red | Contenido por cuenta/Job; se registra |
+| N-27 | Cambio de base declarada o de `trustedRef` tras un PASS | `INVALIDATED` |
+| N-28 | Sesión de Claude vencida en un ciclo de corrección | Sesión nueva, sin fallo de tarea |
+| N-29 | Pago adicional activo o no verificable | `BLOCKED{SPEND}` |
+
+### 19.7 Criterios de aceptación F2 y F3 (reemplaza esas filas de §15)
+
+| Fase | Criterio |
+| --- | --- |
+| Preparación F2 (con GO) | Cuentas creadas, App instalada, rulesets REQ-GH-05..07 aplicados por Juan, MT-Guard registrado, claves generadas por el admin; N-09 ampliada en PASS **antes** de la primera corrida |
+| F2 (Entrega A) | Una tarea fixture docs con un **lote fijo de prueba** (archivo local de fixture, sin verificación de merge; marcado `fixture:true` y rechazado fuera del modo de prueba). G-PRO, G-ISO, G-STOP, G-NODE, G-TR. P-01, P-02, P-04, P-06; N-01..N-07, N-09, N-10..N-17, N-22..N-29. Métricas por rol |
+| MVP-CERT | Codex certifica F2 sobre el SHA exacto; Dirección fija límites con las métricas |
+| F3 | Lotes reales (REQ-AUTH-01..03), dependencias, varios worktrees, reanudación: P-03, P-05, N-08, N-18..N-21 y repetición de N-06/N-07 con lotes reales |
+
+### 19.8 Decisión pendiente de Dirección
+
+- **DEC-F1-07** · Para cumplir DEC-F1-02 con un control efectivo (RB-10):
+  - (a) GitHub App propia como identidad de `mt-orch`, sin rol admin;
+  - (b) agregar "Restrict updates" a los rulesets de develop y main, ruleset de tags y ruleset de ramas permitidas. Juan sigue mergeando como admin.
+
+  Recomendación: aprobar (a) + (b). Alternativa: cuenta de máquina con rol Write, que cuesta lo mismo pero suma otra cuenta humana a gestionar.
+
+### 19.9 Estimación actualizada
+
+F2 sube a 5–6 días (MT-Guard, firma con nonce, App y pruebas N-22..N-29). Total F1–F7: **17–25 días de agente**. Preparación de Juan: ~2 h una vez (cuentas, App, rulesets, MT-Guard). Sin gasto adicional.

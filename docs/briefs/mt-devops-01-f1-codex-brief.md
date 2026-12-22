@@ -1,4 +1,4 @@
-# Brief para Codex · QA preventivo · MT-DEVOPS-01 F1
+# Brief para Codex · QA preventivo · MT-DEVOPS-01 F1 (R1: incluye Delta R1 §19)
 
 Sujeto: `docs/briefs/mt-devops-01-f1-contract.md` en la rama `devops/mt-devops-01-f1`. Auditar el **HEAD exacto** del PR (el SHA está en el PR y en la entrega). Base `develop@17d0f18`. Cambio solo de documentación: no hay código, no se toca lógica de MT.
 
@@ -10,6 +10,8 @@ Riesgo: CRÍTICO (independencia de QA, credenciales, procesos, persistencia). Ve
 - Decisiones de Dirección ya aprobadas: D-DO-01..08 y correcciones P0-01..03 / P1-01..03 (contrato §2).
 - El repo es **público**.
 - PLAT-01A está certificado y no se modifica; PLAT-01C (restore) no existe.
+- Dirección aprobó DEC-F1-01..06 (§19.1). DEC-F1-07 (§19.8) está pendiente de Dirección: auditar el diseño igual.
+- Observaciones preliminares de Dirección (no reemplazan tu veredicto): permisos efectivos del token, STOP con supervisores bloqueados, ACL de trusted/control, clave de QA, reutilización de veredictos, invalidación por cambio de refs, código no confiable, sesiones efímeras vs reanudación, coherencia F2/F3, gastos. El delta §19.4 responde a cada una.
 
 ## Preguntas
 
@@ -24,6 +26,12 @@ Riesgo: CRÍTICO (independencia de QA, credenciales, procesos, persistencia). Ve
 - **Q-9 · Publicación (D-DO-06, REQ-PUB).** ¿El filtro de sanitización es suficiente para un repo público?
 - **Q-10 · Pruebas y aceptación (§14–§15).** ¿Falta alguna prueba negativa para declarar F2 certificable? ¿Los criterios por fase son verificables con evidencia positiva?
 - **Q-11 · Runtime (§13).** ¿REQ-RT-01..03 bloquean correctamente cualquier operación destructiva hasta PLAT-01C?
+
+- **Q-12 · Control efectivo de merge (§19.2).** Rulesets actuales verificados por API: develop 28884390 y main 28884035 con 0 aprobaciones y bypass `always` para Repository admin. ¿GitHub App sin admin + "Restrict updates" (bypass admin) + ruleset de tags + ruleset de ramas permitidas impiden merge, push, tags y releases a la App aunque el PR esté verde? ¿Qué efectos tiene para los merges de Juan (ahora vía bypass)?
+- **Q-13 · Firmante (§19.3).** ¿MT-Guard como SYSTEM con código escribible solo por admin protege la clave también frente al proceso de Codex? ¿El sobre firmado y el nonce de un solo uso impiden reutilizar veredictos (otro pedido, SHA, lote o prompt)? ¿Correr código como SYSTEM agrega un riesgo mayor que el que resuelve?
+- **Q-14 · STOP sin supervisores (§19.4 REQ-STOP-01/02).** ¿MT-Guard cubre un supervisor colgado y la imposibilidad de que las cuentas mt-* borren STOP?
+- **Q-15 · Invalidación y código no confiable (REQ-SM-05, REQ-UNT-01..03, REQ-CTX-06).** ¿Faltan disparadores de invalidación? ¿Ejecutar tests del sujeto bajo la cuenta del rol en un Job Object es suficiente contención?
+- **Q-16 · Gastos (REQ-BUD-05..07) y criterios F2/F3 (§19.7).** ¿La confirmación de pago adicional desactivado es verificable? ¿El lote fixture de F2 abre una puerta para saltear REQ-AUTH fuera de las pruebas?
 
 ## Formato de respuesta
 
