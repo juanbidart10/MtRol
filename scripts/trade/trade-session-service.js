@@ -298,7 +298,7 @@ export class TradeSessionStore {
         ...authority,
         updatedAt: this.now()
       };
-    });
+    }, { legacyUnscopedWriter: "trade.session.persistRuntime" }); // R3.1: escritor legado H5 inventariado (opción B)
   }
 
   setQuantityResolver(resolveRealQuantity) {
