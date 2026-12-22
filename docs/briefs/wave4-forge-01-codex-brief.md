@@ -1,8 +1,10 @@
-# Brief para Codex · QA preventiva · FORGE-01 (contrato R3)
+# Brief para Codex · QA preventiva · FORGE-01 (contrato R4)
 
 Sujeto: `docs/briefs/wave4-forge-01.md`, rama `claude/project-thread-zfaga9`, PR #32 (draft). Auditar el **HEAD exacto** informado en la entrega de MASTER. Base: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`.
 
 Cambio exclusivamente documental, más la maqueta en `docs/design/forja/`. No hay código que certificar: se audita el diseño contra el código de la base. No es QA de implementación ni autoriza a implementar.
+
+**Estado: no auditar todavía.** MASTER no recibió el texto de los nueve hallazgos de la QA preventiva R1. Este brief se activa cuando §24 del contrato tenga una fila por hallazgo y MASTER informe el HEAD final.
 
 Riesgo: CRÍTICO (persistencia de PendingAction, recovery de daño, motor compartido).
 
@@ -15,7 +17,7 @@ Riesgo: CRÍTICO (persistencia de PendingAction, recovery de daño, motor compar
 
 ## No se rediscute
 
-Decisiones resueltas en §18: versión objetivo, herencia, maqueta, orden de paquetes, consumo de MP, fuentes. Sí corresponde señalar si el mecanismo propuesto **no las cumple**.
+Decisiones resueltas en §18: versión objetivo, herencia, maqueta, orden de paquetes, consumo de MP, fuentes, dados de atributo con crítico y pifia (DEC-FORGE-14) y cupos de Despertar (DEC-FORGE-15). Decisiones pendientes: 0. Sí corresponde señalar si el mecanismo propuesto **no las cumple**.
 
 ## Preguntas
 
@@ -36,14 +38,17 @@ Decisiones resueltas en §18: versión objetivo, herencia, maqueta, orden de paq
 ### E3 y E4
 
 - **Q-4:** ¿el ajuste posterior por componente equivale a multiplicar el componente en toda combinación de cadena crítica?
-- **Q-11:** alternativas A y B de §22.3: impacto en CORE-01 y qué certificaciones reabre cada una. No elegir: decide Dirección.
+- **Q-11:** con DEC-FORGE-14, opción A: ¿el dado de atributo cumple la regla general de cadena, anulación, Dharma y Karma sin excepciones? ¿Qué certificaciones de CORE-01 se repiten?
+- **Q-15:** ¿§10.1 impide acumular o transferir el segundo Despertar en todas las rutas: cambio de raza, cupo del GM, cupos guardados, socket y repetición de la operación?
+- **Q-16:** ¿es correcto dejar inactivas, sin borrarlas, las selecciones que exceden la capacidad?
 - **Q-5:** ¿FG-H6 afecta hoy la reconciliación de `damage.apply` en Foundry real? Severidad propuesta y si merece un arreglo previo.
 - **Q-12:** ¿es correcto y completo el impacto legacy de §23?
 
 ### Plan
 
+- **Q-17:** ¿los frentes de cada ola de §22.4 son realmente disjuntos en archivos y en estado persistido?
 - **Q-13:** ¿el orden de §22.1 deja algún paquete sin su dependencia, o un conflicto de archivos no detectado?
-- **Q-14:** ¿los AC de §15 cubren cada invariante FI-1 a FI-8? Señalar criterios que sólo comprueben ausencia de error.
+- **Q-14:** ¿los AC de §15 cubren cada invariante FI-1 a FI-9? Señalar criterios que sólo comprueben ausencia de error.
 
 ## Escenarios adversariales mínimos
 
@@ -55,6 +60,9 @@ Decisiones resueltas en §18: versión objetivo, herencia, maqueta, orden de paq
 6. Empate con contraataque y pifia de cada lado.
 7. Dos resoluciones simultáneas sobre la misma acción.
 
+8. Oscuro con dos Despertares que pasa a Iluminado, y luego a una raza sin excepción.
+9. Selección de Celestial como Despertar por payload directo.
+
 ## Formato de respuesta
 
 ```
@@ -62,7 +70,8 @@ SUBJECT_SHA: <HEAD exacto auditado>
 VERDICT: PREVENTIVE_QA_PASS | CHANGES_REQUIRED
 VERDICT_BY_PACKAGE: E1 | E2a | E2b | V1 | V2 | E3 | E4 → PASS | CHANGES_REQUIRED | BLOCKED
 FINDINGS: <ID, severidad P0–P3, sección, evidencia archivo:línea, corrección propuesta>
-QUESTIONS: Q-1..Q-14 → PASS | FAIL | N/A con justificación
+R1_FINDINGS: <los nueve> → CLOSED | PARTIAL | OPEN
+QUESTIONS: Q-1..Q-17 → PASS | FAIL | N/A con justificación
 HYPOTHESES: afirmaciones [H] que exigen laboratorio
 ```
 

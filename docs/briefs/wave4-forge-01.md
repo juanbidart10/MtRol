@@ -1,12 +1,14 @@
-# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R3
+# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R4
 
 RIESGO: CRÍTICO (persistencia de PendingAction, recovery de daño, motor compartido) · OWNER: A5 (motor), A2 (hoja), MASTER (HUD, esquema) · BASE: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: `DESIGN_READY_FOR_PREVENTIVE_QA`. Sin cambios funcionales. Implementar requiere aprobación de Dirección.
+ESTADO: `BLOCKED_ON_QA_R1_REPORT`. Decisiones consolidadas; faltan los nueve hallazgos de la QA preventiva, cuyo texto MASTER no recibió (§24). Sin cambios funcionales. Implementar requiere PASS preventivo y aprobación de Dirección.
 
 Cambios de R2: decisiones de Dirección del 2026-12-22 sobre herencia del daño de contraataque (§7.1) e implementación visual (§21), maqueta aprobada incorporada al repositorio, y decisiones pendientes renumeradas desde DEC-FORGE-07 (§18).
 
 Cambios de R3: resolución de Dirección del 2026-12-22 (versión, fuentes, orden de paquetes, MP, redondeo, pifias y cupos; §18), planificación contra v1.4.5 (§22), impacto del redondeo sobre fórmulas legacy (§23), E2 dividido en motor y selector, y una corrección: `getCanonicalDamageFormula` conserva su firma (§7).
+
+Cambios de R4: DEC-FORGE-14 y 15 cerradas (§9, §10.1, §18); regla de cupos de Despertar con tres defectos actuales que la violan (§10.1); derecho de daño con la fórmula de su variante (FI-9); paralelización por olas (§22.4); decisiones pendientes: 0.
 
 Convenciones: **[P]** comprobado con una sonda ejecutada sobre la base (reutiliza el arnés de `tests/opposed-damage-flow.test.mjs`; no se commiteó). **[C]** leído en el código. **[H]** hipótesis que exige laboratorio Foundry 14.
 
@@ -135,6 +137,7 @@ La sintaxis la valida `Roll.validate` de Foundry. En las pruebas automáticas es
 - FI-5: `normalizeDamageContext` y la serialización conservan el campo. Una variante desconocida se rechaza, no se convierte.
 - FI-6: ambas fórmulas se validan al iniciar o declarar la acción, no recién al lanzar el daño. Se pasa `declaredMode` también en la respuesta (cierra FG-H4).
 - FI-7: una habilidad de daño exige fórmula normal. La segunda es opcional.
+- FI-9: al conceder el derecho, `formula`, `damageFormula`, `flatValue`, `available` y `damageSourceAttribute` se fijan con la variante, no con el contexto creado al declarar la acción. Así la tarjeta muestra la misma fórmula que se ejecuta. `normalizeDamageContext` copia una lista cerrada de campos y hoy descartaría `damageVariant` **[C]**: hay que agregarlo ahí.
 - FI-8: `resolution-engine.js` (empates, comparación, pifias) no se modifica.
 
 **Costo.** `damageCostType` y MP por categoría no dependen de la variante.
@@ -168,6 +171,8 @@ Se reutiliza `capabilities`. No se crea otra lista. Con `useResolution: "by-use"
 - El d10 entra al Roll como dado real, así que cumple las reglas vigentes: 1 es crítico y abre cadena (con sus 2.000 ms), 2 es pifia y anula **toda** la tirada, y ambos suman Dharma o Karma.
 - Modificadores contextuales y orbes se suman igual que hoy.
 - Dharma: la selección de dados recorre sólo términos de primer nivel **[C]**, por lo que un dado entre paréntesis no sería elegible, como los de `@competencias`. Propuesta: mantener ese criterio en esta iteración.
+
+**DEC-FORGE-14 = opción A (aprobada).** El dado de atributo usa la regla general por dado: genera críticos, encadenamientos y pifias, y Dirección acepta el aumento. No se crea ninguna excepción en el motor de dados.
 
 **Impacto en el balance.** Más dados significan más pifias. Probabilidad de pifia por tirada, incluida la cadena crítica (cálculo exacto con la regla de `mtrolReglaDado`):
 
@@ -205,9 +210,25 @@ total = base + extras + Σ ajustes → orbes → localización → armadura → 
 - `awakeningPassiveSourceProvider` se suma a `resolveActivePassives`, que ya elimina duplicados.
 - `selectAwakeningAuthoritative`: GM, mediante `runActorResourceTransaction` y un comando nuevo del registro de progresión. Usa `validateAwakeningSelection`, consume un cupo y es idempotente. El guard de escritura directa sigue vigente.
 - Sin requisito de raza. Se mantienen nivel de desbloqueo, no duplicar la pasiva propia y tener cupo.
-- "Una pasiva y un despertar" choca con Subyugador y Celestial, que hoy conceden un segundo cupo. Propuesta: regla general 1 + 1, conservando esa excepción.
+- Cupos: ver §10.1.
 - Las pasivas sin automatización (Trascendental, posesión) se muestran como "a cargo del GM", no como funcionales.
 - `sourceCategory` sigue siendo `racialPassive` para que Bendición conserve su alcance.
+
+### 10.1 Cupos de Despertar (DEC-FORGE-15, aprobada)
+
+Regla: una pasiva racial y un Despertar por personaje. Subyugador (Oscuro) y Celestial (Iluminado) conservan un segundo Despertar **por su raza**. La excepción no se acumula ni se transfiere eligiendo esas pasivas como Despertar.
+
+El código actual no la cumple. Comprobado con una sonda **[P]**:
+
+| ID | Hoy | Corrección |
+| --- | --- | --- |
+| FG-H9 | Un personaje de otra raza puede elegir Celestial o Subyugador como Despertar (`eligible: true`) | Rechazar con `PASSIVE_EXCEPTION_NOT_TRANSFERABLE`. Ambas pasan a `awakeningEligible: false` |
+| FG-H10 | El cupo racial persistido no se retira al cambiar de raza. Oscuro → Iluminado queda con 3 cupos sobre una capacidad de 2, y **valida un tercer Despertar** | La selección exige `selecciones < capacidad`, además de un cupo libre. Un cupo racial sólo cuenta si su pasiva es la de la raza actual |
+| FG-H11 | La capacidad se calcula con todas las pasivas activas **[C]**. Al agregar el proveedor de Despertar, una pasiva elegida podría sumar cupos | La política de capacidad usa sólo el proveedor racial, nunca el de Despertar |
+
+- Capacidad efectiva: 1, o 2 con raza Oscuro o Iluminado. Nunca más de 2, aunque existan más cupos guardados.
+- Si un cambio de raza deja más selecciones que capacidad, **no se borra nada**. Quedan activas las primeras por `selectedAt` y, en empate, por `grantId`; las demás quedan inactivas y se avisa al GM.
+- Sin migración: la validación ignora los cupos raciales que ya no corresponden, sin modificarlos.
 
 **Recuperación**
 
@@ -246,7 +267,7 @@ No se modifican `resolution-engine.js`, `transaction-coordinator.js`, recibos MP
 | Perder la variante en reintento, F5 o cambio de Primary (E1) | Crítico | FI-1..FI-5 y pruebas de recovery |
 | Regresión de CORE-01 al tocar el motor de dados (E3/E4) | Alto | Sólo traza aditiva; suites `critical-chain-*` sin cambios |
 | Regresión de habilidades existentes (E2) | Alto | `legacy` por defecto y prueba diferencial antes/después |
-| Aumento de pifias (E3) | Bloqueante de E3 | Dirección no autoriza cambiar las probabilidades todavía. Alternativas en §22.3 |
+| Aumento de pifias (E3) | Aceptado | DEC-FORGE-14, opción A |
 | Doble multiplicación o piso incorrecto (E4) | Medio | Función pura con tabla de casos |
 | Activar Despertares guardados por fuera del sistema (E4) | Medio | Censo previo; no hay código que escriba selecciones |
 | Conflicto con #22, #29 y Fase 3 en `personaje-sheet.js` | Medio | Montar después de #22; un dueño por vez |
@@ -278,6 +299,11 @@ RED antes de cada GREEN.
 - AC-13: `@atributosTirada` expande a dado real; crítico, pifia, Dharma/Karma y 2.000 ms conformes. Tercer atributo bloqueado sólo en la Forja.
 - AC-14: multiplicador con dado normal, crítico simple, cadena, pifia, dos atributos y piso. Ejemplo: Fuerza 5, d10 = 4, ×1,5 → floor(13,5) = 13.
 - AC-15: Despertar de otra raza activo; duplicado, sin cupo, sin nivel o no GM rechazado; repetición idempotente.
+- AC-29: Oscuro e Iluminado admiten dos Despertares; el resto, uno.
+- AC-30: Celestial y Subyugador rechazados como Despertar en todas las razas, sin escribir ni consumir cupo.
+- AC-31: Oscuro → Iluminado → Oscuro nunca supera dos; Oscuro → otra raza vuelve a uno. Datos guardados intactos.
+- AC-32: agregar un Despertar no cambia la capacidad.
+- AC-33: con daño de contraataque, tarjeta, operación y recibo muestran la misma fórmula.
 - AC-16: Virtus y Maldición recuperan una sola vez ante reintento, también con la variante de contraataque.
 - AC-17: paridad exacta de fórmula entre hoja, Forja, HUD y ejecución.
 - AC-18: abrir y cerrar la Forja no escribe nada; una fórmula avanzada queda idéntica byte a byte.
@@ -294,8 +320,8 @@ RED antes de cada GREEN.
 Dirección mantiene **v1.4.5** como versión objetivo de FORGE-01 completa, con la publicación condicionada a certificación (DEC-FORGE-07). MASTER no traslada paquetes de versión: si uno no llega, lo informa y decide Dirección.
 
 - **E1, E2, V1, V2:** viables técnicamente. No hay impedimento de diseño conocido. Corren la fecha del candidato (§22).
-- **E3:** **bloqueado** por una contradicción entre dos reglas (§22.3).
-- **E4:** viable. Mantiene los cupos actuales. Depende de la traza por dado de E3 sólo para multiplicar `@atributosTirada`; el Despertar no depende de ella.
+- **E3:** viable. DEC-FORGE-14 resolvió la contradicción que lo bloqueaba.
+- **E4:** viable. Aplica la regla de cupos de §10.1. Depende de la traza por dado de E3 sólo para multiplicar `@atributosTirada`; el Despertar no depende de ella.
 
 ## 17. ESTIMATED_HOURS
 
@@ -324,19 +350,18 @@ El calendario lo definen las rondas de QA y el laboratorio, no estas horas.
 | DEC-FORGE-05 | Herencia del daño en contraataque (§7.1) |
 | DEC-FORGE-06 | Maqueta definitiva, identidad negro y dorado (§21) |
 | DEC-FORGE-07 | Versión objetivo v1.4.5; publicación condicionada a certificación |
-| DEC-FORGE-08 | El redondeo hacia abajo es regla aprobada. El cambio sobre fórmulas legacy se analiza por separado (§23) y **no** se implementa todavía |
-| DEC-FORGE-09 | No modificar todavía las probabilidades de pifia (§22.3) |
-| DEC-FORGE-10 | No modificar todavía las excepciones de cupos de Despertar |
+| DEC-FORGE-08 | El redondeo hacia abajo es regla aprobada. Las fórmulas legacy no se modifican en FORGE-01; su impacto queda informado en §23 |
+| DEC-FORGE-09 | Reemplazada por DEC-FORGE-14 |
+| DEC-FORGE-10 | Reemplazada por DEC-FORGE-15 |
+| DEC-FORGE-11 | Sin cambios: la pasiva racial sigue como hoy |
 | DEC-FORGE-12 | El consumo de MP no cambia; la vista previa muestra el costo real |
 | DEC-FORGE-13 | Cinzel y Noto Sans locales, con licencia OFL 1.1, aisladas a la Forja |
+| DEC-FORGE-14 | **Opción A.** Los dados de atributo generan críticos, encadenamientos y pifias; se acepta el aumento de probabilidad (§9) |
+| DEC-FORGE-15 | **Opción B.** Una pasiva y un Despertar. Subyugador y Celestial conservan su segundo Despertar racial, no acumulable ni transferible (§10.1) |
 
-**Pendientes:**
+**Pendientes: 0.**
 
-| ID | Pregunta | Propuesta | Frena |
-| --- | --- | --- | --- |
-| DEC-FORGE-14 | Cómo se comporta el 1d10 de atributo frente a la pifia (§22.3) | A decidir por Dirección | E3 |
-| DEC-FORGE-15 | Aplicar el piso a fórmulas legacy (§23) | Decidir con el censo del mundo real | Sólo ese cambio |
-| DEC-FORGE-11 | Pasiva racial activa antes de su `unlockLevel` | Dejarla como está | Nada |
+En R3, el número 15 identificaba el redondeo sobre fórmulas legacy. Ese punto dejó de ser una decisión de FORGE-01 y se sigue como SEG-01 (§23).
 
 ## 19. Preguntas para la QA preventiva (Codex)
 
@@ -350,9 +375,10 @@ El calendario lo definen las rondas de QA y el laboratorio, no estas horas.
 
 ## 20. NEXT_ACTION
 
-1. Codex: QA preventiva sobre el SHA exacto, con `docs/briefs/wave4-forge-01-codex-brief.md`.
-2. Dirección: aprobación del contrato, después de la QA.
-3. Con ambas: E1 en RED/GREEN. V1 en paralelo en rama propia, sin integrar.
+1. Dirección: entregar a MASTER el informe de la QA preventiva R1.
+2. MASTER: resolver los nueve hallazgos (§24) y publicar el HEAD final de R4.
+3. Codex: QA independiente sobre ese HEAD, con `docs/briefs/wave4-forge-01-codex-brief.md`.
+4. Dirección: aprobación. Recién entonces empieza la primera ola de §22.4.
 
 ## 21. VISUAL_CONTRACT (DEC-FORGE-06, aprobada)
 
@@ -448,17 +474,12 @@ Diferencia real entre `develop` y la composición sobre los archivos de la Forja
 | 2b | E2b selector | E2a, #22 y Fase 3 del Astrolabio | `personaje-sheet.js` |
 | 3 | V1 Forja | Desarrollo: en paralelo con E1. Integración: E1, E2a y E2b | Ninguno |
 | 4 | V2 HUD | #22, #23, #29, Fase 3 y E2a | `action-evaluation.js`, `action-description.js`, `action-hud-actions.js` |
-| 5 | E3 | DEC-FORGE-14 y E2a | `dice-engine.js`: obliga a repetir la regresión de dados de CORE-01 |
-| 6 | E4 | E3 para el multiplicador; el Despertar, después de E1 | Ninguno de archivos |
+| 5 | E3 | Dados y parser: aprobación. Integración con la validación de fórmulas: E1 | `dice-engine.js`: obliga a repetir la regresión de dados de CORE-01 |
+| 6 | E4 | Despertar (E4a): aprobación. Multiplicador (E4b): E1 y E3 | Ninguno de archivos |
 
 ### 22.2 Camino crítico
 
-`QA preventiva → aprobación → E1 → QA → E2a → QA → (Fase 3 integrada) → E2b + V1 + V2 → QA → E3 → QA → E4 → QA → candidato → runtime → paquete`
-
-- Rondas de Codex en serie: al menos 7 si todas pasan a la primera.
-- Con el supuesto del roadmap (hasta 12 h por ronda), son hasta 3,5 días sólo de QA, sin correcciones. El candidato previsto para el ~27/12 no alcanza a contener los seis paquetes.
-- E1 y E2a son los únicos que pueden avanzar sin esperar la Fase 3.
-- El runtime necesita casos nuevos en el mismo laboratorio: contraataque ganado por cada lado, recovery de la variante, usos múltiples, Forja con dos usuarios y, si entra E3, dados y Dice So Nice.
+En serie estricta son siete rondas de Codex. Agrupando paquetes con archivos disjuntos (§22.4) quedan **cinco**: QA del contrato, olas 1, 2 y 3, y candidato. Con hasta 12 h por ronda, son unos 2,5 días de QA sin correcciones. Ninguna certificación se elimina: cada paquete conserva su SHA, sus pruebas y su veredicto.
 
 ### 22.3 Bloqueos
 
@@ -466,19 +487,41 @@ Diferencia real entre `develop` y la composición sobre los archivos de la Forja
 | --- | --- | --- | --- |
 | BF-01 | QA preventiva de este contrato | Todos los de motor | Codex |
 | BF-02 | Aprobación del contrato | Todos | Dirección |
-| BF-03 | Contradicción de reglas del dado de atributo | E3 y su parte de E4 | Dirección (DEC-FORGE-14) |
 | BF-04 | `personaje-sheet.js` y archivos del HUD ocupados por #22, #23, #29 y Fase 3 | E2b, V2 y la integración de V1 | Release |
 | BF-05 | Un solo laboratorio, en secuencia | Certificación | Dirección |
 
-**BF-03.** DEC-FORGE-03 pide que cada atributo aporte 1d10 + bonificador. Con la regla vigente, un 2 natural en ese d10 anula la tirada, así que agregarlo sube la pifia total (§9). Dirección pidió no modificar todavía esas probabilidades. No se pueden cumplir las dos cosas sin elegir:
+BF-03 (regla del dado de atributo) quedó cerrado por DEC-FORGE-14. Se agrega **BF-06**: falta el informe de la QA preventiva R1; lo destraba Dirección y hoy frena todo lo demás.
 
-- **A. Regla vigente:** el d10 de atributo puede pifiar y abrir críticos. La pifia de 1d20 pasa de 5,3 % a 15,8 % con un atributo y a 25,1 % con dos. No se toca la regla por dado.
-- **B. Dado sin pifia ni crítico:** el d10 de atributo sólo suma. La probabilidad de pifia queda igual que hoy. Exige una excepción nueva en el motor de dados.
-- **C. Postergar E3:** los atributos siguen como bonificador plano.
+### 22.4 Paralelización
 
-E1, E2, V1 y V2 no dependen de esta decisión y no alteran ninguna probabilidad.
+**Ahora, sin código funcional ni dependencia de la QA:**
 
-## 23. Impacto del redondeo sobre fórmulas legacy (DEC-FORGE-08 / 15)
+| Tarea | Resultado |
+| --- | --- |
+| Recursos de V1 | Fuentes con licencia y SVG, en rama propia, sin conectar |
+| Especificación RED de E1, E4a y dados de E3 | Casos y datos de prueba escritos, sin implementación |
+| Censo legacy de sólo lectura | Alcance de SEG-01 en el mundo real |
+| Guion de laboratorio y script de comparación visual | Campaña de runtime lista antes del candidato |
+
+**Después del PASS y la aprobación:**
+
+| Ola | Frente A | Frente B | Por qué no chocan |
+| --- | --- | --- | --- |
+| 1 | E1 Contraataque | E4a Despertar y cupos | E1: acciones, daño y modelo. E4a: `awakening-service.js`, `passive-assignment-resolver.js`, `progression-commands.js`, catálogo |
+| 1 bis | — | E3, dados y parser | `dice-engine.js` y `formula-parser.js`; ocupa el frente B al terminar E4a |
+| 2 | E2a Usos, motor | E3 integración + E4b multiplicador | E2a: `opposition-policy.js`, `action-engine.js`, resolver y turno. E4b: `effect-handlers.js`, `effect-types.js`, `action-damage-engine.js` |
+| 3 | E2b + V1 integrada | V2 HUD | Ambos esperan la Fase 3. Hoja contra archivos del HUD |
+
+- V1 (maquetado y estilos) corre en su rama durante las olas 1 y 2.
+- Máximo dos frentes a la vez, como fija AGENTS.md.
+- Único archivo compartido entre E1 y E3: `combat-ability-policy.js`. Lo toca E1 primero; E3 agrega su referencia en la ola 2.
+- Codex puede auditar los dos frentes de una ola en una sola ronda, con un veredicto por SHA.
+- **No se paraleliza:** E1 con E2a (mismos archivos), E2b con la Fase 3 (`personaje-sheet.js`) ni las campañas de laboratorio.
+- Después de cada ola se prueba la composición de los dos frentes antes de seguir.
+
+## 23. SEG-01 · Impacto del redondeo sobre fórmulas legacy
+
+Seguimiento informativo, fuera de los paquetes de FORGE-01. No bloquea.
 
 **Alcance real.** Sólo dos pasivas multiplican un atributo **[C]**:
 
@@ -507,3 +550,11 @@ Cambia únicamente el daño de esas razas, con **atributo impar**, en fórmulas 
 1. Ampliar el censo de sólo lectura para listar, en el mundo real, los personajes Orco y Gnomo con atributo impar y las habilidades afectadas.
 2. Presentar la lista a Dirección con antes y después.
 3. Sólo con esa aprobación, aplicar el piso a legacy en un cambio separado. Mientras tanto, E1 a E4 no modifican `applyAttributeDamageMultiplier` para `@atributos.x`.
+
+## 24. Hallazgos de la QA preventiva R1
+
+Dirección informa nueve hallazgos. Al cerrar esta revisión, su texto no está en el PR #32 (sin revisiones ni comentarios) ni en los archivos del proyecto. MASTER **no los da por resueltos ni infiere su contenido**.
+
+Al recibir el informe, esta sección llevará una fila por hallazgo: ID, severidad, sección afectada, corrección y criterio de aceptación.
+
+FG-H9 a FG-H11 y FI-9 son detecciones propias de MASTER en R4. Pueden coincidir o no con hallazgos de Codex.
