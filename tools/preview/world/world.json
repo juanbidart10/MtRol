@@ -1,0 +1,14 @@
+{
+  "id": "mtrol-dev-preview",
+  "type": "world",
+  "title": "MTROL Development Preview",
+  "description": "<p><strong>DEVELOPMENT PREVIEW</strong>. Mundo de prueba para ver los avances de MtRol v1.4.5. No es una campaña y sus datos se pueden perder.</p>",
+  "version": "1.0.0",
+  "compatibility": { "minimum": "14", "verified": "14" },
+  "system": "mtrol",
+  "coreVersion": "",
+  "systemVersion": "",
+  "background": "systems/mtrol/assets/ui/mtrol-arcane-bg.webp",
+  "esmodules": ["dev-preview.mjs"],
+  "styles": ["dev-preview.css"]
+}

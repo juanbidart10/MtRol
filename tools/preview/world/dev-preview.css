@@ -1,0 +1,37 @@
+/* Identificación del entorno: marco y cartel siempre visibles, sin tapar clics. */
+#mtrol-dev-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  border: 3px solid #ff8a00;
+  pointer-events: none;
+}
+#mtrol-dev-preview > div {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 6px;
+  border-radius: 0 0 8px 8px;
+  color: #1a0f00;
+  background: #ff8a00;
+  font: 700 13px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}
+#mtrol-dev-preview button {
+  pointer-events: auto;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 3px 9px;
+  border: 1px solid #1a0f00;
+  border-radius: 4px;
+  color: #ffd9a8;
+  background: #1a0f00;
+  font: 600 12px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
