@@ -1,14 +1,16 @@
-# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R4
+# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R5
 
 RIESGO: CRÍTICO (persistencia de PendingAction, recovery de daño, motor compartido) · OWNER: A5 (motor), A2 (hoja), MASTER (HUD, esquema) · BASE: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: `READY_FOR_PREVENTIVE_QA`. Los nueve hallazgos de la QA preventiva sobre R2 (`a26d736`) tienen corrección contractual (§24); su cierre lo dictamina Codex. Sin cambios funcionales. Implementar requiere PASS preventivo y aprobación de Dirección.
+ESTADO: `READY_FOR_FOCUSED_QA`, sólo sobre el delta R5. Implementación autorizada por Dirección el 2026-12-23 para E4a, E3 parcial, V1 y V1b (§25). **Bloqueados hasta PASS:** E1, E2a, E2b, E4b y V2.
 
 Cambios de R2: decisiones de Dirección del 2026-12-22 sobre herencia del daño de contraataque (§7.1) e implementación visual (§21), maqueta aprobada incorporada al repositorio, y decisiones pendientes renumeradas desde DEC-FORGE-07 (§18).
 
 Cambios de R3: resolución de Dirección del 2026-12-22 (versión, fuentes, orden de paquetes, MP, redondeo, pifias y cupos; §18), planificación contra v1.4.5 (§22), impacto del redondeo sobre fórmulas legacy (§23), E2 dividido en motor y selector, y una corrección: `getCanonicalDamageFormula` conserva su firma (§7).
 
 Cambios de R4: DEC-FORGE-14 y 15 cerradas (§9, §10.1, §18); regla de cupos de Despertar con tres defectos actuales que la violan (§10.1); derecho de daño con la fórmula de su variante (FI-9); paralelización por olas (§22.4); decisiones pendientes: 0. Resolución de F-01 a F-09: versión de reglas (§7.2), declaración previa a todo efecto (§7.3), uso y modalidad (§8.1), sintaxis por componente (§9.1), identidad de componente (§10.2), activación de Despertares (§10.1), guardado con conflicto (§21.3), matriz de aceptación (§15).
+
+Cambios de R5: recuperación de una respuesta interrumpida (§7.4), con un defecto actual reproducido en `develop` (FG-H12); matriz M2-R corregida y M7 nueva; alcance y planificación RED/GREEN de los paquetes autorizados (§25). MASTER no recibió el informe completo de la QA de R4, sólo el hallazgo principal del consolidado (§24.1).
 
 Convenciones: **[P]** comprobado con una sonda ejecutada sobre la base (reutiliza el arnés de `tests/opposed-damage-flow.test.mjs`; no se commiteó). **[C]** leído en el código. **[H]** hipótesis que exige laboratorio Foundry 14.
 
@@ -50,6 +52,7 @@ Convenciones: **[P]** comprobado con una sonda ejecutada sobre la base (reutiliz
 | FG-H6 | P2 | Multiplicadores sin redondeo **[P]**. HP es entero en el esquema; con daño fraccionario el HP persistido puede diferir de `hpAfter` y hacer fallar la comparación exacta de `reconcile` de `damage.apply` **[H]**. |
 | FG-H7 | P3 | La pasiva racial aplica sin mirar `unlockLevel`: un Orco nivel 1 ya tiene Sed de Batalla (nivel 2) **[P]**. `unlockLevel` sólo filtra el Despertar. Puede ser intencional. |
 | FG-H8 | info | La fórmula de daño se relee del Item al pulsar Lanzar Daño **[P]**. Es deliberado: permite corregir y reintentar (test "un fallo de ejecución conserva el derecho"). |
+| FG-H12 | **P1** | Una respuesta interrumpida por un reinicio se puede repetir con otra identidad: **segundo débito y segunda tirada** **[P]**. Detalle en §7.4. Existe hoy en `develop`, sin la Forja. |
 
 FG-H1..H5 no se manifiestan en habilidades de un solo uso, que es lo que la configuración vigente recomienda.
 
@@ -197,6 +200,61 @@ En la base, `applyDefenseRollAuthoritative` acepta una respuesta sin declaració
 - Ya declarada, un reintento usa la misma respuesta. La regla vigente de respuesta inmutable no cambia.
 - Existe otra ruta que recibe una tirada **ya hecha** (habilidad con `actionType: defense` usada sin oposición detectada) **[C]**. No puede cumplir el orden, así que con `rulesVersion: 1` sólo admite Defensa y Esquiva sin `by-use`. Contraataque o `by-use` por esa vía se rechaza con `RESPONSE_DECLARATION_REQUIRED`, sin asociarse a la oposición.
 - Recuperación: usa sólo la declaración persistida y los recibos. Nunca el Item actual ni un dato del cliente.
+
+### 7.4 Respuesta interrumpida: una sola tirada, un solo débito
+
+**Defecto actual [P].** Se cortó una respuesta de Contraataque (costo 5) en tres fronteras, se restauró sólo lo persistido, se ejecutó la recuperación y se respondió con otra identidad, como ocurre tras F5 porque la hoja guarda la identidad del intento sólo en memoria:
+
+| Corte | Recibo tras recuperar | Oposición | Reintento |
+| --- | --- | --- | --- |
+| Antes del débito | `recovery-required` | Sigue admitiendo respuesta | Aceptado |
+| Tras el débito | `recovery-required` | Ídem | **Aceptado: MP 5 → 0, segundo débito** |
+| Tras guardar la tirada | `recovery-required` | Ídem | **Aceptado: segundo débito y tirada distinta** |
+
+La recuperación marca el recibo pero no la oposición, y nada relaciona al segundo intento con el primero. R4 daba por hecho que el recibo alcanzaba: era incorrecto.
+
+**Un intento por oposición.** Junto con la declaración, en la misma escritura y antes de cualquier efecto, el Primary persiste:
+
+```
+pendingAction.responseAttempt = { attemptId, itemId, selectedCapability, mode, generation: 1, state: "open", openedAt }
+```
+
+- `attemptId` es la identidad de la activación. Débito, Dharma/Karma, consumo y mensaje de la tirada derivan de ella.
+- Mientras el intento esté abierto, otra identidad se rechaza con `RESPONSE_ATTEMPT_OPEN`, sin escribir ni cobrar. La respuesta incluye el estado para que la hoja recupere el intento tras F5.
+- Con un intento abierto, el atacante no puede cancelar la oposición. Sólo el GM.
+- **También protege a las oposiciones legacy**, que no tienen `responseAttempt`: un recibo `opposition.response-activation` de esa oposición, no terminado y no marcado `no-effects`, equivale a un intento abierto. Es integridad, no una regla de juego: no contradice §7.2.
+
+**Clasificación por evidencia.** Pura, en `action-lifecycle-evidence.js`. Lee la oposición y los recibos; nunca el Item ni datos del cliente. Se evalúa de arriba hacia abajo.
+
+| Estado | Evidencia durable | Resultado |
+| --- | --- | --- |
+| `CONSOLIDATED` | Recibo completo | Se devuelve el resultado guardado |
+| `ROLL_DURABLE` | `response-roll` guardado | Se retoma con **esa** tirada. Sin débito ni dados nuevos |
+| `ROLL_AMBIGUOUS` | `response-roll-intent` sin `response-roll` | Pudo haberse tirado y visto. **Revisión del GM.** Ningún paso automático |
+| `DEBIT_AMBIGUOUS` | `response-write-intent`, y el recibo de MP existe sin terminar o es ilegible | Revisión del GM |
+| `DEBITED_NOT_ROLLED` | Débito completo, sin `response-roll-intent` | Seguro que no se tiró: la intención se persiste antes. Puede continuar el **mismo** intento, sin otro débito, cuando el jugador o el GM lo pide |
+| `NO_EFFECTS` | Sin recibo de MP y sin `response-roll-intent` | Se libera. La misma declaración puede volver a intentarse |
+
+- Datos contradictorios, desconocidos o ilegibles se tratan como `ROLL_AMBIGUOUS`. Ilegible no significa vacío.
+- La recuperación al iniciar sólo clasifica y persiste el estado. **Nunca** debita, tira, aplica Dharma/Karma, consume enfriamientos ni reproduce efectos visuales. Ejecutarla dos veces da lo mismo.
+- `ROLL_DURABLE`: si no hay prueba de que el consumo posterior (enfriamiento, turno) terminó, la oposición continúa con la tirada guardada, ese consumo **no se repite** y se avisa al GM.
+- Un fallo con la autoridad viva usa la misma tabla.
+- La frontera inevitable queda entre evaluar el dado y guardar el resultado. No se puede eliminar, sólo detectar: por eso la intención se persiste antes.
+
+**Salida de una respuesta ambigua.** Sólo el Primary GM, con una decisión explícita y persistida (quién, cuándo y motivo) antes de actuar:
+
+| Decisión | Efecto |
+| --- | --- |
+| Autorizar una respuesta nueva | Cierra el intento como `voided` y abre `generation + 1` con identidad nueva. Un débito confirmado se conserva y **no** se cobra de nuevo |
+| Cancelar la oposición | Cierre actual. Sin derecho de daño |
+
+- Con el débito ambiguo, el GM indica primero si se cobró, igual que en el cierre de daño existente.
+- Los Dharma/Karma del intento anulado que tengan recibo completo se conservan. Los ambiguos no se repiten.
+- El GM ve la tarjeta de la tirada, si llegó a publicarse, como referencia. No se reconstruye un resultado a partir del chat ni se ingresa a mano.
+- Dos decisiones simultáneas, o un reenvío: vale la primera persistida.
+- Si se retoma con otro Primary, cada escritura pasa por la frontera de autoridad vigente.
+
+**Rutas equivalentes.** Iniciar una acción: si se interrumpe, el turno queda bloqueado para revisión **[P]** (prueba existente de cambio de Primary). Daño: una operación huérfana queda en revisión y no se repite **[C]**. No cambian.
 
 **Costo.** `damageCostType` y MP por categoría no dependen de la variante.
 
@@ -419,6 +477,7 @@ No se modifican `resolution-engine.js`, `transaction-coordinator.js`, recibos MP
 
 | Riesgo | Nivel | Mitigación |
 | --- | --- | --- |
+| Repetir débito o tirada tras un reinicio (FG-H12, ya presente) | Crítico | §7.4, M7 |
 | Perder la variante en reintento, F5 o cambio de Primary (E1) | Crítico | FI-1..FI-5 y pruebas de recovery |
 | Regresión de CORE-01 al tocar el motor de dados (E3/E4) | Alto | Sólo traza aditiva; suites `critical-chain-*` sin cambios |
 | Regresión de habilidades existentes (E2) | Alto | `legacy` por defecto y prueba diferencial antes/después |
@@ -475,6 +534,10 @@ RED antes de cada GREEN.
 - AC-38: identidad de componente ambigua: sin multiplicador, daño completo y aviso al GM (M5).
 - AC-39: Item o modalidad eliminados, o fórmula inválida, después de concedido el derecho: sin débito, tirada ni daño; el derecho se conserva.
 
+- AC-40: una oposición admite un solo intento de respuesta abierto, también después de un reinicio (M7-01 a 03, 11).
+- AC-41: la recuperación clasifica según §7.4 sin producir efectos; una tirada ambigua nunca se repite sin decisión del GM (M7-02 a 06, 10).
+- AC-42: la decisión del GM es explícita, durable, idempotente y no duplica débitos ni Dharma/Karma (M7-07 a 09, 12).
+
 ### 15.1 Matrices de casos (F-09)
 
 Cada fila es al menos una prueba con nombre propio (`M2-R3`, por ejemplo). Un AC se cumple sólo si pasan todas sus filas. Todas comprueban también: un solo débito por costo, una sola aplicación de daño, una sola recuperación de Virtus o Maldición y un solo mensaje final.
@@ -504,10 +567,11 @@ Cada fila es al menos una prueba con nombre propio (`M2-R3`, por ejemplo). Un AC
 | Frontera | Corte | Resultado esperado |
 | --- | --- | --- |
 | M2-R1 | Validada, antes de persistir la declaración | Nada escrito; puede elegir otra respuesta |
-| M2-R2 | Declaración persistida, antes del débito | Sin débito ni tirada; misma declaración |
-| M2-R3 | Tras el débito, antes de tirar | Un débito; sin segunda respuesta; continuidad o revisión según el recibo |
-| M2-R4 | Tras la tirada, antes de consolidar | La tirada del recibo; no se vuelve a tirar |
-| M2-R5 | Consolidada, antes de conceder el derecho | Variante según la declaración persistida |
+| M2-R2 | Declaración e intento persistidos, antes del débito | `NO_EFFECTS`; misma declaración |
+| M2-R3 | Tras el débito, antes de la intención de tirar | `DEBITED_NOT_ROLLED`; un débito; nada automático |
+| M2-R4a | Intención de tirar persistida, tirada sin guardar | `ROLL_AMBIGUOUS`; revisión; cero dados y cero débitos nuevos |
+| M2-R4b | Tirada guardada, antes de consolidar | `ROLL_DURABLE`; se usa esa tirada |
+| M2-R5 | Consolidada, antes de conceder el derecho | Revisión del GM, como hoy, salvo recibo completo; la variante sale de la declaración persistida |
 | M2-D1 | Derecho concedido, antes de `rolling` | Disponible, misma variante; relee la fórmula corregida |
 | M2-D2 | `rolling` persistido, antes del débito | Sin repetición automática si se perdió la autoridad; revisión del GM |
 | M2-D3 | Tras el débito, antes de tirar | Fallo con autoridad viva: reembolso y reintento. Autoridad perdida: revisión |
@@ -520,6 +584,23 @@ Cada fila es al menos una prueba con nombre propio (`M2-R3`, por ejemplo). Un AC
 | M2-F3 | Fórmula inválida, Item o modalidad eliminados tras el derecho | Falla sin efectos; el derecho se conserva |
 
 Las fronteras D2 a D7 reproducen la política actual de reconciliación; E1 no la modifica.
+
+**M7 · Intento de respuesta** (AC-40 a 42). Se ejecuta en cada corte de M2-R, con costo 5 y MP inicial 10.
+
+| Caso | Situación | Resultado esperado |
+| --- | --- | --- |
+| M7-01 | Recuperar y responder con otra identidad | `RESPONSE_ATTEMPT_OPEN`; MP y dados sin cambios |
+| M7-02 | Recuperar dos veces, y con relevo de Primary entre ambas | Mismo estado; cero efectos |
+| M7-03 | Dos respuestas simultáneas con identidades distintas | Una aceptada; un débito; una tirada |
+| M7-04 | `DEBITED_NOT_ROLLED`, continuar | MP 5; una tirada |
+| M7-05 | `ROLL_DURABLE`, retomar | Total guardado; ningún `Roll` nuevo; consumo posterior no repetido |
+| M7-06 | `ROLL_AMBIGUOUS`: jugador, atacante y GM secundario intentan seguir o cancelar | Rechazado |
+| M7-07 | `ROLL_AMBIGUOUS`: el GM autoriza otra | Generación 2; MP sigue en 5; una tirada nueva |
+| M7-08 | `ROLL_AMBIGUOUS`: el GM cancela | Sin daño; sin tirada |
+| M7-09 | Corte después de persistir la decisión del GM | Se retoma la misma decisión |
+| M7-10 | Recibo de MP sin terminar, ilegible o contradictorio | Revisión; nunca se interpreta como "no cobrado" |
+| M7-11 | Oposición legacy con recibo interrumpido | Bloqueada igual que una nueva |
+| M7-12 | Dharma/Karma aplicados antes del corte | Un solo ajuste, también tras autorizar otra |
 
 **M3 · Oposiciones legacy** (AC-11, 34). Se crean con datos de la base, sin `rulesVersion`, con segunda fórmula ya cargada en el Item.
 
@@ -643,8 +724,10 @@ Q-1 a Q-6 fueron respondidas en la QA de R2 e incorporadas: Q-1 en §7.3, Q-2 en
 
 ## 20. NEXT_ACTION
 
-1. Codex: QA preventiva del SHA exacto de R4, con `docs/briefs/wave4-forge-01-codex-brief.md` y cierre individual de F-01 a F-09.
-2. Dirección: aprobación. Recién entonces empieza la primera ola de §22.4.
+1. MASTER: implementar los paquetes autorizados (§25), uno por vez, y entregar cada SHA a QA.
+2. Codex: revisión focalizada del delta R5 con `docs/briefs/wave4-forge-01-codex-brief.md`.
+3. Dirección: entregar a MASTER el informe completo de la QA de R4 (§24.1).
+4. Con PASS y aprobación: E1.
 
 ## 21. VISUAL_CONTRACT (DEC-FORGE-06, aprobada)
 
@@ -784,7 +867,9 @@ BF-03 (regla del dado de atributo) quedó cerrado por DEC-FORGE-14.
 | Censo legacy de sólo lectura | Alcance de SEG-01 en el mundo real |
 | Guion de laboratorio y script de comparación visual | Campaña de runtime lista antes del candidato |
 
-**Después del PASS y la aprobación:**
+**Autorizado el 2026-12-23, sin esperar el PASS de R5:** E4a → E3 parcial → V1b → V1, en un solo frente. El otro lo ocupan LEDGER-AUTH-01 y D-12. Alcance en §25.
+
+**Después del PASS y la aprobación** (E4a y E3 parcial ya no ocupan estas olas):
 
 | Ola | Frente A | Frente B | Por qué no chocan |
 | --- | --- | --- | --- |
@@ -867,3 +952,47 @@ Origen: `FORGE-01 · PREVENTIVE QA R2`, SHA auditado `a26d736a21960fff7a45457d6c
 **Decisiones que el informe pedía a Dirección:** DEC-FORGE-07, 08, 14 y 15 ya están resueltas (§18). El informe sugiere una entrega parcial; Dirección mantiene los seis paquetes en v1.4.5.
 
 **Detecciones propias de MASTER en R4:** FG-H9 a FG-H11, FI-9, la modalidad inexistente que hoy cae a la fórmula del Item (§7) y la validación posterior al débito (FI-3).
+
+### 24.1 QA preventiva de R4
+
+SHA auditado `31c7fd9ee8a16dca30468eb208ed85b370917d2d`, veredicto CHANGES_REQUIRED. MASTER recibió del consolidado V145-PARALLEL-QA-01 sólo el hallazgo principal; **el texto completo no está en el PR #32 ni en los archivos del proyecto**. No se da por resuelto ningún otro punto.
+
+| Hallazgo recibido | Corrección en R5 | Pruebas |
+| --- | --- | --- |
+| Recuperación de una respuesta sin resultado durable | §7.4; reproducido en la base como FG-H12 | AC-40 a 42, M2-R, M7 |
+
+## 25. Paquetes autorizados: alcance y planificación RED/GREEN
+
+Cada paquete tiene rama y worktree propios desde `develop@17d0f18`, un commit RED con pruebas que fallan por el motivo previsto, un commit GREEN, CI sobre el SHA y QA independiente. Ninguno activa E1, E2a, E2b, E4b ni V2.
+
+### 25.1 E4a · Despertares y cupos — `wave4/forge-e4a`
+
+- **Archivos:** `scripts/actors/awakening-service.js`, `scripts/effects/passive-assignment-resolver.js`, `scripts/races/racial-passive-catalog.js`, `scripts/runtime/progression-commands.js`, `models/personaje-model.js`.
+- **Incluye:** cálculo único de §10.1, elegir, confirmar y descartar por comando del Primary GM, y proveedor de Despertar en las pasivas activas.
+- **No incluye:** controles en la ficha (`personaje-sheet.js` está reservada a la Fase 3) ni el multiplicador por componente (E4b).
+- **RED:** M6-01 a M6-09; capacidad sin contar pasivas elegidas; selección previa sin efecto; cambio de raza sin escrituras; no GM rechazado; relevo de autoridad.
+- **Regresión:** `awakening*`, `race*`, `passive*`, `effect*`, `progression-*`.
+
+### 25.2 E3 parcial · Dados y parser — `wave4/forge-e3-dice`
+
+- **Archivos:** `scripts/rolls/dice-engine.js` (traza aditiva), módulo puro nuevo `scripts/rolls/attribute-roll-formula.js`.
+- **Incluye:** análisis de §9.1, expansión con etiqueta e identidad de §10.2, y traza por resultado inicial.
+- **No incluye:** habilitar la referencia. `combat-ability-policy.js` no se toca: la autoridad **sigue rechazando** `@atributosTirada` y ninguna habilidad puede usarla todavía. `mtrolPrepararRollData` tampoco cambia.
+- **RED:** M5-03 a M5-07 y M5-09 a M5-11 sobre funciones puras y el evaluador real; misma cantidad, orden y pausas de tiradas que en la base.
+- **Regresión:** `critical-chain-*`, `dice-engine-characterization`, `roll-visualization-single-source`, `dharma-*`.
+
+### 25.3 V1b · Guardado — `wave4/forge-v1b-save`
+
+- **Archivos:** servicio nuevo `scripts/competencies/competence-forge-save-service.js`, su comando y su ruta de socket.
+- **Incluye:** §21.3 completo del lado de la autoridad y la función pura de comparación.
+- **No incluye:** conectar la hoja actual. Los campos que dependen de E1 y E2 (`counterDamageFormula`, `useResolution`) se rechazan por desconocidos.
+- **RED:** M4-02 a M4-09; payload con campos ajenos; Item que no es competencia; relevo de autoridad entre comparar y escribir.
+- **Regresión:** `competencia-response-configuration`, `combat-ability-*`, `phase6-*`.
+
+### 25.4 V1 · Interfaz — `wave4/forge-v1-ui`
+
+- **Archivos:** plantilla y hoja de estilos propias de la Forja, `assets/fonts/forja/` con licencias, SVG, y proyección pura de vista previa.
+- **Incluye:** pantalla completa según §21, con capturas comparadas contra la maqueta.
+- **No incluye:** reemplazar la hoja registrada en Foundry. Daño en contraataque y usos combinables dependen de E1 y E2, y no se admiten controles sin función: la pantalla no se activa hasta entonces.
+- **RED:** aislamiento de selectores, presencia de todos los campos actuales, fuentes locales con licencia, vista previa sin tiradas ni escrituras.
+- **QA visual:** AC-24 a AC-28.
