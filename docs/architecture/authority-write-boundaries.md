@@ -23,6 +23,7 @@ Clasificación: **AP** = Autoritativa protegida · **OL** = Operación ordinaria
 | TC receipts (begin/prepared/applying/applied/complete/checkpoint/recovery-required existente) | `Combat.update` / `Actor.setFlag` / `Scene.setFlag` | en cola, scope del TC; sin pre-chequeo suelto | AP | A6 | R7 TC, R6-1..5 |
 | TC compactación tras operación con scope | idem | en cola; pérdida aislada (sin escribir) | AP | A6 | phase6 compaction |
 | TC operación viva interrumpida (catch) | idem | `documentedException("receipt:g0-live-interrupted")` | ED | A6 | R7 G0, G0 4/4 |
+| Tirada de una respuesta que perdió su intento (FG-H12) | `scripts/actions/action-engine.js` `recordLateRoll` | `documentedException("receipt:response-late-roll")`: agrega `lateEvidence` a **su propio** receipt; no cambia el estado ni el resultado | ED | A5 | FG-H12 «Primary anterior termina la tirada…» |
 | TC sin contexto / `ReceiptStore.execute` (CommandRegistry) / `amendCompletedResult` sin `options` | idem | sin frontera (contrato previo) | OL | A6 | R7 ordinaria |
 | Equipamiento recovery: pase → `recoverEquipmentTransaction(actor, id, { authority })` → TC → `reconcileEquipmentReceipt` → `applyEquipmentTransition` | `Actor.update` (slots) · `Actor.updateEmbeddedDocuments("Item")` / `Item.update` (flags) · rollback de ambos | `authoritativeWrite` (`equipment:actor-slots`, `equipment:item-flags`, `*-rollback`) | AP | A6 | R7 equipamiento, R3, R4 |
 | Equipamiento vivo (`runEquipmentTransitionCommand` → TC `apply`) | idem | idem (scope del TC) | AP | A6 | equipment-authority-r2 |
