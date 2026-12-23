@@ -131,12 +131,15 @@ const SWORD = {
   system: { tipoObjeto: "arma", equipable: true, slot: "manoDer", danio: 4, descripcion: "Objeto de prueba." }
 };
 
-function character(name, img, { hp, mp, atributos, identidad, items }) {
+function character(name, img, { atributos, identidad, items }, maximums) {
+  // Los máximos salen de las reglas del sistema: nivel, clase y atributos.
+  const recursos = { nivel: 3, dharma: 3, doblones: 50 };
+  const { hpMax: hp, mpMax: mp } = maximums({ atributos, identidad, recursos });
   return {
     name, img, type: "personaje",
     system: {
       vitales: { hp: { value: hp, max: hp }, mp: { value: mp, max: mp } },
-      atributos, identidad, recursos: { nivel: 3, dharma: 3, doblones: 50 }
+      atributos, identidad, recursos
     },
     prototypeToken: { name, actorLink: true, disposition: 1, texture: { src: img } },
     items
@@ -145,19 +148,18 @@ function character(name, img, { hp, mp, atributos, identidad, items }) {
 
 async function seed() {
   const { createCanonicalCompetencyItemData: competency } = await importSystem("scripts/competencies/competency-item-factory.js");
+  const { calculateActorResourceMaximums: maximums } = await importSystem("scripts/actors/class-resource-calculator.js");
   const [mage, warrior] = await Actor.createDocuments([
     character("Lyra (Preview)", "icons/svg/mage-shield.svg", {
-      hp: 30, mp: 60,
       atributos: { resistencia: 6, inteligencia: 6, aura: 6, voluntad: 4, destreza: 3, percepcion: 4, fuerza: 1, carisma: 2, suerte: 2 },
       identidad: { titulo: "Personaje de prueba", clase: "Mago", classId: "mago", raza: "Elfo", raceId: "elfo" },
       items: [FIRE_WALL, AURIC_DODGE, competency("magia"), competency("meditar"), competency("simbologia"), POTION]
-    }),
+    }, maximums),
     character("Bruno (Preview)", "icons/svg/combat.svg", {
-      hp: 60, mp: 15,
       atributos: { resistencia: 6, inteligencia: 3, aura: 1, voluntad: 3, destreza: 4, percepcion: 3, fuerza: 6, carisma: 2, suerte: 2 },
       identidad: { titulo: "Personaje de prueba", clase: "Guerrero", classId: "guerrero", raza: "Humano", raceId: "humano" },
       items: [SWORD_CUT, SHIELD_BLOCK, competency("combate_con_armas"), competency("defensa_con_escudos"), competency("supervivencia"), SWORD, POTION]
-    })
+    }, maximums)
   ]);
 
   const scene = await Scene.create({ name: "Preview", width: 2000, height: 1400, padding: 0, grid: { size: 100 }, tokenVision: false });
@@ -206,6 +208,9 @@ async function showBanner() {
   frame.append(bar);
   document.body.append(frame);
 }
+
+// El tutorial inicial de Foundry taparía la pantalla en un mundo nuevo.
+Hooks.once("setup", () => game.tours.get("core.welcome")?.complete());
 
 Hooks.once("ready", async () => {
   await showBanner();
