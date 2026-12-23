@@ -211,3 +211,76 @@ test("AST-01 guardrail: la app no persiste en pointercancel ni usa savePosition;
   assert.match(app, /addEventListener\("pointercancel",[^)]*cancel/);
   assert.match(app, /addEventListener\("lostpointercapture"/);
 });
+
+// ── Controlador: lectura/escritura del layout (T21, T23, T24) ────────────────────────────────────
+const { createActionHudController } = await import("../scripts/ui/hud/action-hud-controller.js");
+
+function layoutUser(id, flags = {}) {
+  const updates = [];
+  return {
+    id, flags: structuredClone(flags), updates,
+    getFlag(scope, key) { return key.split(".").reduce((value, part) => value?.[part], this.flags?.[scope]); },
+    async update(changes) { updates.push(structuredClone(changes)); return this; },
+    async setFlag() { throw new Error("setFlag no permitido para el layout"); }
+  };
+}
+function layoutSettings(position = null) {
+  const writes = [];
+  return { writes, get: (_ns, key) => (key === "actionHudPosition" ? position : true), set: async (...args) => { writes.push(args); } };
+}
+function layoutController({ user, actor = { id: A, isOwner: true }, settings = layoutSettings(), notices = [] } = {}) {
+  return createActionHudController({
+    user, settings, service: {}, resolveActor: () => actor, createApp: () => null,
+    notify: { warn: message => notices.push(message), info: () => {} }
+  });
+}
+
+test("T21: writeLayoutUpdate escribe solo claves actionHud.layout.<actor> del User actual (nunca actors.* ni settings)", async () => {
+  const user = layoutUser(U1);
+  const settings = layoutSettings();
+  const controller = layoutController({ user, settings });
+  await controller.writeLayoutUpdate({ userId: U1, update: { [`${PREFIX(A)}.x`]: 0.3, [`${PREFIX(A)}.y`]: 0.4 } });
+  assert.deepEqual(user.updates, [{ [`${PREFIX(A)}.x`]: 0.3, [`${PREFIX(A)}.y`]: 0.4 }]);
+  assert.equal(settings.writes.length, 0);
+  assert.throws(() => controller.writeLayoutUpdate({ userId: U2, update: { [`${PREFIX(A)}.x`]: 0.3 } }));
+  assert.throws(() => controller.writeLayoutUpdate({ userId: U1, update: { "flags.mtrol.actionHud.actors.x": 1 } }));
+  assert.equal(user.updates.length, 1);
+});
+
+test("T23: sin layout propio, la posición legada px se convierte solo en lectura (sin escribir ni borrar)", () => {
+  const user = layoutUser(U1);
+  const settings = layoutSettings({ left: 0, top: 0 });
+  const controller = layoutController({ user, settings });
+  const layout = controller.readLayout(controller.getLayoutIdentity(), { viewport: { width: 1288, height: 800 }, insets: { top: 0, bottom: 0 } });
+  assert.deepEqual(layout, { x: 0, y: 0, scale: 1, lock: false });
+  assert.equal(settings.writes.length, 0);
+  assert.equal(user.updates.length, 0);
+});
+
+test("T24: aislamiento U1/A ≠ U1/B ≠ U2/A; otra identidad de usuario no se lee", () => {
+  const flags = { mtrol: { actionHud: { layout: { [A]: { x: 0.1, y: 0.2, scale: 0.8, lock: false }, [B]: { x: 0.9, y: 0.9, scale: 1.2, lock: true } } } } };
+  const u1 = layoutController({ user: layoutUser(U1, flags) });
+  assert.deepEqual(u1.readLayout({ userId: U1, actorId: A }), { x: 0.1, y: 0.2, scale: 0.8, lock: false });
+  assert.deepEqual(u1.readLayout({ userId: U1, actorId: B }), { x: 0.9, y: 0.9, scale: 1.2, lock: true });
+  assert.equal(u1.readLayout({ userId: U2, actorId: A }), null);
+  const u2 = layoutController({ user: layoutUser(U2) });
+  assert.deepEqual(u2.readLayout({ userId: U2, actorId: A }), { x: 0.5, y: 0.88, scale: 1, lock: false });
+  assert.deepEqual(u1.getLayoutIdentity(), { userId: U1, actorId: A });
+  assert.equal(layoutController({ user: layoutUser(U1), actor: { id: A, isOwner: false } }).getLayoutIdentity(), null);
+});
+
+test("observeLayoutChange: solo lock:true del mismo usuario se reenvía a la app; avisos localizados", () => {
+  const seen = [];
+  const notices = [];
+  const controller = createActionHudController({
+    user: layoutUser(U1), settings: layoutSettings(), service: {}, resolveActor: () => ({ id: A, isOwner: true }),
+    createApp: () => ({ observeRemoteLayout: change => { seen.push(change); return true; } }),
+    notify: { warn: message => notices.push(message), info: () => {} }
+  });
+  assert.equal(controller.observeLayoutChange({ id: U1 }, { flags: { mtrol: { actionHud: { layout: { [A]: { lock: true } } } } } }), false, "sin app creada no hay arrastre");
+  controller.notifyLayout("warn", "ASTROLABIO_LAYOUT_DRIFT", { field: "x" });
+  assert.match(notices.at(-1), /\(x\)/);
+  controller.notifyLayout("warn", "UNKNOWN_CODE");
+  assert.equal(notices.length, 1);
+  assert.deepEqual(seen, []);
+});

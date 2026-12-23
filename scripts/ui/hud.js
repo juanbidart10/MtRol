@@ -60,7 +60,12 @@ function installInvalidation() {
 
 function installRefreshHooks() {
   Hooks.on("controlToken", scheduleRefresh);
-  Hooks.on("updateUser", user => { if (user?.id === game.user?.id) scheduleRefresh(); });
+  Hooks.on("updateUser", (user, changes) => {
+    if (user?.id !== game.user?.id) return;
+    // Fase 3A (T20j): un bloqueo llegado durante el arrastre lo cancela antes del refresco.
+    controller?.observeLayoutChange?.(user, changes);
+    scheduleRefresh();
+  });
   Hooks.on("updateActor", actor => { if (isHudActor(actor)) scheduleRefresh(); });
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(hook, item => { if (isHudActor(item?.parent)) scheduleRefresh(); });

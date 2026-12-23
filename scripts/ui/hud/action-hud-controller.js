@@ -22,9 +22,10 @@ import {
   readActionHudEnabled,
   writeActionHudActorConfig,
   writeActionHudEnabled,
-  writeActionHudPosition,
   readActionHudPosition
 } from "./action-hud-storage.js";
+import { legacyPositionToAstrolabioLayout, sanitizeAstrolabioLayout } from "./astrolabio/astrolabio-placement.js";
+import { astrolabioLayoutFlagPath } from "./astrolabio/astrolabio-layout-write.js";
 import {
   ACTION_HUD_THEME_AUTO_LABEL_KEY,
   ACTION_HUD_THEME_LABEL_KEYS,
@@ -409,15 +410,67 @@ export function createActionHudController({
     return service.describe(actor, config.banks[config.activeBank].slots[index]);
   }
 
-  const savePosition = position => writeActionHudPosition(settings, position);
-  const getSavedPosition = () => readActionHudPosition(settings);
+  // ── Fase 3A · layout del Astrolabio por usuario + actor (D-04, AST-01) ──────────────────────────
+  // Identidad del gesto: el User actual y el actor controlado. Nunca uuid de token ni otro usuario.
+  const getLayoutIdentity = () => {
+    const actor = getActor();
+    return actor && typeof user?.id === "string" ? { userId: user.id, actorId: actor.id } : null;
+  };
+  // Lectura síncrona y saneada (T22). Sin layout propio, la posición legada en px se convierte SOLO en
+  // lectura (T23): no se escribe ni se borra el setting viejo.
+  const readLayout = (identity, metrics = {}) => {
+    if (!identity || identity.userId !== user?.id) return null;
+    let raw;
+    try {
+      raw = user.getFlag?.("mtrol", astrolabioLayoutFlagPath(identity.actorId)) ?? null;
+    } catch {
+      return null;
+    }
+    if (raw && typeof raw === "object") return sanitizeAstrolabioLayout(raw);
+    return sanitizeAstrolabioLayout(legacyPositionToAstrolabioLayout(readActionHudPosition(settings), metrics));
+  };
+  // Una sola escritura granular sobre el User actual (claves punteadas de buildAstrolabioLayoutUpdate).
+  const writeLayoutUpdate = ({ userId, update } = {}) => {
+    if (!user || userId !== user.id) throw new Error(hudLocalize("MTROL.ActionHud.Error.CurrentUserOnly"));
+    const keys = Object.keys(update ?? {});
+    const prefix = "flags.mtrol.actionHud.layout.";
+    if (!keys.length || keys.some(key => !key.startsWith(prefix))) {
+      throw new Error(hudLocalize("MTROL.ActionHud.Warn.LayoutWriteFailed"));
+    }
+    return user.update(update);
+  };
+  const LAYOUT_NOTICES = Object.freeze({
+    ASTROLABIO_LAYOUT_DRIFT: "MTROL.ActionHud.Warn.LayoutDrift",
+    ASTROLABIO_LAYOUT_LOCKED_REMOTELY: "MTROL.ActionHud.Warn.LayoutLockedRemotely",
+    ASTROLABIO_LAYOUT_WRITE_FAILED: "MTROL.ActionHud.Warn.LayoutWriteFailed"
+  });
+  const notifyLayout = (_level, code, detail = {}) => {
+    const key = LAYOUT_NOTICES[code];
+    if (key) notify?.warn?.(hudFormat(key, { field: detail?.field ?? "" }));
+  };
+  // T20j: un updateUser del mismo usuario con lock:true para el actor del arrastre lo cancela.
+  const observeLayoutChange = (changedUser, changes) => {
+    if (!changedUser || changedUser.id !== user?.id) return false;
+    const layouts = changes?.flags?.mtrol?.actionHud?.layout ?? {};
+    const locked = new Set(Object.entries(layouts).filter(([, value]) => value?.lock === true).map(([actorId]) => actorId));
+    for (const [key, value] of Object.entries(changes ?? {})) {
+      const match = /^flags\.mtrol\.actionHud\.layout\.([A-Za-z0-9]{16})\.lock$/.exec(key);
+      if (match && value === true) locked.add(match[1]);
+    }
+    let cancelled = false;
+    for (const actorId of locked) {
+      cancelled = app?.observeRemoteLayout?.({ userId: changedUser.id, actorId, lock: true }) === true || cancelled;
+    }
+    return cancelled;
+  };
   const idle = () => Promise.all([...pending]);
 
   const controller = Object.freeze({
     isEnabled, setEnabled, toggle: () => setEnabled(!isEnabled()), getActor, getConfig, refresh, rerender, refreshTooltip,
     activateSlot, handleSlotKey, handleBankKey, handleCycleKey, handleToggleKey,
     assignFromDrop, clearSlot, renameBank, resetBankLabel, setTheme, selectBank, cycleBank, toggleConfigMode,
-    isConfigMode: () => configMode, toggleDharma, isDharmaArmed: () => dharmaArmed, buildContext, describeSlot, savePosition, getSavedPosition, idle
+    isConfigMode: () => configMode, toggleDharma, isDharmaArmed: () => dharmaArmed, buildContext, describeSlot,
+    getLayoutIdentity, readLayout, writeLayoutUpdate, notifyLayout, observeLayoutChange, idle
   });
   return controller;
 }

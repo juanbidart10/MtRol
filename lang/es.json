@@ -89,6 +89,9 @@
       },
       "Warn": {
         "DharmaBusy": "Ya hay un Dharma del HUD en curso. Terminá o cancelá el selector abierto antes de armar otro.",
+        "LayoutDrift": "La posición del HUD cambió en otra sesión ({field}). Se recolocó con lo guardado: repetí el arrastre para moverlo.",
+        "LayoutLockedRemotely": "El HUD se bloqueó en otra sesión. El arrastre se canceló sin guardar.",
+        "LayoutWriteFailed": "No se pudo guardar la posición del HUD. Se restauró la posición guardada.",
         "DharmaNotEligible": "Esta acción no admite Dharma: la hoja no ofrece «Quemar Dharma» para ella o no tiene dados iniciales elegibles.",
         "SheetNoDharma": "La hoja de este personaje no expone la preparación de Dharma.",
         "NoCombat": "No hay un combate activo.",
