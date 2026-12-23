@@ -98,7 +98,11 @@ export class TradeRuntimeRepository {
     return this.read();
   }
 
-  async write(_target, nextRuntime, { expectedRevision } = {}) {
+  // TRADE-AUTH-01: con `writeGuard`/`authority` la escritura cruza
+  // `persistAtBoundary`. Desde la lectura hasta `game.settings.set` todo es
+  // síncrono: ningún `await` separa la comprobación de revisión, la guarda y la
+  // escritura efectiva. Sin scope es el contrato ordinario previo.
+  async write(_target, nextRuntime, { expectedRevision, writeGuard = null, authority = null } = {}) {
     const current = this.read();
     const expected = expectedRevision ?? Number(nextRuntime?.revision ?? current.revision);
     if (current.revision !== expected) {
@@ -112,14 +116,17 @@ export class TradeRuntimeRepository {
     }
     const next = normalizeTradeRuntime(nextRuntime);
     next.revision = current.revision + 1;
-    if (globalThis.game?.settings?.set) {
-      await game.settings.set("mtrol", TRADE_RUNTIME_SETTING, clone(next));
-    }
-    this.fallback = clone(next);
-    return normalizeTradeRuntime(next);
+    const payload = clone(next);
+    return persistAtBoundary({ writeGuard, authority }, "tradeRuntime:settings.set", async () => {
+      if (globalThis.game?.settings?.set) {
+        await game.settings.set("mtrol", TRADE_RUNTIME_SETTING, payload);
+      }
+      this.fallback = clone(next);
+      return normalizeTradeRuntime(next);
+    });
   }
 
-  async mutate(_target, mutator, { maxRetries = this.maxRetries } = {}) {
+  async mutate(_target, mutator, { maxRetries = this.maxRetries, writeGuard = null, authority = null } = {}) {
     // The original caller receives the rejection; this catch only releases the
     // serialization queue so a later, independent operation is not poisoned.
     const operation = this.queue.catch(() => undefined).then(async () => {
@@ -129,7 +136,7 @@ export class TradeRuntimeRepository {
         const draft = clone(current);
         const value = await mutator(draft, { revision: current.revision, attempt });
         try {
-          const runtime = await this.write(this.target, draft, { expectedRevision: current.revision });
+          const runtime = await this.write(this.target, draft, { expectedRevision: current.revision, writeGuard, authority });
           return { runtime, value, attempts: attempt + 1 };
         } catch (error) {
           if (error.name !== "TradeRuntimeRevisionConflictError") throw error;
@@ -160,6 +167,24 @@ export const tradeReceiptScope = createReceiptScope(
   tradeRuntimeRepository.target,
   "trade-runtime"
 );
+
+// TRADE-AUTH-01: receipts de una operación Trade ligados a su AuthorityScope.
+// Toda escritura cruza la frontera, incluida la marca G0 del
+// TransactionCoordinator y los receipts de CommandRegistry, que no reciben
+// opciones. Conserva id y target: misma identidad de receipts y de colas.
+export function bindTradeReceiptScope(receiptScope, authority) {
+  if (!(authority instanceof AuthorityScope)) return receiptScope;
+  const { repository, target, id } = receiptScope;
+  return createReceiptScope({
+    read: (...args) => repository.read(...args),
+    ensure: (...args) => repository.ensure(...args),
+    mutate: (writeTarget, mutator, options = {}) =>
+      repository.mutate(writeTarget, mutator, { ...options, authority })
+  }, target, id);
+}
+
+import { AuthorityScope } from "../runtime/authority-boundary.js";
+import { persistAtBoundary } from "../runtime/persistence-boundary.js";
 import { createReceiptScope } from "../runtime/receipt-store.js";
 import { SharedReservationLedger } from "../runtime/shared-reservation-ledger.js";
 import { logger } from "../utils/logger.js";

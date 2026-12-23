@@ -39,7 +39,9 @@ Clasificación: **AP** = Autoritativa protegida · **OL** = Operación ordinaria
 | Recovery: `setFlag/unsetFlag` directos | — | ninguno en módulos A6 (guardrail) | — | A6 | guardrail |
 | Notificaciones `ui.notifications` | UI local | no es persistencia | OL | A6 | R6-1 |
 | `RuntimeRepository.markAuthority` (sin llamadores) | `Combat.update` | en cola sin guard | OL | A6 | — |
-| Fuera del pase: `recoverTradeTransactionsAuthoritative`, migraciones de arranque | varios | contrato propio (Trade R3) | OL | — | trade-* |
+| **TRADE-AUTH-01 (H5)** Trade: sesiones (`TradeSessionStore.#persistRuntime`, `adoptAuthority`), marcador de recovery, receipts de `trade.commit` y de los comandos `trade.*` | `game.settings.set("mtrol", "tradeRuntime")` | Un scope por entrada (`enterAuthority` / dispatch del comando), capturado antes de cualquier espera → `TradeRuntimeRepository.mutate(…, { authority })` → `persistAtBoundary("tradeRuntime:settings.set")` en cola, sin `await` entre revisión, guarda y `settings.set`. `bindTradeReceiptScope` cubre también la marca G0 y los receipts de CommandRegistry. Las sesiones exigen además que la memoria provenga de la adopción durable vigente (`TRADE_RUNTIME_SUPERSEDED`) | AP (probe) | A4 | `trade-auth-h5` S1–S5, R1–R2, T1–T5, C1, K1–K5, G1 |
+| Trade: efectos sobre Items en `trade.commit` | `Actor.*EmbeddedDocuments("Item")` | revalidación al iniciar y al volver de cada checkpoint; sin primacía no hay rollback local y reconcilia el Primary vigente | AP (sin probe) | A4 | `trade-auth-h5` T1, T2 |
+| Fuera del pase: migraciones de arranque | varios | contrato propio | OL | — | — |
 
 ## Guardrails automatizados
 

@@ -353,6 +353,17 @@ test("H5-T3: relevo antes de cualquier efecto: B cierra la sesión sin transferi
   assert.ok(Object.values(persisted.reservations).every(record => record.state === "ROLLED_BACK"));
 });
 
+test("H5-T3b: una sesión EXECUTING con reservas ya en RECOVERY_REQUIRED no bloquea la adopción", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  onActorWrite = kind => { if (!relayed && kind === "delete") relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  for (const record of Object.values(persisted.reservations)) record.state = "RECOVERY_REQUIRED";
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assertExactTransfer();
+  assert.deepEqual(persisted.sessions, {});
+  assert.deepEqual(persisted.resourceCapacityQuarantines, {});
+});
+
 test("H5-T4: A→B→A en medio del intercambio: A recupera con su nueva época y completa una sola vez", async () => {
   const session = await negotiateReadyForLastConfirm();
   let reconciliation = null;
@@ -433,6 +444,18 @@ test("H5-K2: otra pestaña del mismo GM que adoptó el registro no deja bloquead
   assert.ok(persisted.operationReceipts["tab2-pause"]);
 });
 
+test("H5-K5: una reconexión en plena ejecución no pone en cuarentena la reserva ni duplica el intercambio", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  let reconciliation = null;
+  onActorWrite = () => { reconciliation ??= A.reconcileTradeAuthority(); };
+  const completed = await lastConfirm(session);
+  await reconciliation;
+  assert.equal(completed.state, "COMPLETED");
+  assertExactTransfer();
+  assert.deepEqual(persisted.sessions, {});
+  assert.deepEqual(persisted.resourceCapacityQuarantines, {});
+});
+
 test("H5-K3: un GM secundario o un jugador no escriben; el Primary sí", async () => {
   const session = await negotiate();
   const before = structuredClone(persisted);
@@ -471,9 +494,9 @@ function repositoryIsBounded(text) {
     /await this\.write\(this\.target, draft, \{ expectedRevision: current\.revision, writeGuard, authority\b/.test(text);
 }
 const directWritersAreScoped = (session, authority, commands) =>
-  /repository\.mutate\([\s\S]*?\}, authority \? \{ authority \} : \{\}\);/.test(session) &&
+  /repository\.mutate\([\s\S]*?\}, authority \? \{ authority \} : \{[^}]*\}\);/.test(session) &&
   (session.match(/repository\.mutate\(/g) ?? []).length === 1 &&
-  /tradeRuntimeRepository\.mutate\([\s\S]*?\}, \{ authority: scope \}\);/.test(authority) &&
+  /tradeRuntimeRepository\.mutate\([\s\S]*?requiredTradeIds = required;\s*\}, \{ authority: scope\b[^}]*\}\);/.test(authority) &&
   (authority.match(/tradeRuntimeRepository\.mutate\(/g) ?? []).length === 1 &&
   /executePlan\(plan, \{ authority: scope \}\)/.test(authority) &&
   /recoverExecution\(executionId, \{ authority: scope \}\)/.test(authority) &&
@@ -488,7 +511,7 @@ test("H5-G1: guardrail estático de los tres escritores, probado por mutación",
   assert.equal(directWritersAreScoped(session, authority, commands), true);
   assert.equal(repositoryIsBounded(repository.replace("const current = this.read();", "const current = await this.ensure();")), false);
   assert.equal(repositoryIsBounded(repository.replace("return persistAtBoundary({ writeGuard, authority }, ", "return run(")), false);
-  assert.equal(directWritersAreScoped(session.replace("}, authority ? { authority } : {});", "});"), authority, commands), false);
-  assert.equal(directWritersAreScoped(session, authority.replace("}, { authority: scope });", "});"), commands), false);
+  assert.equal(directWritersAreScoped(session.replace(/\}, authority \? \{ authority \} : \{[^}]*\}\);/, "});"), authority, commands), false);
+  assert.equal(directWritersAreScoped(session, authority.replace(/(requiredTradeIds = required;\s*\}), \{ authority: scope\b[^}]*\}/, "$1"), commands), false);
   assert.equal(directWritersAreScoped(session, authority, commands.replace("bindTradeReceiptScope(", "(")), false);
 });

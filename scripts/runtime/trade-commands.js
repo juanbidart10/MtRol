@@ -9,8 +9,9 @@ import {
   setTradeOfferAuthoritative
 } from "../trade/trade-authority.js";
 import { buildPublicTradeSessionView } from "../trade/trade-view-model.js";
-import { tradeReceiptScope } from "../trade/trade-runtime-repository.js";
+import { bindTradeReceiptScope, tradeReceiptScope } from "../trade/trade-runtime-repository.js";
 import { isPrimaryActiveGM } from "../core/socket-requests.js";
+import { liveAuthorityScope } from "./authority-boundary.js";
 import { commandRegistry } from "./runtime-foundation.js";
 
 const SOCKET_COMMANDS = Object.freeze({
@@ -30,14 +31,15 @@ function registration({ idempotent = true } = {}) {
   return {
     idempotent,
     scope: "world",
-    receiptTarget: tradeReceiptScope
+    receiptTarget: (_payload, context) => bindTradeReceiptScope(tradeReceiptScope, context.authority)
   };
 }
 
 function wrap(handler) {
   return async (payload, context, envelope) => {
     const session = buildPublicTradeSessionView(await handler(payload, {
-      requestingUserId: context.requestingUserId
+      requestingUserId: context.requestingUserId,
+      authority: context.authority
     }));
     return {
       ok: true,
@@ -78,9 +80,13 @@ export async function dispatchTradeSocketCommand(data = {}) {
     data.transactionId ?? payload.transactionId ?? payload.operationId ??
     `legacy:${data.action}:${data.requestId ?? foundry.utils.randomID()}`
   );
+  // TRADE-AUTH-01: un único scope por comando, capturado al entrar, para el
+  // receipt del comando y para todas las escrituras de la operación.
+  const isPrimaryGM = isPrimaryActiveGM();
   const result = await commandRegistry.dispatch({ command, transactionId, payload }, {
     requestingUserId: data.requestingUserId,
-    isPrimaryGM: isPrimaryActiveGM()
+    isPrimaryGM,
+    authority: isPrimaryGM ? liveAuthorityScope() : null
   });
   return { handled: true, result };
 }

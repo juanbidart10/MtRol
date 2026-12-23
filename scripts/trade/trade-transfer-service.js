@@ -7,7 +7,8 @@ import {
 } from "../items/item-invariants.js";
 import { transactionCoordinator } from "../runtime/runtime-foundation.js";
 import { authorityService } from "../core/authority-service.js";
-import { sharedReservationLedger, tradeReceiptScope } from "./trade-runtime-repository.js";
+import { isAuthorityLoss } from "../runtime/authority-boundary.js";
+import { bindTradeReceiptScope, sharedReservationLedger, tradeReceiptScope } from "./trade-runtime-repository.js";
 
 const PARTICIPANT_KEYS = Object.freeze(["participantA", "participantB"]);
 
@@ -28,10 +29,10 @@ function tradeReservationOperationId(plan, entry) {
   return `trade:${requiredString(plan?.sessionId, "sessionId")}:${requiredString(entry?.participantKey, "participantKey")}:${requiredString(entry?.item?.uuid, "itemUuid")}`;
 }
 
-async function authorizeCanonicalTradeSourceDelete(plan, entry, deleteEffect) {
+async function authorizeCanonicalTradeSourceDelete(plan, entry, deleteEffect, { authority = null } = {}) {
   const operationId = tradeReservationOperationId(plan, entry);
   const reservation = sharedReservationLedger.get(operationId);
-  const authorityContext = authorityService.createWriteContext();
+  const authorityContext = authority?.context ?? authorityService.createWriteContext();
   return sharedReservationLedger.withReservationOwnerDeleteAuthorization({
     operationId,
     domain: "trade",
@@ -351,52 +352,68 @@ export class TradeTransferCoordinator {
     return clone(this.coordinator.get({ receiptScope: this.receiptScope }, String(executionId ?? ""))?.result ?? null);
   }
 
-  async executePlan(plan) {
+  // Sin plan aplicado en el receipt no pudo despacharse ningún efecto.
+  hasStarted(executionId) {
+    const receipt = this.coordinator.get({ receiptScope: this.receiptScope }, String(executionId ?? ""));
+    return Boolean(receipt && (receipt.prepared || receipt.status === "completed"));
+  }
+
+  // TRADE-AUTH-01: con `authority`, receipts y efectos de la operación quedan
+  // ligados al scope de entrada. Sin él, contrato ordinario previo.
+  async executePlan(plan, { authority = null } = {}) {
     const executionId = requiredString(plan?.executionId, "executionId");
     const fingerprint = planFingerprint(plan);
-    const scope = { receiptScope: this.receiptScope };
+    const scope = { receiptScope: bindTradeReceiptScope(this.receiptScope, authority) };
     const previous = this.coordinator.get(scope, executionId);
     if (previous?.prepared?.fingerprint && previous.prepared.fingerprint !== fingerprint) {
       throw new Error("El executionId ya fue utilizado con otro plan.");
     }
     const serialized = serializePlan(plan);
     return this.coordinator.execute(scope, {
+      authority,
       transactionId: executionId,
       command: "trade.commit",
       serializationKey: `trade:${plan.sessionId}`,
       prepare: async () => ({ fingerprint, plan: serialized }),
-      apply: ({ checkpoint }) => this.#commit(plan, checkpoint),
-      reconcile: receipt => this.#reconcile(receipt)
+      apply: ({ checkpoint }) => this.#commit(plan, checkpoint, {}, authority),
+      reconcile: receipt => this.#reconcile(receipt, authority)
     });
   }
 
-  async recoverExecution(executionId) {
+  async recoverExecution(executionId, { authority = null } = {}) {
     const transactionId = requiredString(executionId, "executionId");
     const receipt = this.coordinator.get({ receiptScope: this.receiptScope }, transactionId);
     if (!receipt) throw new Error("No existe receipt persistente para recuperar el comercio.");
     if (receipt.status === "completed") return clone(receipt.result);
-    return this.coordinator.execute({ receiptScope: this.receiptScope }, {
+    return this.coordinator.execute({ receiptScope: bindTradeReceiptScope(this.receiptScope, authority) }, {
+      authority,
       transactionId,
       command: "trade.commit",
       serializationKey: `trade:${receipt.prepared?.plan?.sessionId ?? "unknown"}`,
       apply: async () => {
         throw new Error("Recovery Trade no puede iniciar una aplicación nueva sin plan preparado.");
       },
-      reconcile: current => this.#reconcile(current)
+      reconcile: current => this.#reconcile(current, authority)
     });
   }
 
-  async #reconcile(receipt) {
+  async #reconcile(receipt, authority = null) {
     if (receipt.status === "applied" && receipt.result) {
       return { resolved: true, result: receipt.result };
     }
     if (!receipt.prepared?.plan) return { resolved: false };
     const plan = await hydratePlan(receipt.prepared.plan);
-    const result = await this.#commit(plan, async () => undefined, receipt.checkpoints ?? {});
+    const result = await this.#commit(plan, async () => undefined, receipt.checkpoints ?? {}, authority);
     return { resolved: true, result: { ...result, recovered: true } };
   }
 
-  async #commit(plan, checkpoint, existingCheckpoints = {}) {
+  async #commit(plan, persistCheckpoint, existingCheckpoints = {}, authority = null) {
+    // La autoridad se revalida al empezar y al volver de cada checkpoint, de
+    // modo que un relevo durante esa espera no inicia el efecto siguiente.
+    const checkpoint = async (...args) => {
+      await persistCheckpoint(...args);
+      authority?.assert();
+    };
     const mutations = {
       created: [],
       createdByActor: new Map(),
@@ -405,6 +422,7 @@ export class TradeTransferCoordinator {
     const createdForEntry = new Map();
 
     try {
+      authority?.assert();
       for (const [index, entry] of plan.entries.entries()) {
         const entryKey = entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
         const checkpointName = `credit:${entryKey}`;
@@ -461,7 +479,7 @@ export class TradeTransferCoordinator {
                 }
               );
               if (this.authorizeSourceDelete) {
-                await this.authorizeSourceDelete(plan, entry, deleteEffect);
+                await this.authorizeSourceDelete(plan, entry, deleteEffect, { authority });
               } else {
                 await deleteEffect({});
               }
@@ -497,6 +515,12 @@ export class TradeTransferCoordinator {
       };
       return result;
     } catch (cause) {
+      // Sin primacía no se compensa: el Primary vigente reconcilia desde el
+      // receipt y las marcas de los Items. Compensar acá duplicaría o perdería.
+      if (authority && !authority.holds()) {
+        if (isAuthorityLoss(cause)) throw cause;
+        authority.assert();
+      }
       let rollbackError = null;
       try {
         await rollbackMutations(mutations);
