@@ -227,3 +227,18 @@ test("LI-15 ledger.transition (recovery) desde un cliente no Primary ⇒ rechazo
   const again = await l.recoveryRequired("trade:rec", { authorityContext: service.createWriteContext() });
   assert.equal(again.revision, done.revision, "repetir la transición no duplica efectos");
 });
+
+test("LI-16 sin identidad local, el AuthorityService real no atestigua: fallo cerrado aunque el contexto sea válido", async () => {
+  const context = service.createWriteContext();
+  localUserId = "nadie"; // ni getCurrentUser ni game.user resuelven
+  await rejectsWith(ledger().reserve(reserveInput(), { realQuantity, authorityContext: context }), ["LOCAL_IDENTITY_UNAVAILABLE"]);
+  assert.equal(sets.length, 0);
+});
+
+test("LI-17 el doble aislado sin identidad no transporta autorización a un repositorio de producción", async () => {
+  const bare = { validateWriteContext: () => true }; // sin getCurrentUser ni isPrimaryGM
+  localUserId = "nadie";
+  const l = new SharedReservationLedger({ repository: new TradeRuntimeRepository(), authority: bare, isolatedTestDouble: true });
+  await rejectsWith(l.reserve(reserveInput(), { realQuantity, authorityContext: { authorityUserId: "gm", generation: "1:gm" } }), ["LOCAL_IDENTITY_UNAVAILABLE"]);
+  assert.equal(sets.length, 0);
+});

@@ -1,6 +1,6 @@
 /** Canonical, persisted inventory reservations shared by all MtRol domains. */
 import { AuthorityBoundaryError, authorityService as defaultAuthorityService } from "../core/authority-service.js";
-import { AuthorityScope } from "./authority-boundary.js";
+import { AuthorityScope, assertLocalPrimaryIdentity, readLocalUserId } from "./authority-boundary.js";
 export const RESERVATION_STATES = Object.freeze({
   RESERVED: "RESERVED", COMMITTING: "COMMITTING", RECOVERY_REQUIRED: "RECOVERY_REQUIRED",
   COMMITTED: "COMMITTED", ROLLED_BACK: "ROLLED_BACK", RELEASED: "RELEASED"
@@ -410,7 +410,17 @@ export class SharedReservationLedger {
   // servicio por defecto (fallo cerrado) y contra la identidad local: sólo el
   // Primary firmante puede escribir. Sin contexto ni scope: rechazo AUTHORITY_CONTEXT_REQUIRED (R3.1).
   #scopeFor({ authorityContext = null, authority = null } = {}) {
-    if (authority instanceof AuthorityScope) return authority;
+    if (authority instanceof AuthorityScope) {
+      // R4: un scope sin autoridad capturada (sólo `assert`, p. ej. de
+      // `resolveAuthorityScope({ assertAuthority })`) no prueba quién escribe.
+      if (!authority.context) {
+        throw new AuthorityBoundaryError(
+          "Mutación del ledger con un scope sin autoridad capturada.",
+          "AUTHORITY_CONTEXT_REQUIRED"
+        );
+      }
+      return authority;
+    }
     // R3.1 (Q-C4): toda mutación del ledger es autoritativa. Sin AuthorityScope
     // ni authorityContext se rechaza aquí, antes de encolar y de persistir. La
     // excepción sin contexto del repositorio NO aplica al ledger.
@@ -428,14 +438,17 @@ export class SharedReservationLedger {
     scope.context = authorityContext;
     scope.service = service;
     scope.origin = "ledger";
-    const assert = () => {
-      service.validateWriteContext(authorityContext);
-      if (typeof service.getCurrentUser === "function" &&
-          String(service.getCurrentUser()?.id ?? "") !== String(authorityContext.authorityUserId)) {
-        throw new AuthorityBoundaryError("Sólo el Primary GM firmante puede escribir el ledger.", "NOT_PRIMARY_GM");
-      }
-      return true;
-    };
+    // R4: identidad local capturada al entrar y revalidada en cada frontera,
+    // sin depender de que el servicio exponga `getCurrentUser` (fallo cerrado).
+    scope.localUserId = readLocalUserId(service);
+    // Un doble aislado en memoria (sin repositorio) ya puede mutar sin
+    // contexto (R3.1); si además no hay identidad local legible ni
+    // atestiguable, conserva sólo la validación del contexto. Nunca aplica en
+    // scripts/ (guardrail R3.1) ni con repositorio.
+    const identityUnavailable = scope.localUserId === null && typeof service?.isPrimaryGM !== "function";
+    const assert = this.isolatedTestDouble && !this.repository && identityUnavailable
+      ? () => { service.validateWriteContext(authorityContext); return true; }
+      : () => assertLocalPrimaryIdentity(service, authorityContext, scope.localUserId ?? undefined);
     scope.assert = assert;
     scope.writeGuard = assert;
     return scope;
