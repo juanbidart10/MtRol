@@ -7,8 +7,8 @@ const base = (operationId, itemUuid, quantity, domain = "trade") => ({ operation
 const replacement = (operationId, expectedRevision, quantity, mutationId, mutationFingerprint) => ({ operationId, expectedRevision, quantity, mutationId, mutationFingerprint });
 const real5 = async () => 5;
 
-async function seeded(repository = new TradeRuntimeRepository()) {
-  const ledger = new SharedReservationLedger({ repository });
+async function seeded(repository = new TradeRuntimeRepository({ isolatedTestDouble: true })) {
+  const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.reserve(base("trade:s:a:Item.a", "Item.a", 3), { realQuantity: real5 });
   return { ledger, repository };
 }
@@ -61,18 +61,18 @@ test("replace idempotence survives reload", async () => {
   const { ledger, repository } = await seeded();
   const request = replacement("trade:s:a:Item.a", 0, 4, "m1", "f1");
   await ledger.replaceReservation(request, { realQuantity: real5 });
-  const reloaded = new SharedReservationLedger({ repository }); await reloaded.hydrateFromPersistence();
+  const reloaded = new SharedReservationLedger({ isolatedTestDouble: true, repository }); await reloaded.hydrateFromPersistence();
   const retry = await reloaded.replaceReservation(request, { realQuantity: real5 });
   assert.equal(retry.idempotent, true); assert.equal(retry.reservation.quantity, 4); assert.equal(retry.reservation.revision, 1);
 });
 
 test("batch succeeds atomically and retry survives reload", async () => {
-  const repository = new TradeRuntimeRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.reserve(base("a", "Item.a", 2), { realQuantity: real5 }); await ledger.reserve(base("b", "Item.b", 1), { realQuantity: real5 });
   const request = { mutationId: "batch-1", mutationFingerprint: "batch-f1", entries: [replacement("a", 0, 3), replacement("b", 0, 2)] };
   const first = await ledger.replaceReservationsBatch(request, { realQuantity: real5 });
   assert.deepEqual(first.reservations.map(r => [r.quantity, r.revision]), [[3, 1], [2, 1]]);
-  const reloaded = new SharedReservationLedger({ repository }); await reloaded.hydrateFromPersistence();
+  const reloaded = new SharedReservationLedger({ isolatedTestDouble: true, repository }); await reloaded.hydrateFromPersistence();
   const retry = await reloaded.replaceReservationsBatch(request, { realQuantity: real5 });
   assert.equal(retry.idempotent, true); assert.deepEqual(retry.reservations.map(r => r.revision), [1, 1]);
 });
@@ -84,7 +84,7 @@ test("batch capacity failure, stale entry, duplicate identity and fingerprint co
     { id: "duplicate", entries: [replacement("a", 0, 3), replacement("a", 0, 2)] }
   ];
   for (const candidate of cases) {
-    const repository = new TradeRuntimeRepository(); const ledger = new SharedReservationLedger({ repository });
+    const repository = new TradeRuntimeRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
     await ledger.reserve(base("a", "Item.a", 2), { realQuantity: real5 }); await ledger.reserve(base("b", "Item.b", 1), { realQuantity: real5 });
     const before = ledger.list();
     await assert.rejects(() => ledger.replaceReservationsBatch({ mutationId: candidate.id, mutationFingerprint: `f-${candidate.id}`, entries: candidate.entries }, { realQuantity: real5 }));
@@ -96,7 +96,7 @@ test("batch capacity failure, stale entry, duplicate identity and fingerprint co
 });
 
 test("mixed batch uses final joint capacity and concurrent contenders cannot overcommit", async () => {
-  const repository = new TradeRuntimeRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.reserve(base("a", "Item.x", 3), { realQuantity: real5 }); await ledger.reserve(base("b", "Item.x", 2), { realQuantity: real5 });
   await ledger.replaceReservationsBatch({ mutationId: "mixed", mutationFingerprint: "mixed-f", entries: [replacement("a", 0, 2), replacement("b", 0, 3)] }, { realQuantity: real5 });
   assert.equal(ledger.reservedQuantity("Actor.a", "Item.x"), 5);
@@ -121,11 +121,11 @@ test("concurrent replacements from one revision admit one and winner retry is id
 
 test("persistence and stale authority failures preserve durable state", async () => {
   class FailingRepository extends TradeRuntimeRepository { async write() { throw new Error("persist failed"); } }
-  const repository = new FailingRepository(); const ledger = new SharedReservationLedger();
+  const repository = new FailingRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, isolatedTestDouble: true });
   await ledger.reserve(base("a", "Item.a", 3), { realQuantity: real5 });
   ledger.repository = repository; repository.fallback.reservations = Object.fromEntries(ledger.list().map(r => [r.operationId, r])); await ledger.hydrateFromPersistence();
   const before = ledger.get("a"); await assert.rejects(() => ledger.replaceReservation(replacement("a", 0, 4, "m", "f"), { realQuantity: real5 }), /persist failed/); assert.deepEqual(ledger.get("a"), before);
-  let valid = false; const authorityLedger = new SharedReservationLedger({ authority: { validateWriteContext() { if (!valid) throw new Error("stale authority"); } } });
+  let valid = false; const authorityLedger = new SharedReservationLedger({ isolatedTestDouble: true, authority: { validateWriteContext() { if (!valid) throw new Error("stale authority"); } } });
   await authorityLedger.reserve(base("b", "Item.b", 2), { realQuantity: real5 }); const authorityBefore = authorityLedger.get("b");
   await assert.rejects(() => authorityLedger.replaceReservation(replacement("b", 0, 3, "m", "f"), { realQuantity: real5, authorityContext: { generation: "old" } }), /stale authority/); assert.deepEqual(authorityLedger.get("b"), authorityBefore);
 });
@@ -135,7 +135,7 @@ test("batch persistence failure leaves every durable entry unchanged", async () 
     fail = false;
     async write(...args) { if (this.fail) throw new Error("batch persist failed"); return super.write(...args); }
   }
-  const repository = new ToggleRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new ToggleRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.reserve(base("a", "Item.a", 2), { realQuantity: real5 }); await ledger.reserve(base("b", "Item.b", 1), { realQuantity: real5 });
   const before = repository.read(); repository.fail = true;
   await assert.rejects(() => ledger.replaceReservationsBatch({ mutationId: "batch-fail", mutationFingerprint: "batch-fail-f", entries: [replacement("a", 0, 3), replacement("b", 0, 2)] }, { realQuantity: real5 }), /batch persist failed/);
@@ -145,7 +145,7 @@ test("batch persistence failure leaves every durable entry unchanged", async () 
 test("authority loss at the cooperative pre-persist boundary leaves reservation unchanged", async () => {
   let validations = 0;
   const authority = { validateWriteContext() { validations += 1; if (validations === 2) throw new Error("authority changed"); } };
-  const ledger = new SharedReservationLedger({ authority }); await ledger.reserve(base("a", "Item.a", 2), { realQuantity: real5 });
+  const ledger = new SharedReservationLedger({ isolatedTestDouble: true, authority }); await ledger.reserve(base("a", "Item.a", 2), { realQuantity: real5 });
   validations = 0; const before = ledger.get("a");
   await assert.rejects(() => ledger.replaceReservation(replacement("a", 0, 3, "m", "f"), { realQuantity: real5, authorityContext: { generation: "old" } }), /authority changed/);
   assert.deepEqual(ledger.get("a"), before);
