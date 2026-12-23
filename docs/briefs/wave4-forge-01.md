@@ -347,7 +347,7 @@ R6 pedía a E1 tres puntos de control: `rolling`, débito y tirada. Son necesari
 **Regla.** Inmediatamente antes de cada escritura de la tabla, sin `await` intermedio, se comprueban dos cosas:
 
 1. La autoridad con la que empezó la operación (`AuthorityScope`, por `authoritativeWrite`).
-2. Que el derecho persistido siga en `rolling`, con el mismo `transactionId` y el mismo `executorUserId`.
+2. Que el derecho persistido siga en `rolling`, con el mismo `transactionId` y el mismo `executorUserId`. Para D-01 debe seguir disponible; para D-13, en `rolled` con ese mismo `transactionId`.
 
 El scope se crea una vez al entrar y viaja hasta la última escritura. No se crea otro a mitad de camino: legitimaría a un Primary que perdió la autoridad y la recuperó. En las escrituras del runtime y de recibos, la comprobación corre dentro de la cola.
 
@@ -364,7 +364,7 @@ El scope se crea una vez al entrar y viaja hasta la última escritura. No se cre
 | D-09 | Recibo `damage.apply`: apertura, checkpoints y cierre | Ídem | Transiciones del recibo |
 | D-10 | Cada recurso de un efecto derivado (Virtus, Maldición) | `applyAfterDamageEffects` | Recibo propio `…:effect:…` |
 | D-11 | Efectos derivados en el recibo | `amendCompletedResult` | — → `afterDamageEffects` |
-| D-12 PLACE Recibo completo → derecho en `rolled` |
+| D-12 | Derecho en `rolled` con su resultado | L1376 | Recibo completo → derecho en `rolled` |
 | D-13 | Cierre de turno: marca, avance y confirmación | L1382; `turn-advance-service.js` | `turnAdvance` con `completionId` estable |
 | D-14 | Ramas de error: reembolso, revisión o devolución del derecho | `catch` de `runResolvedDamageOperation` | Recibo `…:refund`; estado del derecho |
 | D-15 | Mensajes de pifia y de resultado | L502, L581 | Presentación: se rehace desde lo persistido |
@@ -395,7 +395,6 @@ El scope se crea una vez al entrar y viaja hasta la última escritura. No se cre
 - El recibo de MP del daño se valida con la misma función que §7.4. Hoy `classifyMpEvidence` acepta uno completo sin mirar su contenido y toma una entrada nula como ausente **[C]**. La ausencia es "sin efectos" sólo si nada posterior la contradice.
 - Operaciones empezadas antes de actualizar no tienen las evidencias nuevas. Conservan la reconciliación actual, sin repetir efectos.
 - **Límite:** una escritura ya enviada al servidor antes del relevo no se puede impedir (§7.4). La intención previa permite detectarla.
-
 
 ## 8. Usos múltiples (DEC-FORGE-02)
 
