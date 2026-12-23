@@ -1,6 +1,6 @@
 // FORGE-01 V1 — Capturas y medición de la Forja contra la maqueta aprobada.
 //
-// Uso: node tools/qa/forge-visual/capture.mjs <carpeta-de-salida>
+// Uso: node tools/forge-visual/capture.mjs <carpeta-de-salida>
 //
 // Herramienta de QA: no se empaqueta ni corre en CI. Necesita `playwright` y
 // `handlebars` resolubles desde NODE_PATH; no son dependencias del sistema.
@@ -15,14 +15,14 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const Handlebars = require("handlebars");
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
+const root = fileURLToPath(new URL("../../", import.meta.url));
 const output = process.argv[2];
 if (!output) throw new Error("Falta la carpeta de salida.");
 await mkdir(output, { recursive: true });
 
 globalThis.foundry = { utils: { duplicate: structuredClone, deepClone: structuredClone } };
 globalThis.game = { user: { isGM: true }, system: { id: "mtrol" } };
-const { buildCompetenceForgeViewModel } = await import("../../../scripts/sheets/items/competencia-forge-view-model.js");
+const { buildCompetenceForgeViewModel } = await import("../../scripts/sheets/items/competencia-forge-view-model.js");
 const template = Handlebars.compile(await readFile(join(root, "templates/items/competencia-forge.html"), "utf8"));
 
 // Posiciones medidas sobre docs/design/forja/maqueta-aprobada.png: x, y, ancho, alto.
