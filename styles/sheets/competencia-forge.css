@@ -351,6 +351,13 @@
   border-image-source: url("../../assets/ui/forja/caja-tenue.svg");
 }
 
+/* Foundry da color a estos elementos: sin esto quedarían oscuros sobre negro. */
+.mtrol-forja .mtrol-forja-form legend,
+.mtrol-forja .mtrol-forja-form .mtrol-forja-checks label,
+.mtrol-forja .mtrol-forja-form .mtrol-forja-status p {
+  color: inherit;
+}
+
 /* Editor */
 
 .mtrol-forja .mtrol-forja-editor {
@@ -950,6 +957,7 @@
 .mtrol-forja .mtrol-forja-facts dd {
   min-width: 0;
   margin: 0;
+  color: #f6f1e6;
   overflow: hidden;
   font-size: max(12px, var(--u) * 23);
   text-align: right;
