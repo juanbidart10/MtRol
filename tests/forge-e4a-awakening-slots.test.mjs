@@ -73,6 +73,8 @@ function actor(raceId, { id = raceId, level = 5, grants = [], selections = [] } 
         for (const part of parts.slice(0, -1)) cursor = cursor[part] ??= {};
         cursor[parts.at(-1)] = structuredClone(value);
       }
+      // Como Foundry: el documento actualizado confirma la escritura.
+      return this;
     },
     async setFlag(scope, key, value) { (this.flags[scope] ??= {})[key] = structuredClone(value); },
     getFlag(scope, key) { return this.flags?.[scope]?.[key]; }

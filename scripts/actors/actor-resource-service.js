@@ -114,7 +114,7 @@ export async function runActorResourceTransaction(
           await checkpoint("resource-write-intent", { actorUuid: normalized.actorUuid });
         };
         let result;
-        try { result = await operation(actor, { beforeWrite }); }
+        try { result = await operation(actor, { beforeWrite, checkpoint }); }
         catch (error) {
           // Only audited internal callers opt in; never infer safety from a
           // missing checkpoint in an arbitrary operation callback.
@@ -132,7 +132,22 @@ export async function runActorResourceTransaction(
       },
       reconcile: async persistedReceipt => {
         const applied = persistedReceipt.checkpoints?.["resource-applied"];
-        if (!applied) return { resolved: false };
+        if (!applied) {
+          // P1-E4A-01: una operación que lo declara puede reconciliar un
+          // resultado ambiguo sólo con evidencia durable del dominio (el estado
+          // persistido coincide con la intención registrada). Sin evidencia
+          // positiva el recibo sigue en revisión: nunca se libera solo.
+          if (typeof transaction.reconcileFromState !== "function") return { resolved: false };
+          const recovered = await transaction.reconcileFromState(actor, persistedReceipt);
+          if (!recovered) return { resolved: false };
+          return { resolved: true, result: {
+            ...recovered,
+            actorUuid: normalized.actorUuid,
+            transactionId: normalized.transactionId,
+            origin: normalized.origin,
+            replayed: true
+          } };
+        }
         return { resolved: true, result: persistedReceipt.result ?? {
           ...applied,
           actorUuid: normalized.actorUuid,

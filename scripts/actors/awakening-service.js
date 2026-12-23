@@ -268,6 +268,41 @@ function planSelectionUpdate(actor, request, userId) {
   };
 }
 
+// Huella estable de las selecciones: identifica lo que se quiso escribir y lo
+// que quedó persistido, sin depender del orden de claves ni de campos que el
+// modelo pueda normalizar.
+export function awakeningSelectionsFingerprint(selections) {
+  return JSON.stringify(array(selections).map(selection => [
+    String(selection?.passiveId ?? ""),
+    String(selection?.grantId ?? ""),
+    Number(selection?.activationVersion ?? 0),
+    String(selection?.selectedBy ?? ""),
+    Number(selection?.selectedAtLevel ?? 0)
+  ]));
+}
+
+const AWAKENING_WRITE_INTENT = "awakening-write-intent";
+
+function writeOutcomeError(reasonCode, message, { rolledBack }) {
+  return Object.assign(new Error(message), {
+    reasonCode,
+    // Sólo con el estado previo intacto y la escritura terminada sin
+    // excepción se sabe que no hubo efecto; si no, queda en revisión.
+    ...(rolledBack ? { transactionRolledBack: true } : {})
+  });
+}
+
+function selectionReceipt(request, grantId) {
+  return {
+    authorized: true,
+    changed: true,
+    operation: request.operation,
+    passiveId: request.passiveId,
+    requestedGrantId: request.requestedGrantId,
+    grantId
+  };
+}
+
 export async function updateAwakeningSelectionAuthoritative(payload = {}, {
   requestingUserId = game.user?.id,
   trustedActor = null
@@ -284,13 +319,35 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
   const receipt = await runActorResourceTransaction(actor, {
     transactionId: payload.transactionId,
     origin: "awakening-selection",
-    tracksWrites: true
-  }, async (canonicalActor, { beforeWrite }) => {
+    tracksWrites: true,
+    // Recuperación de un resultado ambiguo (excepción tras el envío, relevo
+    // de Primary): se completa sólo si el estado persistido es exactamente
+    // la intención registrada. Estado previo o distinto: sigue en revisión.
+    reconcileFromState: (canonicalActor, persisted) => {
+      const intent = persisted.checkpoints?.[AWAKENING_WRITE_INTENT];
+      if (!intent || intent.operation !== request.operation || intent.passiveId !== request.passiveId ||
+          intent.requestedGrantId !== request.requestedGrantId) return null;
+      const current = awakeningSelectionsFingerprint(canonicalActor.system?.awakening?.selections);
+      return current === intent.planned ? { ...selectionReceipt(request, intent.grantId), reconciled: true } : null;
+    }
+  }, async (canonicalActor, { beforeWrite, checkpoint }) => {
     const plan = planSelectionUpdate(canonicalActor, request, user.id);
+    const before = awakeningSelectionsFingerprint(canonicalActor.system?.awakening?.selections);
+    const planned = awakeningSelectionsFingerprint(plan.selections);
     let dispatched = false;
+    let updateResult;
     try {
       await beforeWrite();
-      await authoritativeWrite(authority, "awakening:selection", () => {
+      // Intención durable antes del efecto: permite reconciliar por evidencia.
+      await checkpoint(AWAKENING_WRITE_INTENT, {
+        operation: request.operation,
+        passiveId: request.passiveId,
+        requestedGrantId: request.requestedGrantId,
+        grantId: plan.grantId,
+        before,
+        planned
+      });
+      updateResult = await authoritativeWrite(authority, "awakening:selection", () => {
         dispatched = true;
         return canonicalActor.update({
           "system.awakening.selections": plan.selections
@@ -299,18 +356,33 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
     } catch (error) {
       // Autoridad perdida antes de enviar la escritura: no hubo efecto y el
       // recibo no debe bloquear al personaje para el Primary siguiente.
+      // Una excepción después del envío es ambigua y queda en revisión.
       if (!dispatched && isAuthorityLoss(error)) error.transactionRolledBack = true;
       throw error;
     }
-    return {
-      authorized: true,
-      changed: true,
-      operation: request.operation,
-      passiveId: request.passiveId,
-      requestedGrantId: request.requestedGrantId,
-      grantId: plan.grantId
-    };
+    // P1-E4A-01: confirmar el efecto persistido antes de emitir un éxito.
+    const after = awakeningSelectionsFingerprint(canonicalActor.system?.awakening?.selections);
+    if (after !== planned) {
+      const unchanged = after === before;
+      if (updateResult === null || updateResult === undefined || updateResult === false) {
+        throw writeOutcomeError("AWAKENING_WRITE_NOT_APPLIED",
+          "La escritura del Despertar fue cancelada o no produjo cambios; no se registró la selección.",
+          { rolledBack: unchanged });
+      }
+      throw writeOutcomeError("AWAKENING_WRITE_UNCONFIRMED",
+        "No se pudo confirmar que la selección de Despertar quedara persistida.",
+        { rolledBack: false });
+    }
+    return selectionReceipt(request, plan.grantId);
   });
+  // El reenvío de un intento fallido devuelve su sobre de error: nunca es un
+  // éxito y se informa como rechazo explícito (P1-E4A-01).
+  if (receipt?.ok === false) {
+    throw Object.assign(new Error("Ese transactionId corresponde a un intento de Despertar que no se aplicó."), {
+      reasonCode: receipt.reasonCode ?? "TRANSACTION_FAILED",
+      transactionId: receipt.transactionId
+    });
+  }
   // Un reenvío devuelve el recibo guardado: debe ser de esta misma selección.
   if (receipt.authorized === true && (receipt.operation !== request.operation ||
       receipt.passiveId !== request.passiveId || receipt.requestedGrantId !== request.requestedGrantId)) {
