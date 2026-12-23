@@ -243,8 +243,13 @@ function reviewCost(runtime, transactionId, actorUuid, { activation = null, paid
   // Sin recibo legible de la respuesta, no consta hasta dónde llegó.
   if (!checkpoints) return costFinding("ambiguous", "unreadable");
   // `response-cost` y la tirada sólo se escriben después de cobrar.
-  return paid || checkpoints["response-cost"] || checkpoints["response-roll-intent"] || checkpoints["response-roll"]
-    ? costFinding("ambiguous", "contradictory") : costFinding("not-debited");
+  if (paid || checkpoints["response-cost"] || checkpoints["response-roll-intent"] || checkpoints["response-roll"]) {
+    return costFinding("ambiguous", "contradictory");
+  }
+  // `response-write-intent` precede al débito: desde ahí, que falte el recibo no
+  // prueba que no se cobró. Sin intención, el débito no llegó a empezar.
+  return evidence.state === "absent" && checkpoints["response-write-intent"]
+    ? costFinding("ambiguous", "missing") : costFinding("not-debited");
 }
 
 function rollEvidence(attempt, receipt) {

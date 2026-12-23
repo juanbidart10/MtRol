@@ -316,9 +316,9 @@ test("Primary anterior activo antes del débito: no cobra después del relevo ni
   state.rolls = [15];
   const release = await pauseOldPrimary(f, "debit");
   await f.recover();
-  assert.equal(f.persisted().responseReview.classification, "NO_EFFECTS");
+  assert.equal(f.persisted().responseReview.classification, "DEBIT_AMBIGUOUS");
   await assert.rejects(f.respond("r2"), code("RESPONSE_ATTEMPT_OPEN"));
-  await f.decide({ decision: "resume", previousAuthorityStopped: true });
+  await f.decide({ decision: "resume", mpDecision: "not-debited", previousAuthorityStopped: true });
   assert.ok(await release());
   assert.equal(mpOf(f.defender), 10);
   assert.equal(state.rolled, 0);

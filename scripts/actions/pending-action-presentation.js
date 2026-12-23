@@ -77,7 +77,7 @@ const REVIEW_LABELS = {
   RESOLVED_DURABLE: "El resultado quedó registrado completo."
 };
 const DECISION_LABELS = { resume: "CONTINUAR", reroll: "AUTORIZAR NUEVA TIRADA", cancel: "CANCELAR OPOSICIÓN", adjudicate: "CONFIRMAR" };
-const COST_ISSUES = { unreadable: "recibo ilegible", contradictory: "registros contradictorios", unconfirmed: "escritura sin confirmar" };
+const COST_ISSUES = { missing: "recibo ausente", unreadable: "recibo ilegible", contradictory: "registros contradictorios", unconfirmed: "escritura sin confirmar" };
 const MP_LABELS = { debited: "MP COBRADO", "not-debited": "MP NO COBRADO" };
 
 function buildDecisionButton(pendingAction, { generation, decision, mpDecision = null, cost = null, confirmStop = false }) {
