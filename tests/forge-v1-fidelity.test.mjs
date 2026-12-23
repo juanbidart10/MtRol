@@ -32,7 +32,7 @@ const contrast = (left, right) => {
 test("los recuadros usan marcos de esquina biselada, como la maqueta", async () => {
   const frames = {
     ".mtrol-forja-input": "caja", ".mtrol-forja-select select": "caja", ".mtrol-forja-stepper": "caja",
-    ".mtrol-forja-section": "caja", ".mtrol-forja-facts": "caja", ".mtrol-forja-button": "caja",
+    ".mtrol-forja-section": "caja", ".mtrol-forja-facts": "caja-fina", ".mtrol-forja-button": "caja",
     ".header-button": "caja", ".mtrol-forja-editor": "marco-fino", ".mtrol-forja-use": "caja-tenue",
     ".mtrol-forja-use:has(input:checked)": "caja-activa", ".mtrol-forja-button.is-primary": "boton-oro"
   };
@@ -67,7 +67,16 @@ test("alto contraste del sistema: iconos y marcas siguen visibles", () => {
   for (const part of ["mtrol-forja-glyph", ":checked::before", "summary::before", "mtrol-forja-select::after", ".close::before"]) {
     assert.ok(block.includes(part), part);
   }
-  assert.match(block, /background:\s*(CanvasText|ButtonText)/);
+  assert.match(block, /background:\s*CanvasText/);
+  // Con un tema claro, un marco oscuro dibujado taparía los iconos oscuros.
+  assert.match(block, /border-image:\s*none;\s*background-image:\s*none/);
+});
+
+test("una casilla bloqueada conserva su borde", () => {
+  // El marco dibujado es para campos y desplegables; en una casilla la dejaría sin borde.
+  for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/border-image/.test(body) && /:disabled/.test(selectors)) assert.doesNotMatch(selectors, /:is\(input\b/);
+  }
 });
 
 test("contraste de texto de al menos 4,5:1, también en ayudas y estados", () => {
