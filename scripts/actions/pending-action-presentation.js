@@ -76,14 +76,16 @@ const REVIEW_LABELS = {
   RESOLUTION_AMBIGUOUS: "Se interrumpió mientras se resolvía; puede haber efectos aplicados.",
   RESOLVED_DURABLE: "El resultado quedó registrado completo."
 };
-const DECISION_LABELS = { resume: "CONTINUAR", reroll: "AUTORIZAR NUEVA TIRADA", cancel: "CANCELAR OPOSICIÓN" };
+const DECISION_LABELS = { resume: "CONTINUAR", reroll: "AUTORIZAR NUEVA TIRADA", cancel: "CANCELAR OPOSICIÓN", adjudicate: "CONFIRMAR" };
+const COST_ISSUES = { unreadable: "recibo ilegible", contradictory: "registros contradictorios", unconfirmed: "escritura sin confirmar" };
 const MP_LABELS = { debited: "MP COBRADO", "not-debited": "MP NO COBRADO" };
 
-function buildDecisionButton(pendingAction, { generation, decision, mpDecision = null, confirmStop = false }) {
-  const label = [DECISION_LABELS[decision], mpDecision ? MP_LABELS[mpDecision] : null,
+function buildDecisionButton(pendingAction, { generation, decision, mpDecision = null, cost = null, confirmStop = false }) {
+  const label = [cost ? `${DECISION_LABELS[decision]} DÉBITO ${cost.number}` : DECISION_LABELS[decision], mpDecision ? MP_LABELS[mpDecision] : null,
     confirmStop ? "CONFIRMO QUE EL GM ANTERIOR SE DETUVO" : null].filter(Boolean).join(" · ");
   return `<button type="button" data-action="${RESPONSE_DECISION_ACTION}" data-pending-action-id="${escapeHTML(pendingAction.id)}"
     data-decision="${decision}" data-generation="${escapeHTML(generation)}" data-mp-decision="${mpDecision ?? ""}"
+    data-cost-transaction-id="${escapeHTML(cost?.transactionId ?? "")}"
     data-previous-stopped="${confirmStop}">${label}</button>`;
 }
 
@@ -99,12 +101,18 @@ function buildResponseReview(pendingAction) {
   }
   if (pendingAction.status !== "recovery-required" || !review) return "";
   const mpOptions = review.needsMpDecision ? Object.keys(MP_LABELS) : [null];
-  const buttons = review.allowed.flatMap(decision => mpOptions.map(mpDecision => buildDecisionButton(pendingAction, {
-    generation: review.generation, decision, mpDecision, confirmStop: review.needsStopConfirmation
-  })));
+  const costs = (review.ambiguousCosts ?? []).map((cost, index) => ({ ...cost, number: index + 1 }));
+  const buttons = review.allowed.flatMap(decision => (decision === "adjudicate" ? costs : [null])
+    .flatMap(cost => mpOptions.map(mpDecision => buildDecisionButton(pendingAction, {
+      generation: review.generation, decision, mpDecision, cost, confirmStop: review.needsStopConfirmation
+    }))));
+  const costList = costs.length ? `<p>Débitos sin confirmar:</p><ul>${costs.map(cost => `<li>Débito ${cost.number}${
+    cost.costoTotal == null ? "" : ` (${escapeHTML(cost.costoTotal)} MP)`}: ${escapeHTML(COST_ISSUES[cost.issue] ?? "sin confirmar")}
+    · ${escapeHTML(cost.transactionId)}</li>`).join("")}</ul>${costs.length > 1
+    ? "<p>Confirmá cada débito por separado. Después se puede cancelar la oposición.</p>" : ""}` : "";
   return `<p>Respuesta interrumpida. ${REVIEW_LABELS[review.classification] ?? ""} No se repite nada automáticamente.</p>
     ${review.needsStopConfirmation ? "<p>No consta que el GM que la ejecutaba se haya detenido. Verificalo antes de decidir.</p>" : ""}
-    ${buttons.join("\n")}`;
+    ${costList}${buttons.join("\n")}`;
 }
 
 export function buildResolutionContent(pendingAction, result = pendingAction.result, rollsHTML = "") {

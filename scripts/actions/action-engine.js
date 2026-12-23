@@ -1385,7 +1385,8 @@ export async function attachDefenseRollAuthoritative(data = {}) {
   if (previous?.status !== "completed") {
     await assertResponseGate(pending, {
       itemId: data.defenseItemId, selectedCapability: data.selectedCapability, mode: data.mode
-    }, { exceptAttemptId: transactionId, authority: live });
+      // Sin su recibo, el mismo id ya no se reconoce como repetición: volvería a tirar.
+    }, { exceptAttemptId: previous ? transactionId : null, authority: live });
   }
   // Cada escritura de esta operación exige la autoridad con la que entró y, una
   // vez abierto el intento, que el GM no lo haya cerrado.
@@ -2300,6 +2301,7 @@ export async function requestPendingActionsForActor(
 export async function decideResponseAttemptAuthoritative(pendingActionId, {
   decision,
   mpDecision = null,
+  costTransactionId = null,
   generation = null,
   previousAuthorityStopped = false,
   reason = null,
@@ -2319,7 +2321,7 @@ export async function decideResponseAttemptAuthoritative(pendingActionId, {
     const attempt = getOpenResponseAttempt(target, draft);
     const item = responder?.items?.get?.(attempt?.itemId) ?? null;
     return applyResponseDecision(draft, pendingActionId, {
-      decision, mpDecision, generation, previousAuthorityStopped, reason, userId: game.user.id,
+      decision, mpDecision, costTransactionId, generation, previousAuthorityStopped, reason, userId: game.user.id,
       inFlight: isResponseInFlight(target, draft),
       externalCost: isCostExternal(target, draft),
       fallbackCost: item ? summarizeCost(calcularConsumoMP(responder, item)) : null
@@ -2379,11 +2381,11 @@ export async function decideResponseAttempt(pendingActionId, options = {}) {
 async function onResponseDecisionClick(event) {
   event.preventDefault?.();
   const button = event.currentTarget;
-  const { pendingActionId, decision, mpDecision, generation, previousStopped } = button.dataset;
+  const { pendingActionId, decision, mpDecision, costTransactionId, generation, previousStopped } = button.dataset;
   button.disabled = true;
   try {
     await decideResponseAttempt(pendingActionId, {
-      decision, mpDecision: mpDecision || null, generation: Number(generation),
+      decision, mpDecision: mpDecision || null, costTransactionId: costTransactionId || null, generation: Number(generation),
       previousAuthorityStopped: previousStopped === "true"
     });
   } catch (error) {

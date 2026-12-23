@@ -12,6 +12,7 @@ import { encodeReceiptKey, getReceiptFromRuntime } from "../runtime/receipt-stor
 // una decisión del Primary GM, que queda en `responseDecisions`.
 
 export const RESPONSE_ACTIVATION_COMMAND = "opposition.response-activation";
+const COST_COMMAND = "resource.mp-cost";
 
 export const RESPONSE_CLASSES = Object.freeze({
   NO_EFFECTS: "NO_EFFECTS",
@@ -26,7 +27,9 @@ export const RESPONSE_CLASSES = Object.freeze({
 export const RESPONSE_DECISIONS = Object.freeze({
   RESUME: "resume",
   REROLL: "reroll",
-  CANCEL: "cancel"
+  CANCEL: "cancel",
+  // Confirma un solo débito cuando hay varios sin confirmar; no cierra la oposición.
+  ADJUDICATE: "adjudicate"
 });
 
 const ALLOWED_DECISIONS = Object.freeze({
@@ -146,28 +149,114 @@ function costTransactionIdOf(attempt, receipt) {
     (attempt?.attemptId ? `${attempt.attemptId}:mp` : null);
 }
 
-function costEvidence(runtime, transactionId) {
+function hasReceiptEntry(runtime, transactionId) {
+  return Boolean(transactionId) && isObject(runtime?.receipts) &&
+    Object.hasOwn(runtime.receipts, encodeReceiptKey(transactionId));
+}
+
+// Un recibo recién creado no tiene checkpoints. Desde `applying` siempre tiene
+// el objeto, aunque esté vacío: que falte después es evidencia perdida.
+function readCheckpoints(receipt) {
+  if (isObject(receipt.checkpoints)) {
+    return Object.values(receipt.checkpoints).every(isObject) ? receipt.checkpoints : null;
+  }
+  const neverApplied = receipt.checkpoints === undefined && !("prepared" in receipt) &&
+    ["processing", "prepared", "failed"].includes(receipt.status);
+  return neverApplied ? {} : null;
+}
+
+function isValidCost(cost, { transactionId, actorUuid }) {
+  return isObject(cost) && typeof cost.costoTotal === "number" &&
+    Number.isFinite(cost.costoTotal) && cost.costoTotal >= 0 &&
+    (cost.transactionId == null || cost.transactionId === transactionId) &&
+    (cost.actorUuid == null || cost.actorUuid === actorUuid);
+}
+
+function isOwnCostReceipt(receipt, { transactionId, actorUuid }) {
+  return receipt.transactionId === transactionId && receipt.command === COST_COMMAND &&
+    [undefined, 1].includes(receipt.receiptSchemaVersion) &&
+    [undefined, "full", "compact"].includes(receipt.kind) &&
+    (receipt.actorUuid === actorUuid || (receipt.actorUuid == null && receipt.status === "processing"));
+}
+
+const costFinding = (state, issue = null, adjudicated = false) => ({ state, issue, adjudicated });
+
+// Lo que decidió el GM vale mientras el recibo siga como quedó al decidir.
+function adjudicatedCost(receipt) {
+  const resolution = receipt.resolution;
+  if (!isObject(resolution) || !MP_DECISIONS.includes(resolution.mp) || !isClosedReceipt(receipt)) return null;
+  if ((receipt.status === "completed") !== (resolution.mp === "debited")) return null;
+  const seen = Array.isArray(resolution.checkpointNames) ? resolution.checkpointNames : [];
+  const isNew = isObject(receipt.checkpoints) && Object.keys(receipt.checkpoints).some(name => !seen.includes(name));
+  return resolution.mp === "not-debited" && isNew ? null
+    : costFinding(resolution.mp, null, resolution.source === "gm-decision");
+}
+
+/**
+ * Qué prueba el recibo de un débito: `absent`, `debited`, `not-debited` o
+ * `ambiguous`. Primero se validan identidad y estructura; un recibo ilegible o
+ * que se contradice nunca equivale a "no cobrado".
+ */
+function costEvidence(runtime, transactionId, actorUuid) {
+  if (!hasReceiptEntry(runtime, transactionId)) return costFinding("absent");
   const receipt = getReceiptFromRuntime(runtime, transactionId);
-  if (!receipt) return "absent";
-  if (receipt.status === "completed" || receipt.checkpoints?.["resource-applied"] ||
-      (receipt.status === "applied" && receipt.result != null)) return "debited";
-  if (isClosedReceipt(receipt)) return "not-debited";
+  if (!isObject(receipt)) return costFinding("ambiguous", "unreadable");
+  const adjudicated = adjudicatedCost(receipt);
+  if (adjudicated) return adjudicated;
+  const identity = { transactionId, actorUuid };
+  if (!isOwnCostReceipt(receipt, identity)) return costFinding("ambiguous", "unreadable");
+
+  const charged = receipt.result?.exito === true;
+  // Al compactar, Foundry conserva los checkpoints; si están, se validan igual.
+  if (receipt.kind === "compact" && receipt.checkpoints === undefined) {
+    if (receipt.status === "completed" && charged && isValidCost(receipt.result, identity)) return costFinding("debited");
+    return isClosedReceipt(receipt) && receipt.status === "failed" && !charged
+      ? costFinding("not-debited") : costFinding("ambiguous", "contradictory");
+  }
+  const checkpoints = readCheckpoints(receipt);
+  if (!checkpoints) return costFinding("ambiguous", "unreadable");
   // mp-cost persiste `resource-write-intent` antes de escribir el Actor.
-  if (["processing", "prepared", "applying", "recovery-required"].includes(receipt.status) &&
-      !receipt.checkpoints?.["resource-write-intent"]) return "not-debited";
-  return "ambiguous";
+  const intent = checkpoints["resource-write-intent"];
+  const applied = checkpoints["resource-applied"];
+  if (applied) {
+    if (!isValidCost(applied, identity)) return costFinding("ambiguous", "unreadable");
+    const finished = ["completed", "applied"].includes(receipt.status);
+    const consistent = intent && (finished
+      ? isValidCost(receipt.result, identity) && receipt.result.costoTotal === applied.costoTotal
+      : ["applying", "recovery-required"].includes(receipt.status));
+    return consistent ? costFinding("debited") : costFinding("ambiguous", "contradictory");
+  }
+  if (intent) {
+    return costFinding("ambiguous", ["applying", "recovery-required"].includes(receipt.status) && !charged
+      ? "unconfirmed" : "contradictory");
+  }
+  const unapplied = ["processing", "prepared", "applying", "recovery-required"].includes(receipt.status) ||
+    (receipt.status === "failed" && isClosedReceipt(receipt));
+  return unapplied && !charged ? costFinding("not-debited") : costFinding("ambiguous", "contradictory");
+}
+
+/** Cruza el recibo del débito con lo que dejó escrito la respuesta que lo pidió. */
+function reviewCost(runtime, transactionId, actorUuid, { activation = null, paid = false } = {}) {
+  const evidence = costEvidence(runtime, transactionId, actorUuid);
+  if (evidence.adjudicated || !["absent", "not-debited"].includes(evidence.state)) return evidence;
+  const checkpoints = isObject(activation) ? readCheckpoints(activation) : null;
+  // Sin recibo legible de la respuesta, no consta hasta dónde llegó.
+  if (!checkpoints) return costFinding("ambiguous", "unreadable");
+  // `response-cost` y la tirada sólo se escriben después de cobrar.
+  return paid || checkpoints["response-cost"] || checkpoints["response-roll-intent"] || checkpoints["response-roll"]
+    ? costFinding("ambiguous", "contradictory") : costFinding("not-debited");
 }
 
 function rollEvidence(attempt, receipt) {
-  const checkpoints = receipt?.checkpoints;
   if (hasValidRoll(attempt.durableRoll)) return { state: "durable", roll: attempt.durableRoll };
   if (hasValidRoll(receipt?.lateEvidence?.roll)) return { state: "durable", roll: receipt.lateEvidence.roll };
-  if (!receipt || (checkpoints != null && !isObject(checkpoints))) return { state: "ambiguous", roll: null };
-  if (checkpoints?.["response-roll"]) {
+  const checkpoints = isObject(receipt) ? readCheckpoints(receipt) : null;
+  if (!checkpoints) return { state: "ambiguous", roll: null };
+  if (checkpoints["response-roll"]) {
     const roll = checkpoints["response-roll"].roll;
     return hasValidRoll(roll) ? { state: "durable", roll } : { state: "ambiguous", roll: null };
   }
-  return { state: checkpoints?.["response-roll-intent"] ? "ambiguous" : "none", roll: null };
+  return { state: checkpoints["response-roll-intent"] ? "ambiguous" : "none", roll: null };
 }
 
 /**
@@ -176,8 +265,13 @@ function rollEvidence(attempt, receipt) {
  */
 export function hasExternalCost(pending, runtime, otherRuntimes = []) {
   const costId = classifyResponseAttempt(pending, runtime)?.costTransactionId;
-  if (!costId || getReceiptFromRuntime(runtime, costId)) return false;
+  if (!costId || hasReceiptEntry(runtime, costId)) return false;
   return otherRuntimes.some(other => getReceiptFromRuntime(other, costId));
+}
+
+function isHalted(receipt) {
+  return Boolean(receipt?.lateEvidence) ||
+    (Boolean(receipt?.error) && !["processing", "prepared", "applying"].includes(receipt.status));
 }
 
 /** Clasificación por evidencia durable. Sin efectos y repetible. */
@@ -187,15 +281,19 @@ export function classifyResponseAttempt(pending, runtime, { externalCost = false
   const receipt = getReceiptFromRuntime(runtime, attempt.attemptId);
   const costTransactionId = costTransactionIdOf(attempt, receipt);
   const receipts = openActivationReceipts(pending, runtime);
-  const extraCosts = receipts
-    .filter(entry => entry.transactionId !== attempt.attemptId)
-    .map(entry => costTransactionIdOf({ attemptId: entry.transactionId }, entry));
   const roll = rollEvidence(attempt, receipt);
-  const cost = costEvidence(runtime, costTransactionId);
-  let mp = cost === "absent" ? "not-debited" : cost;
-  // Se tiró, o se iba a tirar, sin un débito visible: evidencia contradictoria.
-  if (mp === "not-debited" && receipt?.checkpoints?.["response-roll-intent"]) mp = "ambiguous";
-  if (attempt.paid && mp !== "debited") mp = "ambiguous";
+  const main = reviewCost(runtime, costTransactionId, pending.targetActorUuid, { activation: receipt, paid: attempt.paid });
+  const mp = main.state;
+  const extras = receipts.filter(entry => entry.transactionId !== attempt.attemptId);
+  const costs = [{ transactionId: costTransactionId, main: true, ...main,
+    recordedCost: receipt?.checkpoints?.["response-write-intent"]?.cost ?? null }];
+  for (const entry of extras) {
+    const transactionId = costTransactionIdOf({ attemptId: entry.transactionId }, entry);
+    if (costs.some(cost => cost.transactionId === transactionId)) continue;
+    costs.push({ transactionId, main: false,
+      ...reviewCost(runtime, transactionId, pending.targetActorUuid, { activation: entry }),
+      recordedCost: entry.checkpoints?.["response-write-intent"]?.cost ?? null });
+  }
 
   let classification;
   if (pending.result && pending.resolvedAt) classification = RESPONSE_CLASSES.RESOLVED_DURABLE;
@@ -208,22 +306,29 @@ export function classifyResponseAttempt(pending, runtime, { externalCost = false
   // Varios intentos abiertos (posible antes de esta corrección) o un débito
   // registrado en otro combate: no hay un único intento que retomar.
   const cancelOnly = receipts.length > 1 || externalCost;
+  const resolved = classification === RESPONSE_CLASSES.RESOLVED_DURABLE;
+  // Un resultado resuelto ya exigió su débito, y el de otro combate no se puede
+  // cerrar desde acá. Los demás sí: abiertos, impedirían gastar MP al personaje.
+  const closableCosts = costs.filter(cost => !cost.main || !(resolved || externalCost));
+  const ambiguousCosts = closableCosts.filter(cost => cost.state === "ambiguous");
   return {
     attempt,
     classification,
     mp,
     roll,
     costTransactionId,
-    extraCosts,
+    costs,
+    closableCosts,
+    ambiguousCosts,
     externalCost,
-    allowed: cancelOnly && classification !== RESPONSE_CLASSES.RESOLVED_DURABLE
-      ? [RESPONSE_DECISIONS.CANCEL]
-      : [...ALLOWED_DECISIONS[classification]],
+    allowed: ambiguousCosts.length > 1 ? [RESPONSE_DECISIONS.ADJUDICATE]
+      : cancelOnly && !resolved ? [RESPONSE_DECISIONS.CANCEL]
+        : [...ALLOWED_DECISIONS[classification]],
     // La operación interrumpida marca su propio recibo con el error al detenerse.
-    halted: Boolean(receipt?.lateEvidence) ||
-      (Boolean(receipt?.error) && !["processing", "prepared", "applying"].includes(receipt.status)),
+    // Con varias respuestas abiertas, tiene que constar en todas.
+    halted: isHalted(receipt) && extras.every(isHalted),
+    singleExecutor: extras.length === 0,
     useFinalized: attempt.useFinalized || Boolean(receipt?.checkpoints?.["response-roll"]),
-    recordedCost: receipt?.checkpoints?.["response-write-intent"]?.cost ?? null,
     lateSeen: Boolean(receipt?.lateEvidence)
   };
 }
@@ -235,7 +340,7 @@ export function classifyResponseAttempt(pending, runtime, { externalCost = false
  */
 export function isPreviousExecutorStopped(review, currentUserId) {
   return review.halted ||
-    Boolean(review.attempt.executorUserId && review.attempt.executorUserId === currentUserId);
+    Boolean(review.singleExecutor && review.attempt.executorUserId && review.attempt.executorUserId === currentUserId);
 }
 
 function nextTimestamp(pending, now) {
@@ -253,7 +358,9 @@ export function markResponseReview(pending, runtime, {
     generation: review.attempt.generation,
     mp: review.mp,
     allowed: review.allowed,
-    needsMpDecision: needsMpDecision(review, runtime),
+    needsMpDecision: review.ambiguousCosts.length > 0,
+    ambiguousCosts: review.ambiguousCosts.map(({ transactionId, issue, recordedCost }) =>
+      ({ transactionId, issue, costoTotal: recordedCost?.costoTotal ?? null })),
     needsStopConfirmation: !isPreviousExecutorStopped(review, currentUserId),
     executorUserId: review.attempt.executorUserId
   };
@@ -265,19 +372,6 @@ export function markResponseReview(pending, runtime, {
     pending.updatedAt = nextTimestamp(pending, now);
   }
   return review;
-}
-
-function ambiguousCosts(review, runtime) {
-  if (review.externalCost) return [];
-  return [
-    ...(review.mp === "ambiguous" ? [review.costTransactionId] : []),
-    ...review.extraCosts.filter(id => costEvidence(runtime, id) === "ambiguous")
-  ];
-}
-
-function needsMpDecision(review, runtime) {
-  return review.classification !== RESPONSE_CLASSES.RESOLVED_DURABLE &&
-    ambiguousCosts(review, runtime).length > 0;
 }
 
 /**
@@ -292,7 +386,7 @@ export function findLateEvidence(pending, runtime) {
     if (entry.roll === "none" && (receipt?.checkpoints?.["response-roll-intent"] ||
         receipt?.checkpoints?.["response-roll"])) return true;
     return entry.mp === "not-debited" &&
-      ["debited", "ambiguous"].includes(costEvidence(runtime, entry.costTransactionId));
+      ["debited", "ambiguous"].includes(costEvidence(runtime, entry.costTransactionId, pending.targetActorUuid).state);
   }) ?? null;
 }
 
@@ -365,36 +459,44 @@ export function ownsResponseAttempt(pending, attemptId) {
     pending.status !== "cancelled";
 }
 
-function closeCostReceipt(draft, transactionId, { debited, source, userId, now, pendingActionId, fallbackCost }) {
-  const receipt = getReceiptFromRuntime(draft, transactionId);
-  if (!receipt || isClosedReceipt(receipt)) {
-    if (receipt || !debited) return;
-    // El GM confirmó un débito cuyo recibo no llegó a persistirse.
-    draft.receipts[encodeReceiptKey(transactionId)] = {
-      receiptSchemaVersion: 1, kind: "full", transactionId, command: "resource.mp-cost",
-      pendingActionId: null, status: "completed", createdAt: now, updatedAt: now, completedAt: now,
-      result: { ...clone(fallbackCost ?? {}), exito: true, transactionId, origin: "mp-cost" }, error: null,
-      resolution: { source, decidedByUserId: userId, decidedAt: now, pendingActionId, previousStatus: null }
+/** Cierra un débito según la evidencia o el GM. No debita ni reembolsa. */
+function closeCost(draft, cost, { mp, byDecision, userId, now, pendingActionId, actorUuid, fallbackCost }) {
+  const { transactionId } = cost;
+  let receipt = getReceiptFromRuntime(draft, transactionId);
+  const record = {
+    transactionId, evidence: cost.state, issue: cost.issue, mp,
+    source: byDecision ? "gm-decision" : "durable-evidence",
+    // Copia íntegra: el recibo se reescribe con la decisión y no debe perderse lo que decía.
+    previous: byDecision ? clone(receipt) ?? null : null
+  };
+  if (!byDecision && (!receipt || isClosedReceipt(receipt))) return record;
+  if (!isObject(receipt)) {
+    receipt = draft.receipts[encodeReceiptKey(transactionId)] = {
+      receiptSchemaVersion: 1, kind: "full", transactionId, command: COST_COMMAND, pendingActionId: null,
+      actorUuid, status: null, createdAt: now, error: null
     };
-    return;
   }
-  receipt.resolution = { source, decidedByUserId: userId, decidedAt: now, pendingActionId, previousStatus: receipt.status };
+  receipt.resolution = {
+    source: record.source, mp, decidedByUserId: userId, decidedAt: now, pendingActionId,
+    previousStatus: receipt.status ?? null,
+    checkpointNames: isObject(receipt.checkpoints) ? Object.keys(receipt.checkpoints) : []
+  };
   receipt.updatedAt = now;
-  if (debited) {
+  if (mp === "debited") {
+    const identity = { transactionId, actorUuid };
+    const known = [receipt.checkpoints?.["resource-applied"], receipt.result, cost.recordedCost, fallbackCost]
+      .find(candidate => isValidCost(candidate, identity));
     receipt.status = "completed";
     receipt.completedAt = now;
     receipt.failureSafety = null;
-    receipt.result = receipt.checkpoints?.["resource-applied"]
-      ? { ...clone(receipt.checkpoints["resource-applied"]), exito: true, transactionId, origin: "mp-cost" }
-      : receipt.result?.costoTotal != null
-        ? receipt.result
-        : { ...clone(fallbackCost ?? {}), exito: true, transactionId, origin: "mp-cost" };
+    receipt.result = { ...clone(known ?? { costoTotal: null }), exito: true, transactionId, origin: "mp-cost" };
   } else {
     receipt.status = "failed";
     receipt.failedAt = now;
     receipt.failureSafety = "no-effects";
-    receipt.result = { ok: false, transactionId, status: "failed", changed: false, result: null, reasonCode: "TRANSACTION_FAILED" };
+    receipt.result = { ok: false, exito: false, transactionId, status: "failed", changed: false, result: null, reasonCode: "TRANSACTION_FAILED" };
   }
+  return record;
 }
 
 function blockingResourceReceipt(draft, actorUuid, ownIds) {
@@ -403,24 +505,77 @@ function blockingResourceReceipt(draft, actorUuid, ownIds) {
     !isClosedReceipt(receipt) && !ownIds.includes(receipt.transactionId)) ?? null;
 }
 
+function assertExecutorStopped(review, userId, previousAuthorityStopped) {
+  const stopped = isPreviousExecutorStopped(review, userId);
+  if (!stopped && previousAuthorityStopped !== true) {
+    throw responseAttemptError("No consta que el GM anterior haya dejado de ejecutar esta respuesta. Confirmalo antes de decidir.",
+      "RESPONSE_PREVIOUS_AUTHORITY_ACTIVE", { executorUserId: review.attempt.executorUserId });
+  }
+  return stopped ? "evidence" : "gm-confirmed";
+}
+
+/**
+ * Confirma un débito ambiguo por vez. La oposición sigue en revisión y los demás
+ * débitos no cambian; con uno o ninguno pendiente se habilita el cierre normal.
+ */
+function adjudicateCost(draft, pending, review, {
+  costTransactionId, mpDecision, generation, previousAuthorityStopped, reason, userId, inFlight, externalCost, fallbackCost, now
+}) {
+  const decided = pending.responseAdjudications ?? [];
+  const cost = review?.ambiguousCosts.find(entry => entry.transactionId === costTransactionId) ?? null;
+  const previous = cost ? null : decided.findLast(entry => entry.transactionId === costTransactionId &&
+    entry.generation === Number(generation ?? review?.attempt.generation ?? entry.generation));
+  if (previous) {
+    if (previous.mp !== mpDecision) {
+      throw responseAttemptError("Ya hay otra decisión registrada para este débito.", "RESPONSE_DECISION_CONFLICT");
+    }
+    return { replayed: true, decision: clone(previous), pending };
+  }
+  if (!review) throw responseAttemptError("La respuesta no está en revisión.", "RESPONSE_NOT_IN_REVIEW");
+  if (generation != null && Number(generation) !== review.attempt.generation) {
+    throw responseAttemptError("La respuesta cambió; revisá la tarjeta actual.", "RESPONSE_DECISION_CONFLICT");
+  }
+  if (inFlight) throw responseAttemptError("La respuesta todavía se está ejecutando.", "RESPONSE_ATTEMPT_RUNNING");
+  if (!cost) throw responseAttemptError("Ese débito no está pendiente de confirmación.", "RESPONSE_DECISION_INVALID");
+  if (!mpDecision) throw responseAttemptError("Indicá si ese MP se cobró.", "RESPONSE_MP_DECISION_REQUIRED");
+  const stopped = assertExecutorStopped(review, userId, previousAuthorityStopped);
+  const entry = {
+    ...closeCost(draft, cost, {
+      mp: mpDecision, byDecision: true, userId, now, pendingActionId: pending.id,
+      actorUuid: pending.targetActorUuid, fallbackCost: cost.main ? fallbackCost : null
+    }),
+    decision: RESPONSE_DECISIONS.ADJUDICATE, outcome: "adjudicated", generation: review.attempt.generation,
+    classification: review.classification, previousAuthorityStopped: stopped,
+    decidedByUserId: userId, decidedAt: now, reason
+  };
+  pending.responseAdjudications = [...decided, entry];
+  markResponseReview(pending, draft, { currentUserId: userId, now, externalCost });
+  return { replayed: false, decision: clone(entry), pending };
+}
+
 /**
  * Aplica la decisión del Primary GM en una sola escritura: diario, recibos,
  * intento y oposición cambian juntos. No debita, no reembolsa y no tira.
  */
 export function applyResponseDecision(draft, pendingActionId, {
-  decision, mpDecision = null, generation = null, previousAuthorityStopped = false,
+  decision, mpDecision = null, costTransactionId = null, generation = null, previousAuthorityStopped = false,
   reason = null, userId, inFlight = false, externalCost = false, fallbackCost = null, now = Date.now()
 } = {}) {
   const pending = draft?.pendingActions?.[pendingActionId];
   if (!pending) throw responseAttemptError("No existe la oposición.", "NO_PENDING_ACTION");
   if (!Object.values(RESPONSE_DECISIONS).includes(decision)) {
-    throw responseAttemptError("Decisión inválida: usar resume, reroll o cancel.", "RESPONSE_DECISION_INVALID");
+    throw responseAttemptError("Decisión inválida: usar resume, reroll, cancel o adjudicate.", "RESPONSE_DECISION_INVALID");
   }
   if (mpDecision != null && !MP_DECISIONS.includes(mpDecision)) {
     throw responseAttemptError("Decisión MP inválida: usar debited o not-debited.", "RESPONSE_DECISION_INVALID");
   }
 
   const review = classifyResponseAttempt(pending, draft, { externalCost });
+  if (decision === RESPONSE_DECISIONS.ADJUDICATE) {
+    return adjudicateCost(draft, pending, review, {
+      costTransactionId, mpDecision, generation, previousAuthorityStopped, reason, userId, inFlight, externalCost, fallbackCost, now
+    });
+  }
   const previous = generation != null
     ? pending.responseDecisions?.[`g${generation}`] ?? null
     : review ? null : lastDecision(pending);
@@ -437,35 +592,36 @@ export function applyResponseDecision(draft, pendingActionId, {
   if (inFlight) {
     throw responseAttemptError("La respuesta todavía se está ejecutando.", "RESPONSE_ATTEMPT_RUNNING");
   }
+  const ambiguous = review.ambiguousCosts;
+  if (ambiguous.length > 1) {
+    throw responseAttemptError("Hay más de un débito sin confirmar: confirmá cada uno antes de cerrar la oposición.",
+      "RESPONSE_MP_MULTIPLE_AMBIGUOUS", { costTransactionIds: ambiguous.map(cost => cost.transactionId) });
+  }
   if (!review.allowed.includes(decision)) {
     throw responseAttemptError(`La decisión ${decision} no corresponde a una respuesta ${review.classification}.`,
       "RESPONSE_DECISION_NOT_ALLOWED", { classification: review.classification });
   }
-  const stopped = isPreviousExecutorStopped(review, userId);
-  if (!stopped && previousAuthorityStopped !== true) {
-    throw responseAttemptError("No consta que el GM anterior haya dejado de ejecutar esta respuesta. Confirmalo antes de decidir.",
-      "RESPONSE_PREVIOUS_AUTHORITY_ACTIVE", { executorUserId: review.attempt.executorUserId });
-  }
+  const stopped = assertExecutorStopped(review, userId, previousAuthorityStopped);
   const resolved = review.classification === RESPONSE_CLASSES.RESOLVED_DURABLE;
-  const ambiguous = resolved ? [] : ambiguousCosts(review, draft);
-  if (ambiguous.length > 1) {
-    throw responseAttemptError("Hay más de un débito sin confirmar; revisá los recibos.", "RESPONSE_MP_MULTIPLE_AMBIGUOUS");
-  }
   if (ambiguous.length && !mpDecision) {
     throw responseAttemptError("Indicá si el MP de la respuesta se cobró.", "RESPONSE_MP_DECISION_REQUIRED");
   }
   const rollsDice = decision !== RESPONSE_DECISIONS.CANCEL &&
     ![RESPONSE_CLASSES.ROLL_DURABLE, RESPONSE_CLASSES.RESOLVED_DURABLE].includes(review.classification);
-  const ownCosts = [review.costTransactionId, ...review.extraCosts];
-  const blocker = rollsDice ? blockingResourceReceipt(draft, pending.targetActorUuid, ownCosts) : null;
+  const blocker = rollsDice ? blockingResourceReceipt(draft, pending.targetActorUuid,
+    review.costs.map(cost => cost.transactionId)) : null;
   if (blocker) {
     throw responseAttemptError("El personaje tiene otro recurso sin confirmar; resolvelo o cancelá la oposición.",
       "RESPONSE_RESOURCE_UNRESOLVED", { transactionId: blocker.transactionId });
   }
 
   const at = nextTimestamp(pending, now);
-  const isDebited = (id, evidence) => ambiguous.includes(id) ? mpDecision === "debited" : evidence === "debited";
-  const debited = isDebited(review.costTransactionId, review.mp);
+  const settledMp = cost => ambiguous.includes(cost) ? mpDecision : cost.state === "debited" ? "debited" : "not-debited";
+  const debited = settledMp(review.costs[0]) === "debited";
+  const costs = review.closableCosts.map(cost => closeCost(draft, cost, {
+    mp: settledMp(cost), byDecision: ambiguous.includes(cost), userId, now, pendingActionId,
+    actorUuid: pending.targetActorUuid, fallbackCost: cost.main ? fallbackCost : null
+  }));
   const outcome = decision === RESPONSE_DECISIONS.CANCEL ? "cancelled" : resolved ? "confirmed" : "authorized";
   const entry = {
     generation: review.attempt.generation,
@@ -475,10 +631,11 @@ export function applyResponseDecision(draft, pendingActionId, {
     classification: review.classification,
     attemptId: review.attempt.attemptId,
     costTransactionId: review.costTransactionId,
-    mp: debited ? "debited" : "not-debited",
+    mp: review.closableCosts.includes(review.costs[0]) ? settledMp(review.costs[0]) : review.mp,
+    costs,
     roll: review.roll.state,
     executorUserId: review.attempt.executorUserId,
-    previousAuthorityStopped: stopped ? "evidence" : "gm-confirmed",
+    previousAuthorityStopped: stopped,
     decidedByUserId: userId,
     decidedAt: now,
     reason,
@@ -488,15 +645,6 @@ export function applyResponseDecision(draft, pendingActionId, {
   pending.responseDecisions ??= {};
   pending.responseDecisions[`g${entry.generation}`] = entry;
 
-  if (!resolved && !externalCost) {
-    for (const [id, evidence] of [[review.costTransactionId, review.mp],
-      ...review.extraCosts.map(id => [id, costEvidence(draft, id)])]) {
-      closeCostReceipt(draft, id, {
-        debited: isDebited(id, evidence), source: ambiguous.includes(id) ? "gm-decision" : "durable-evidence",
-        userId, now, pendingActionId, fallbackCost: review.recordedCost ?? fallbackCost
-      });
-    }
-  }
   pending.responseReview = null;
   pending.recoveryReason = null;
   pending.updatedAt = at;

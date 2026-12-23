@@ -255,7 +255,8 @@ test("sin un único intento reconstruible sólo se puede cancelar: recibos múlt
   runtime().receipts[encodeReceiptKey("r2:activation")] = second;
   await f.recover();
   assert.deepEqual(f.persisted().responseReview.allowed, ["cancel"]);
-  await f.decide({ decision: "cancel", previousAuthorityStopped: true });
+  // r2 dejó `response-cost` y su recibo no está: ese débito lo confirma el GM.
+  await f.decide({ decision: "cancel", mpDecision: "debited", previousAuthorityStopped: true });
   assert.equal(f.activation("r1").status, "completed");
   assert.equal(f.activation("r2").status, "completed");
 

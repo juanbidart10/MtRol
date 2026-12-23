@@ -50,7 +50,6 @@ const DAMAGED = {
   "completo con importes distintos": r => { r.result.costoTotal = 1; },
   "fallido sin efectos con débito aplicado": r => { r.status = "failed"; r.failureSafety = "no-effects"; },
   "fallido sin efectos con resultado exitoso": r => { r.status = "failed"; r.failureSafety = "no-effects"; r.checkpoints = {}; },
-  "en proceso con checkpoints": r => { r.status = "processing"; r.result = null; },
   "estado desconocido": r => { r.status = "???"; },
   "estado ausente": r => { delete r.status; r.checkpoints = {}; r.result = null; },
   "versión desconocida": r => { r.receiptSchemaVersion = 99; },
