@@ -163,21 +163,32 @@ export function validateCompetenceForgeResult(item) {
   return [...new Set(errors)];
 }
 
+// P1-V1B-01: el permiso del solicitante se lee de nuevo en cada frontera
+// (entrada, dentro de la cola, tras resolver el documento y justo antes de
+// enviar la escritura). Un rol retirado durante una espera rechaza sin escribir.
+function assertRequesterIsGM(requestingUserId) {
+  const id = String(requestingUserId ?? "");
+  const user = id ? game.users?.get?.(id) : null;
+  if (!user || String(user.id) !== id || user.isGM !== true) {
+    fail("COMPETENCE_SAVE_FORBIDDEN", "Sólo un GM puede modificar habilidades.");
+  }
+}
+
 export async function saveCompetenceForgeAuthoritative(payload = {}, {
   requestingUserId = game.user?.id
 } = {}) {
   const changes = assertPayload(payload);
-  if (game.users?.get?.(requestingUserId)?.isGM !== true) {
-    fail("COMPETENCE_SAVE_FORBIDDEN", "Sólo un GM puede modificar habilidades.");
-  }
+  assertRequesterIsGM(requestingUserId);
   // El Primary se fija al recibir el pedido: si cambia mientras espera en la
   // cola, este cliente ya no escribe.
   const authority = liveAuthorityScope();
   const itemUuid = String(payload.itemUuid ?? "");
 
   return runInItemQueue(itemUuid, async () => {
+    assertRequesterIsGM(requestingUserId);
     const item = await fromUuid(itemUuid);
     if (item?.type !== "competencia") fail("COMPETENCE_NOT_FOUND", "La habilidad ya no existe.");
+    assertRequesterIsGM(requestingUserId);
 
     // Sin esperas entre comparar y enviar la escritura.
     const comparison = compareForgeDraft(changes, field => readPersisted(item, field));
@@ -189,7 +200,11 @@ export async function saveCompetenceForgeAuthoritative(payload = {}, {
     const errors = validateCompetenceForgeResult(projectItem(item, writes));
     if (errors.length) return { status: "invalid", itemUuid, errors };
 
-    const updated = await authoritativeWrite(authority, "competence:forge-save", () => item.update(writes));
+    const updated = await authoritativeWrite(authority, "competence:forge-save", () => {
+      // Frontera inmediata: sin esperas entre esta lectura y el envío.
+      assertRequesterIsGM(requestingUserId);
+      return item.update(writes);
+    });
     // Foundry devuelve vacío si otra regla canceló la actualización.
     if (!updated) fail("COMPETENCE_SAVE_NOT_CONFIRMED", "Foundry no confirmó el guardado de la habilidad.");
     return { status: "saved", itemUuid, written: writes };
