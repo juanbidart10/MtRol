@@ -1,8 +1,8 @@
-# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R7
+# Brief — FORGE-01 · Forja de Habilidades (descubrimiento + contrato técnico) · R8
 
 RIESGO: CRÍTICO (persistencia de PendingAction, recovery de daño, motor compartido) · OWNER: A5 (motor), A2 (hoja), MASTER (HUD, esquema) · BASE: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: `READY_FOR_FOCUSED_QA`, sólo sobre el delta R7. Estado por paquete en §25.5. **Bloqueados hasta PASS:** E1, E2a, E2b, E4b y V2.
+ESTADO: `READY_FOR_FOCUSED_QA`, sólo sobre el delta R8. Estado por paquete en §25.5. **Bloqueados hasta PASS:** E1, E2a, E2b, E4b y V2.
 
 Cambios de R2: decisiones de Dirección del 2026-12-22 sobre herencia del daño de contraataque (§7.1) e implementación visual (§21), maqueta aprobada incorporada al repositorio, y decisiones pendientes renumeradas desde DEC-FORGE-07 (§18).
 
@@ -15,6 +15,8 @@ Cambios de R5: recuperación de una respuesta interrumpida (§7.4), con un defec
 Cambios de R6: exclusión durante el relevo de Primary, escritores tardíos y cierre concurrente (§7.4), según lo implementado para FG-H12 en el PR #37; la fórmula cambiada antes de `rolling` queda definida en FI-3, FI-9, AC-33 y M2-F; pruebas de reenvío con otra capacidad y de Primary anterior activo (M7-13 a 21); rutas equivalentes acotadas a lo probado; estado por paquete (§25.5). No cambia ninguna decisión funcional.
 
 Cambios de R7: recibo de MP ilegible o contradictorio y varios débitos ambiguos (§7.4), según lo implementado en FG-H12; autoridad y evidencia en cada escritura irreversible del daño, de `rolling` al cierre de turno (§7.6, nueva); M2-A y M7-22 a 27; estado por paquete (§25.5). No cambia ninguna decisión funcional.
+
+Cambios de R8 (QA de R7): la ausencia de un recibo de MP sólo vale como "no cobrado" si la respuesta no llegó a la intención de escribir (§7.4); el turno se reconcilia aparte del daño y un avance incierto tiene precedencia (§7.6); versión de ejecución, pasos aplicables y criterio cerrado de legacy (§7.6); sincronización de muerte como D-16; M2-A9 ampliado, M2-A12 a 15, M7-28 y 29; estado por paquete (§25.5). No cambia ninguna decisión funcional.
 
 Convenciones: **[P]** comprobado con una sonda ejecutada sobre la base (reutiliza el arnés de `tests/opposed-damage-flow.test.mjs`; no se commiteó). **[C]** leído en el código. **[H]** hipótesis que exige laboratorio Foundry 14.
 
@@ -254,14 +256,15 @@ pendingAction.responseAttempt = {
 
 | Qué se encuentra | Lectura |
 | --- | --- |
-| Recibo inexistente, y la respuesta consta legible y sin `response-cost` ni pasos posteriores | No cobrado |
+| Recibo inexistente, y el recibo de la respuesta consta legible y **sin** `response-write-intent` ni pasos posteriores | No cobrado: el débito no llegó a empezar |
+| Recibo inexistente con `response-write-intent` persistido, conste o no `response-cost` | Ambiguo |
 | Recibo legible, con su objeto de checkpoints, sin `resource-write-intent`; o recién creado, todavía en `processing` o `prepared` | No cobrado |
 | Intención y aplicado válidos y coherentes; o recibo compactado con resultado válido | Cobrado |
 | Intención sin aplicado | Ambiguo |
 | Ilegible: recibo o checkpoints nulos, ausentes después de `applying` o con otra forma; checkpoint inválido o sin importe; identidad o versión ajenas | Ambiguo |
 | Contradictorio: aplicado sin intención, importes distintos, "sin efectos" con débito, o la respuesta siguió como si hubiera cobrado | Ambiguo |
 
-Ambiguo exige una decisión guardada del Primary GM. Nunca se convierte solo en "no cobrado". Un corte justo entre crear el recibo y empezar a aplicarlo también queda ambiguo tras recuperar, porque no se distingue de un recibo dañado.
+Ambiguo exige una decisión guardada del Primary GM. Nunca se convierte solo en "no cobrado". `response-write-intent` se persiste antes del débito: es la prueba de que pudo empezar. Un corte entre esa intención y la escritura del MP también queda ambiguo, porque no se distingue de un débito cuya evidencia se perdió **[P]**.
 
 **Varios débitos ambiguos.** Mientras haya más de uno, la única acción es confirmar **cada débito por separado** (`adjudicate`): cobrado o no cobrado.
 
@@ -368,10 +371,13 @@ El scope se crea una vez al entrar y viaja hasta la última escritura. No se cre
 | D-13 | Cierre de turno: marca, avance y confirmación | L1382; `turn-advance-service.js` | `turnAdvance` con `completionId` estable |
 | D-14 | Ramas de error: reembolso, revisión o devolución del derecho | `catch` de `runResolvedDamageOperation` | Recibo `…:refund`; estado del derecho |
 | D-15 | Mensajes de pifia y de resultado | L502, L581 | Presentación: se rehace desde lo persistido |
+| D-16 | Estado de muerte, por el hook de la escritura de HP | `death-engine.js`, `syncDeathState` | Efecto indirecto: se deriva del HP persistido |
 
 - `execution` es un campo aditivo del derecho; todos sus subcampos se escriben siempre. No cambia dados, orden, pausas, críticos, pifias ni importes: sólo registra.
+- `execution.version` se guarda en D-01, en la misma escritura que `rolling`, y se copia en `metadata` al abrir `damage.apply`.
 - D-07 destruye en varias escrituras (desequipar, borrar y avisar). La comprobación va antes de **cada una**, bajo la misma intención.
 - El cierre de turno ya acepta un scope (`advanceTurnOnce`); el cierre por daño debe pasárselo.
+- **D-16 no lleva el scope del daño.** Lo ejecuta el cliente que escribió el HP y es una sincronización independiente y convergente: el estado es función del HP persistido, no del importe ni de la operación. Justo antes de escribir relee el HP y sólo activa si es 0 o menos, o desactiva si es mayor; si el estado ya coincide, no escribe. Hoy decide con el valor capturado al empezar y no lo relee **[C]**: E1 agrega esa lectura y la registra como excepción documentada en `authority-write-boundaries.md`. Si el corte cae entre el HP y el estado, el Primary vigente lo recalcula una vez al reconciliar esa operación, sin efectos visuales. Nunca escribe HP.
 - La recuperación usa las mismas comprobaciones con el scope de su propio pase.
 
 **Pérdida de autoridad.** El Primary relevado no escribe nada más. No reembolsa, no devuelve el derecho a disponible, no lo marca en revisión y no cierra el turno: esas ramas de error son decisiones del Primary vigente. Única excepción, la ya documentada: marcar su propio recibo como interrumpido, sin degradar uno completo. Una tirada que ya estaba en curso puede quedar además como evidencia tardía, igual que en §7.4.
@@ -380,7 +386,7 @@ El scope se crea una vez al entrar y viaja hasta la última escritura. No se cre
 
 | Consta | Resultado |
 | --- | --- |
-| `damage.apply` completo con `afterDamageEffects` | Se completan el derecho y el turno desde el recibo, una vez. Es la política actual |
+| `damage.apply` completo, con los checkpoints aplicables y `afterDamageEffects` | Se completa el **derecho** desde el recibo, una vez. El turno se evalúa aparte |
 | Pifia registrada en `execution.roll`, con Dharma/Karma completo o sin ajuste que aplicar | Se completa como pifia, sin daño |
 | `rolling`, sin débito ni intención de tirar | Revisión. No se libera solo |
 | Débito hecho, sin intención de tirar | Revisión, con el débito visible |
@@ -388,12 +394,41 @@ El scope se crea una vez al entrar y viaja hasta la última escritura. No se cre
 | Tirada guardada, sin aplicar o aplicada en parte | Revisión, con el total y los pasos que constan |
 | Intención de armadura, HP o recurso, sin confirmación | Revisión de ese paso. Los demás no se tocan |
 | Daño completo, sin efectos derivados confirmados | Revisión. No se vuelven a sumar recursos |
-| Turno marcado y sin confirmar | Revisión manual del turno. No se avanza dos veces |
+
+**Turno.** Derecho y turno son dos cierres separados: completar el primero no autoriza el segundo. D-01 guarda en `execution.turn`, junto con la versión, la firma del turno que corresponde cerrar (combate, ronda, turno, combatiente) y el `completionId`. Se aplica la primera fila que corresponda:
+
+| Orden | Consta | Turno |
+| --- | --- | --- |
+| 1 | Marca `advancing` de esa firma, ilegible, o contradictoria con `execution.turn`; o falta `execution.turn` | Avance incierto: revisión manual. **Nunca** se despacha otra vez, aunque el daño esté completo |
+| 2 | Marca `complete` de esa firma | Cerrado; no se avanza |
+| 3 | El combate ya no está en esa firma | No se avanza |
+| 4 | Sin marca, combate en esa firma y derecho completado | Se avanza una vez, con marca previa |
+
+- La revisión del turno no reabre el derecho ni repite daño. El GM la cierra confirmando si el turno avanzó; esa decisión se guarda.
+- La marca sólo se libera si consta que `nextTurn` **no se envió**, es decir, si la autoridad falló antes. Hoy `advanceTurnOnce` también la libera cuando `nextTurn` se envió y falló la respuesta, y sin scope la libera ante cualquier error **[C]**: E1 lo corrige para el cierre por daño.
+
+**Pasos aplicables.** Se deciden desde `prepared`, ya persistido antes de cualquier efecto. No se deducen de los checkpoints que haya.
+
+| Paso | Aplica si | Si aplica | Si no aplica |
+| --- | --- | --- | --- |
+| Armadura | `armorItemId` y `durabilityBefore > 0` | Exige `armor-applied` | No se exige; si aparece, es contradictorio |
+| HP | `hpDamage > 0` | Exige `hp-applied` | Ídem. Cubre daño cero y absorción total |
+
+- Destrucción interrumpida: intención de armadura sin `armor-applied`. Revisión, aunque el objeto ya no exista.
+- Armadura que desapareció entre preparar y aplicar: `armor-applied` se guarda con `skipped: "missing"`, sin tocar nada.
+- `prepared` ausente o ilegible después de la fase `prepared`: revisión.
+
+**Nuevas y legacy.** La falta de evidencia no convierte una operación en legacy. La primera vez que un Primary con esta versión recupera un combate, y siempre antes de su primer D-01, guarda en el runtime `damageExecution: { version, legacyTransactionIds }` con las operaciones de daño abiertas en ese momento. Se escribe una sola vez.
+
+| Operación | Reconciliación |
+| --- | --- |
+| Su identidad está en `legacyTransactionIds` y no tiene ningún dato de `execution` | La actual, sin repetir efectos |
+| Cualquier otra | La de esta sección. Si falta `execution.version` o un checkpoint aplicable, está dañada: revisión |
+| Falta el registro `damageExecution` y alguna operación ya tiene `execution` | Registro dañado: no se vuelve a crear y ninguna se trata como legacy |
 
 - La salida de una revisión es el cierre actual del Primary GM (`close-pending`, con decisión sobre el MP). E1 no agrega reembolsos ni reaplicaciones.
-- **Que HP o armadura tengan el valor esperado no prueba que esta operación los escribió**: otro efecto pudo dejar el mismo número. Hoy `reconcile` de `damage.apply` se conforma con eso **[C]**. En operaciones nuevas exige `armor-applied` y `hp-applied`; una intención sin confirmación va a revisión aunque el valor coincida.
-- El recibo de MP del daño se valida con la misma función que §7.4. Hoy `classifyMpEvidence` acepta uno completo sin mirar su contenido y toma una entrada nula como ausente **[C]**. La ausencia es "sin efectos" sólo si nada posterior la contradice.
-- Operaciones empezadas antes de actualizar no tienen las evidencias nuevas. Conservan la reconciliación actual, sin repetir efectos.
+- **Que HP o armadura tengan el valor esperado no prueba que esta operación los escribió**: otro efecto pudo dejar el mismo número. Hoy `reconcile` de `damage.apply` se conforma con eso **[C]**. En operaciones nuevas exige los checkpoints aplicables; una intención sin confirmación va a revisión aunque el valor coincida.
+- El recibo de MP del daño se valida con la misma función que §7.4. Hoy `classifyMpEvidence` acepta uno completo sin mirar su contenido y toma una entrada nula como ausente **[C]**. En el daño, la intención es `additionalCostTransactionId`, persistido con `rolling` antes de debitar: con ese dato y sin recibo, el débito es ambiguo y lo decide el Primary GM. Sólo su ausencia, sin pasos posteriores, prueba que no hubo débito.
 - **Límite:** una escritura ya enviada al servidor antes del relevo no se puede impedir (§7.4). La intención previa permite detectarla.
 
 ## 8. Usos múltiples (DEC-FORGE-02)
@@ -678,9 +713,11 @@ RED antes de cada GREEN.
 - AC-43: una identidad nueva con otra habilidad, capacidad o modalidad se rechaza con el intento abierto y también con la respuesta autorizada (M7-14, 15).
 - AC-44: un Primary anterior activo no cobra, no tira ni resuelve después del relevo; lo que ya hizo queda como evidencia (M7-16 a 19).
 - AC-45: decidir exige constancia o confirmación guardada de que el ejecutor se detuvo; la primera decisión gana (M7-13, 20, 21).
-- AC-46: un recibo de MP ilegible o contradictorio nunca se lee como "no cobrado"; exige decisión guardada (M7-10, 22 a 24).
+- AC-46: un recibo de MP ilegible, contradictorio o perdido después de `response-write-intent` nunca se lee como "no cobrado"; exige decisión guardada. Con MP 10, costo 5 y un débito hecho, ninguna reanudación sin decisión deja MP en 0 (M7-10, 22 a 24, 28, 29).
 - AC-47: con dos o más débitos ambiguos, el Primary GM siempre puede cerrar la oposición, confirmando cada uno y sin producir efectos (M7-25 a 27).
-- AC-48: tras perder la autoridad, la ejecución de daño no hace ninguna escritura de D-01 a D-15 y ningún efecto se repite (M2-A).
+- AC-48: tras perder la autoridad, la ejecución de daño no hace ninguna escritura de D-01 a D-15 y ningún efecto se repite (M2-A). D-16 converge al HP persistido (M2-A13).
+- AC-49: un avance de turno enviado y sin confirmar nunca se repite solo, aunque el daño esté completo (M2-A9, 15).
+- AC-50: una operación nueva con evidencia faltante nunca usa la reconciliación legacy; un paso no aplicable no la manda a revisión (M2-A14).
 
 ### 15.1 Matrices de casos (F-09)
 
@@ -744,9 +781,18 @@ Las fronteras D2 a D7 conservan la política actual, con una precisión de §7.6
 | M2-A6 | D-08, también si otro efecto deja el HP en el valor esperado | HP sin cambios | Revisión; no se descuenta otra vez |
 | M2-A7 | D-09, D-11, D-12 | Recibo y derecho sin degradar | Se completa sólo con recibo completo |
 | M2-A8 | D-10, con dos recursos | El segundo no se aplica | Ninguno se suma dos veces |
-| M2-A9 | D-13: marca, avance y confirmación | El turno no avanza | A lo sumo un avance |
+| M2-A9 | D-13: marca, avance y confirmación; con `damage.apply` completo | El turno no avanza | A lo sumo un avance; derecho completo y turno en revisión |
 | M2-A10 | D-14: reembolso, revisión y devolución | El relevado no reembolsa ni libera el derecho | Un solo reembolso |
 | M2-A11 | Recorrido completo sin relevo | Mismos dados, orden, pausas, importes y mensajes que en la base | — |
+| M2-A12 | D-15: mensajes de pifia y de resultado; también respuesta tardía | El relevado no publica | Un mensaje por identidad; reconstruirlo no aplica efectos |
+| M2-A13 | D-16: HP en 0, recuperación de HP y relevo entre HP y estado; dos clientes a la vez | — | Un solo estado de muerte, igual a lo que indica el HP persistido; HP sin cambios |
+
+Casos sin relevo:
+
+| Caso | Situación | Resultado esperado |
+| --- | --- | --- |
+| M2-A14 | Sin armadura; absorción total; daño cero; operación nueva a la que se le quita la versión o un checkpoint aplicable; operación de `legacyTransactionIds` | Las tres primeras se completan sin revisión; la dañada va a revisión; la legacy conserva la política actual |
+| M2-A15 | `nextTurn` enviado, respuesta perdida, recarga y dos recuperaciones; ídem con la autoridad perdida antes de enviarlo | Ningún segundo avance y turno en revisión; en el segundo caso, un avance del Primary vigente |
 
 **M7 · Intento de respuesta** (AC-40 a 47). Se ejecuta en cada corte de M2-R, con costo 5 y MP inicial 10.
 
@@ -774,11 +820,13 @@ Las fronteras D2 a D7 conservan la política actual, con una precisión de §7.6
 | M7-20 | Dos decisiones distintas simultáneas; repetir la primera | Una aceptada, otra en conflicto; la repetición no escribe |
 | M7-21 | Decidir, recuperar o responder mientras la respuesta sigue en ejecución local | Decisión y respuesta rechazadas; recuperación sin cambios; termina normal |
 | M7-22 | Débito real y recibo dañado: ausente, nulo, con otra forma, parcial o contradictorio | `ambiguous`; continuar sin declarar el MP se rechaza; declarado "cobrado", MP sigue en 5 |
-| M7-23 | Ausencia válida: sin recibo, o recibo legible sin intención | `NO_EFFECTS`; sin decisión de MP |
+| M7-23 | Ausencia válida: sin recibo y sin `response-write-intent`, o recibo de MP legible sin `resource-write-intent` | `NO_EFFECTS`; sin decisión de MP |
 | M7-24 | Desaparece el recibo de la respuesta con el intento abierto; se reenvía la misma identidad | Rechazado; ningún dado ni débito nuevo |
 | M7-25 | Oposición legacy con dos y con tres débitos ambiguos | Cancelar se rechaza hasta confirmar cada uno; luego cierra; MP y dados sin cambios; el personaje vuelve a poder gastar MP |
 | M7-26 | Confirmar dos veces, confirmar lo contrario, y evidencia tardía sobre uno confirmado | Sin escribir; conflicto; vuelve a revisión |
 | M7-27 | M7-25 sólo con los botones de la tarjeta | La oposición termina cerrada |
+| M7-28 | Débito real; se pierden a la vez el recibo de MP y `response-cost`, queda `response-write-intent` | `DEBIT_AMBIGUOUS`; continuar o cancelar sin declarar el MP se rechaza; declarado "cobrado", repetido y recuperado otra vez, MP sigue en 5 con una tirada |
+| M7-29 | Corte entre `response-write-intent` y el débito | Ambiguo; declarado "no cobrado", se cobra una vez |
 
 `tests/fg-h12-response-recovery.test.mjs` y `tests/fg-h12-cost-evidence.test.mjs` (PR #37) cubren los casos M7 con dobles, no con un Foundry real. M7-10 ya está cubierto, con 21 formas de daño del recibo y cuatro de pérdida del registro entero. Quedan para E1: M7-02 con relevo entre ambas recuperaciones y M7-03 con dos respuestas lanzadas a la vez. E1 repite toda la matriz con variante de contraataque.
 
@@ -904,9 +952,8 @@ Q-1 a Q-6 fueron respondidas en la QA de R2 e incorporadas: Q-1 en §7.3, Q-2 en
 
 ## 20. NEXT_ACTION
 
-1. Codex: QA de FG-H12 (PR #37) sobre su SHA, y revisión focalizada del delta R7 con `docs/briefs/wave4-forge-01-codex-brief.md`.
-2. MASTER: corrección de E4a sobre su PR (§25.5).
-3. Con PASS de ambos y FG-H12 integrado con autorización de Dirección: E1.
+1. Codex: QA de FG-H12 (PR #37) sobre su SHA, y revisión focalizada del delta R8 con `docs/briefs/wave4-forge-01-codex-brief.md`.
+2. Con PASS de ambos y FG-H12 integrado con autorización de Dirección: E1.
 
 ## 21. VISUAL_CONTRACT (DEC-FORGE-06, aprobada)
 
@@ -1173,6 +1220,19 @@ SHA auditado `70ca2ba807f063c82a557cb5b08e78a7a08e62d4`, veredicto CHANGES_REQUI
 | Q-40 | FAIL | Quince escrituras con control y evidencia (§7.6) | AC-48, M2-A |
 | Q-41 | FAIL | M7-10 cubierto en FG-H12; filas nuevas | M7-22 a 27 |
 
+### 24.4 QA independiente de R7
+
+SHA auditado `c799be51d3431d511493b9e900a0191f34f9cddf`, veredicto CHANGES_REQUIRED. Q-32, Q-43 y Q-46 quedan cerradas o aprobadas.
+
+| ID | Respuesta en R8 | Pruebas |
+| --- | --- | --- |
+| FORGE-R7-P1-01, FG-H12-P1-03, Q-30, Q-42 | Condición positiva de ausencia: sin `response-write-intent` (§7.4); equivalente en el daño (§7.6) | AC-46, M7-22, 23, 28, 29 |
+| FORGE-R7-P1-02 | Turno separado del derecho y precedencia del avance incierto (§7.6) | AC-49, M2-A9, 15 |
+| FORGE-R7-P2-01, Q-46 | Versión, pasos aplicables y lista cerrada de legacy (§7.6) | AC-50, M2-A14 |
+| FORGE-R7-P2-02, Q-44 | D-16, convergente y con dueño (§7.6) | M2-A13 |
+| FORGE-R7-P2-03, Q-41 | Negativo de mensajes | M2-A12 |
+| F-R4-01, F-R4-03, Q-40, Q-45 | Los puntos anteriores | AC-48 a 50 |
+
 ## 25. Paquetes autorizados: alcance y planificación RED/GREEN
 
 Cada paquete tiene rama y worktree propios desde `develop@17d0f18`, un commit RED con pruebas que fallan por el motivo previsto, un commit GREEN, CI sobre el SHA y QA independiente. Ninguno activa E1, E2a, E2b, E4b ni V2.
@@ -1215,13 +1275,25 @@ Dictamen de la QA independiente del 2026-12-23. Un PASS automatizado no certific
 
 | Paquete | PR · SHA auditado | Estado | Qué falta |
 | --- | --- | --- | --- |
-| FG-H12 | #37 · `b212514` | CHANGES_REQUIRED | P1-01 y P1-02 corregidos en `fef479e`; QA de Codex e integración autorizada |
+| FG-H12 | #37 · `fef479e` | CHANGES_REQUIRED | P1-03 corregido en `6bc6045`; QA focalizada de Codex e integración autorizada |
 | E1 | — | BLOCKED | PASS de este contrato y FG-H12 |
 | E2a | — | BLOCKED | E1 |
 | E2b | — | BLOCKED | E1, E2a y Fase 3 del HUD |
 | E3 parcial | #34 · `d306290` | PASS automatizado | Etiquetas, cadenas críticas, multiplicadores y pifias en Foundry real antes de la integración completa |
-| E4a | #33 · `f5cca69` | CHANGES_REQUIRED | P1-E4A-04: un Primary caducado puede otorgar cupos. Se corrige en su PR |
-| E4b | — | BLOCKED | E3 y E4a |
-| V1 | #36 · `03a64d5` | PASS automatizado | Certificación visual en Foundry. Sin botones conectados |
+| E4a | #33 · `3093820` | PASS automatizado | Certificación en Foundry |
+| E4b | — | BLOCKED | Integración de E3 y E4a, y E1 |
+| V1 | #36 · `03a64d5` | PASS automatizado | Certificación visual en Foundry. Sin botones conectados. Ajustes visuales en #38, sin auditar |
 | V1b | #35 · `be0ba9a` | PASS automatizado | Certificación en Foundry |
 | V2 | — | BLOCKED | E1, E2a, E2b y composición con el HUD |
+
+### 25.6 E1 · Arranque — `wave4/forge-e1-counter-damage`
+
+Sale de `develop` con FG-H12 ya integrado. No se crea la rama antes: E1 reutiliza `response-attempt.js`.
+
+| Paso | RED | Archivos |
+| --- | --- | --- |
+| 1. Autoridad y evidencia del daño (§7.6), sin variante nueva | M2-A1 a A15 | `action-damage-engine.js`, `damage-authorized.js`, `turn-advance-service.js`, `death-engine.js`, inventario de autoridad |
+| 2. Campo, herencia y variante del derecho (§7.1 a 7.3, 7.5) | M1, M2 restantes, M2-F | `competencia-model.js`, `combat-ability-policy.js`, `action-engine.js`, `action-damage-engine.js` |
+| 3. Presentación del derecho y regresión de respuesta | M2-R, M7 con contraataque | `pending-action-presentation.js` |
+
+El paso 1 no cambia ningún resultado (M2-A11 lo compara con la base) y va en su propio commit RED/GREEN, para poder auditarlo solo.
