@@ -162,9 +162,12 @@ async function seed() {
     }, maximums)
   ]);
 
-  const scene = await Scene.create({ name: "Preview", width: 2000, height: 1400, padding: 0, grid: { size: 100 }, tokenVision: false });
+  // Los tokens nacen con la escena: agregarlos después, sin la escena dibujada, da errores en Foundry.
   const tokens = await Promise.all([mage, warrior].map((actor, index) => actor.getTokenDocument({ x: 800 + index * 300, y: 600 })));
-  await scene.createEmbeddedDocuments("Token", tokens.map(token => token.toObject()));
+  const scene = await Scene.create({
+    name: "Preview", width: 2000, height: 1400, padding: 0, grid: { size: 100 }, tokenVision: false,
+    tokens: tokens.map(token => token.toObject())
+  });
   // Foundry 14 guarda el color en el nivel de la escena.
   await scene.levels?.contents[0]?.update({ "background.color": "#20252b" });
   await scene.activate();
@@ -210,16 +213,23 @@ async function showBanner() {
 }
 
 // El tutorial inicial de Foundry taparía la pantalla en un mundo nuevo.
-Hooks.once("setup", () => game.tours.get("core.welcome")?.complete());
+// No se usa `tour.complete()`: Foundry ofrecería el tour siguiente en cada carga.
+Hooks.once("setup", async () => {
+  const tour = game.tours.get("core.welcome");
+  if (!tour) return;
+  const progress = game.settings.get("core", "tourProgress");
+  (progress.core ??= {}).welcome = tour.steps.length;
+  const saved = game.settings.set("core", "tourProgress", progress);
+  tour._reloadProgress();
+  await saved;
+});
 
 Hooks.once("ready", async () => {
   await showBanner();
   if (game.user !== game.users.activeGM || game.actors.size) return;
   try {
     const scene = await seed();
-    // En un mundo nuevo Foundry carga a la vez su escena de bienvenida: se espera para quedar en la de prueba.
-    while (canvas.loading) await new Promise(resolve => setTimeout(resolve, 200));
-    await scene.view();
+    while (canvas.loading || !canvas.ready || canvas.scene !== scene) await new Promise(resolve => setTimeout(resolve, 200));
     ui.notifications.info("Datos de prueba de la Preview creados.");
   } catch (error) {
     console.error("MTROL Development Preview | No se pudieron crear los datos de prueba", error);
