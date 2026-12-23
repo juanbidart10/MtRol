@@ -94,21 +94,36 @@ export function writeZip(entries) {
   return Buffer.concat([...chunks, cdBuf, eocd]);
 }
 
-/** Lee todas las entradas, verificando firma, método, tamaño y CRC. */
+/**
+ * Lee todas las entradas y verifica la coherencia estructural completa
+ * (D12-F02): EOCD único al final, directorio central contiguo y dentro de
+ * límites, cabecera local == directorio central (nombre, flags, método, CRC,
+ * tamaños), sin descriptores de datos, sin solapamientos ni bytes sobrantes,
+ * y finalmente tamaño y CRC del contenido.
+ */
 export function readZip(buf) {
+  if (buf.length < 22) throw new Error("ZIP_TRUNCATED");
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) {
     if (buf.readUInt32LE(i) === SIG_EOCD) { eocd = i; break; }
   }
   if (eocd < 0) throw new Error("ZIP_NO_EOCD");
+  const diskNo = buf.readUInt16LE(eocd + 4);
+  const cdDisk = buf.readUInt16LE(eocd + 6);
+  const countDisk = buf.readUInt16LE(eocd + 8);
   const count = buf.readUInt16LE(eocd + 10);
   const cdSize = buf.readUInt32LE(eocd + 12);
   const cdOffset = buf.readUInt32LE(eocd + 16);
+  const commentLength = buf.readUInt16LE(eocd + 20);
   if (count === 0xffff || cdSize === MAX32 || cdOffset === MAX32) throw new Error("ZIP_ZIP64_UNSUPPORTED");
+  if (diskNo !== 0 || cdDisk !== 0 || countDisk !== count) throw new Error("ZIP_MULTIDISK_UNSUPPORTED");
+  if (eocd + 22 + commentLength !== buf.length) throw new Error("ZIP_TRAILING_BYTES");
+  if (cdOffset + cdSize !== eocd) throw new Error("ZIP_CENTRAL_DIRECTORY_BOUNDS");
   const out = [];
+  const spans = [];
   let p = cdOffset;
   for (let n = 0; n < count; n++) {
-    if (buf.readUInt32LE(p) !== SIG_CENTRAL) throw new Error(`ZIP_BAD_CENTRAL_HEADER at ${p}`);
+    if (p + 46 > eocd || buf.readUInt32LE(p) !== SIG_CENTRAL) throw new Error(`ZIP_BAD_CENTRAL_HEADER at ${p}`);
     const flags = buf.readUInt16LE(p + 8);
     const method = buf.readUInt16LE(p + 10);
     const crc = buf.readUInt32LE(p + 16);
@@ -117,16 +132,38 @@ export function readZip(buf) {
     const nlen = buf.readUInt16LE(p + 28);
     const xlen = buf.readUInt16LE(p + 30);
     const clen = buf.readUInt16LE(p + 32);
+    const disk = buf.readUInt16LE(p + 34);
     const localOffset = buf.readUInt32LE(p + 42);
-    const path = buf.subarray(p + 46, p + 46 + nlen).toString(flags & FLAG_UTF8 ? "utf8" : "latin1");
+    if (p + 46 + nlen + xlen + clen > eocd) throw new Error(`ZIP_CENTRAL_DIRECTORY_BOUNDS at ${p}`);
+    const nameBytes = buf.subarray(p + 46, p + 46 + nlen);
+    const path = nameBytes.toString(flags & FLAG_UTF8 ? "utf8" : "latin1");
     p += 46 + nlen + xlen + clen;
+    if (disk !== 0) throw new Error(`ZIP_MULTIDISK_UNSUPPORTED: ${path}`);
     if (flags & 0x1) throw new Error(`ZIP_ENCRYPTED: ${path}`);
+    if (flags & 0x8) throw new Error(`ZIP_DATA_DESCRIPTOR_UNSUPPORTED: ${path}`);
     if (csize === MAX32 || usize === MAX32 || localOffset === MAX32) throw new Error(`ZIP_ZIP64_UNSUPPORTED: ${path}`);
-    if (buf.readUInt32LE(localOffset) !== SIG_LOCAL) throw new Error(`ZIP_BAD_LOCAL_HEADER: ${path}`);
+    if (localOffset + 30 > cdOffset || buf.readUInt32LE(localOffset) !== SIG_LOCAL) throw new Error(`ZIP_BAD_LOCAL_HEADER: ${path}`);
+    const lflags = buf.readUInt16LE(localOffset + 6);
+    const lmethod = buf.readUInt16LE(localOffset + 8);
+    const lcrc = buf.readUInt32LE(localOffset + 14);
+    const lcsize = buf.readUInt32LE(localOffset + 18);
+    const lusize = buf.readUInt32LE(localOffset + 22);
     const lnlen = buf.readUInt16LE(localOffset + 26);
     const lxlen = buf.readUInt16LE(localOffset + 28);
+    const lname = buf.subarray(localOffset + 30, localOffset + 30 + lnlen);
+    const mismatches = [];
+    if (!lname.equals(nameBytes)) mismatches.push("name");
+    if (lflags !== flags) mismatches.push("flags");
+    if (lmethod !== method) mismatches.push("method");
+    if (lcrc !== crc) mismatches.push("crc");
+    if (lcsize !== csize) mismatches.push("compressedSize");
+    if (lusize !== usize) mismatches.push("size");
+    if (mismatches.length) throw new Error(`ZIP_LOCAL_CENTRAL_MISMATCH: ${path} (${mismatches.join(", ")})`);
     const start = localOffset + 30 + lnlen + lxlen;
-    const body = buf.subarray(start, start + csize);
+    const end = start + csize;
+    if (end > cdOffset) throw new Error(`ZIP_ENTRY_BOUNDS: ${path}`);
+    spans.push({ path, from: localOffset, to: end });
+    const body = buf.subarray(start, end);
     let data;
     if (method === 0) data = Buffer.from(body);
     else if (method === 8) {
@@ -136,5 +173,15 @@ export function readZip(buf) {
     if (crc32(data) !== crc) throw new Error(`ZIP_CRC_MISMATCH: ${path}`);
     out.push({ path, data });
   }
+  if (p !== eocd) throw new Error("ZIP_CENTRAL_DIRECTORY_BOUNDS: el directorio central no ocupa exactamente cdSize");
+  // Sin solapamientos ni huecos: las entradas locales cubren [0, cdOffset).
+  spans.sort((a, b) => a.from - b.from);
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.from < cursor) throw new Error(`ZIP_OVERLAPPING_ENTRIES: ${span.path}`);
+    if (span.from > cursor) throw new Error(`ZIP_UNACCOUNTED_BYTES before ${span.path}`);
+    cursor = span.to;
+  }
+  if (cursor !== cdOffset) throw new Error("ZIP_UNACCOUNTED_BYTES before central directory");
   return out;
 }

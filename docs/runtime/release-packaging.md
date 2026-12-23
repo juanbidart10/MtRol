@@ -34,3 +34,34 @@ Referencia (no es un candidato de release): `develop@17d0f18` → 484 archivos, 
 
 ## Pruebas
 `tests/release-package-contents.test.mjs` (D12-01..12) corre en CI con `npm test`. Valida la política sobre el árbol real de `HEAD` y cubre, con repositorios temporales: archivo sobrante, recurso ausente, ZIP anidado, duplicado, contenido divergente, ruta insegura, cambios del working tree ignorados, reproducibilidad, no sobrescritura, falla cerrada sin ZIP y symlink.
+
+## R2 — correcciones de la QA de Codex sobre d2c2476
+
+**D12-F01, dependencias runtime.** La validación ya no depende del árbol del propio commit. Antes de escribir el ZIP, el paquete se valida por contenido:
+- `tools/release/required-runtime-files.json` es el inventario nominal independiente: los 37 assets del Astrolabio con su ruta y su SHA-256, tomados de develop@17d0f18. Un asset ausente da `REQUIRED_NOMINAL_MISSING` y uno sustituido da `REQUIRED_NOMINAL_MISMATCH`. Un cambio aprobado de esos assets tiene que actualizar este archivo en el mismo PR.
+- Grafo de módulos ES desde `system.json.esmodules`: cubre imports estáticos, `export … from` e `import("…")` literales. Un destino local ausente da `MODULE_REFERENCE_MISSING`.
+- Cadena de `@import` CSS desde `system.json.styles`. Un destino ausente da `STYLE_REFERENCE_MISSING`.
+- Referencias a `systems/<id>/…` en JS y CSS, sean literales o con el id interpolado (`systems/${game.system.id}/templates/…`). En las plantillas se revisan `src`, `href`, `data-src`, `poster`, los parciales `{{> "…"}}` y `url()`. Un destino ausente da `RUNTIME_REFERENCE_MISSING`. Un `placeholder` o un texto de ejemplo no cuenta como dependencia.
+- Límite declarado: las rutas armadas en tiempo de ejecución con más de una interpolación no se pueden ver estáticamente.
+- Por esta validación entra en el paquete `mt emblem signature.png`, de la raíz. `templates/actors/personaje-sheet.html` lo carga por `src` y antes faltaba en el ZIP.
+
+**D12-F02, coherencia estructural del ZIP.** `readZip` comprueba:
+- EOCD sin bytes sobrantes y directorio central contiguo dentro de sus límites (`cdOffset + cdSize == EOCD`).
+- Que la cabecera local coincida con el directorio central en nombre, flags, método, CRC y tamaños.
+- Que no haya data descriptors, ZIP64, cifrado, solapamientos ni bytes sin cuenta.
+
+Cualquier divergencia da un error de integridad explícito: `ZIP_UNREADABLE` con el detalle (`ZIP_LOCAL_CENTRAL_MISMATCH`, `ZIP_CENTRAL_DIRECTORY_BOUNDS`, `ZIP_TRAILING_BYTES` o `ZIP_UNACCOUNTED_BYTES`).
+
+**D12-F03, SHA inmutable.** La CLI trabaja por defecto en `--mode release`. En ese modo, `--sha` exige un SHA completo de 40 caracteres hex en minúsculas que resuelva a sí mismo; si no, falla con `PACKAGE_REF_NOT_IMMUTABLE` y exit 2. `--mode dev` acepta refs móviles, pero el inventario queda con `certifiable: false`. El inventario registra `requestedRef` y el `commit` resuelto.
+
+**D12-F04, builder fijado.** El inventario (schema 2) registra:
+- `builder.commit` y `builder.toolsTree` (el árbol de `tools/release`).
+- `builder.clean`.
+- `builder.node`.
+- `builder.policy`, con el SHA-256 del manifiesto y del inventario nominal, y `builder.policySha256`.
+
+El modo release rechaza un builder con cambios o archivos sin seguimiento en `tools/release` (`PACKAGE_BUILDER_DIRTY`) y rechaza `--manifest` (`PACKAGE_MANIFEST_OVERRIDE`). `compare --a inv1.json --b inv2.json` declara dos builds equivalentes solo si coinciden el commit, la política, el árbol del builder, la versión de Node y el digest del ZIP.
+
+**D12-F05.** El symlink se crea como entrada `120000` en el índice de git, sin symlink del sistema operativo, así que la prueba corre en cualquier plataforma (R2-14). D12-12 queda como estaba.
+
+Pruebas: `tests/release-package-r2.test.mjs` (R2-01 a R2-14, 30 casos).

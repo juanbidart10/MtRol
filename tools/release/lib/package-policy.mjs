@@ -2,6 +2,7 @@
 // Sin dependencias npm ni imports de scripts/ (Node 22). Sólo lectura de git.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // Rutas que nunca pueden distribuirse, aunque el manifiesto las incluyera.
 // El filtro de HTML es por ruta, nunca por extensión: las plantillas
@@ -25,22 +26,49 @@ function compile(patterns) {
 }
 
 export function loadPackageManifest(path) {
-  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  const raw = readFileSync(path);
+  const manifest = JSON.parse(raw.toString("utf8"));
   if (manifest?.schema !== 1) throw new Error(`PACKAGE_MANIFEST_SCHEMA: se esperaba schema 1 en ${path}`);
   if (!Array.isArray(manifest.include) || manifest.include.length === 0) throw new Error("PACKAGE_MANIFEST_INCLUDE: include vacío");
   if (!Array.isArray(manifest.exclude)) throw new Error("PACKAGE_MANIFEST_EXCLUDE: exclude debe ser una lista");
+  // D12-F01: inventario nominal independiente (ruta + SHA-256).
+  const files = [{ path, bytes: raw }];
+  if (manifest.required?.nominalFile) {
+    const nominalPath = join(dirname(path), manifest.required.nominalFile);
+    const nominalRaw = readFileSync(nominalPath);
+    const nominal = JSON.parse(nominalRaw.toString("utf8"));
+    if (nominal?.schema !== 1 || !Array.isArray(nominal.files) || nominal.files.length === 0) {
+      throw new Error(`PACKAGE_NOMINAL_SCHEMA: inventario nominal inválido en ${nominalPath}`);
+    }
+    manifest.required.nominal = nominal.files;
+    files.push({ path: nominalPath, bytes: nominalRaw });
+  }
+  // D12-F04: identidad de la política efectiva (manifiesto + inventario nominal).
+  Object.defineProperty(manifest, "policyFiles", { value: files, enumerable: false });
   return manifest;
 }
 
-/** Resuelve una referencia a un SHA de commit completo. */
-export function resolveCommit(repo, ref) {
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * Resuelve una referencia a un SHA de commit completo.
+ * D12-F03: por defecto sólo acepta un SHA completo de 40 hex (inmutable) y
+ * exige que resuelva exactamente a sí mismo. `allowRef: true` acepta ramas,
+ * HEAD o SHA abreviados para desarrollo; esos builds no son certificables.
+ */
+export function resolveCommit(repo, ref, { allowRef = false } = {}) {
   if (typeof ref !== "string" || ref.length === 0) throw new Error("PACKAGE_REF_REQUIRED: falta --sha");
-  return execFileSync("git", ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], { cwd: repo, encoding: "utf8" }).trim();
+  if (!allowRef && !FULL_SHA.test(ref)) {
+    throw new Error(`PACKAGE_REF_NOT_IMMUTABLE: --sha exige un SHA completo de 40 caracteres hex en minúsculas (recibido: ${ref})`);
+  }
+  const commit = execFileSync("git", ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], { cwd: repo, encoding: "utf8" }).trim();
+  if (!allowRef && commit !== ref) throw new Error(`PACKAGE_REF_NOT_IMMUTABLE: ${ref} resuelve a ${commit}`);
+  return commit;
 }
 
 /** Lista el árbol completo de un commit (no el working tree). */
-export function listCommitTree(repo, ref) {
-  const commit = resolveCommit(repo, ref);
+export function listCommitTree(repo, ref, { allowRef = true } = {}) {
+  const commit = resolveCommit(repo, ref, { allowRef });
   const raw = execFileSync("git", ["ls-tree", "-r", "-z", "--full-tree", commit], { cwd: repo, maxBuffer: 64 * 1024 * 1024 });
   const entries = [];
   for (const record of raw.toString("utf8").split("\0")) {
