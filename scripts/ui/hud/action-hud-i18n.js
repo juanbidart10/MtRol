@@ -116,6 +116,7 @@ export const ACTION_HUD_I18N_FALLBACK = Object.freeze({
   "MTROL.ActionHud.Keybinding.NextBank": "MT Action HUD | Banco siguiente",
   "MTROL.ActionHud.Keybinding.Toggle": "MT Action HUD | Mostrar u ocultar",
   "MTROL.ActionHud.UI.DragHud": "Arrastrar HUD",
+  "MTROL.ActionHud.UI.DragHudKeyboard": "Mover HUD: flechas para desplazar (Mayús = paso fino), Enter para guardar, Escape para cancelar",
   "MTROL.ActionHud.UI.Banks": "Bancos",
   "MTROL.ActionHud.UI.PrevBank": "Banco anterior",
   "MTROL.ActionHud.UI.NextBank": "Banco siguiente",

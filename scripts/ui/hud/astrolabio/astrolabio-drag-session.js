@@ -16,6 +16,27 @@ import {
 export const ASTROLABIO_DRAG_CLICK_THRESHOLD = 3;
 export const ASTROLABIO_DRAG_POSITION_FIELDS = Object.freeze(["x", "y"]);
 
+/** T28: paso del asa por teclado en px CSS (Shift = fino). Ambos superan el umbral de clic. */
+export const ASTROLABIO_KEYBOARD_DRAG_STEP = Object.freeze({ normal: 16, fine: 4 });
+
+/**
+ * Traduce una tecla del asa a una acción del gesto. Pura.
+ * @returns {{move:{dx:number,dy:number}} | {commit:true} | {cancel:true} | null}
+ */
+export function astrolabioKeyboardDragAction(key, { shiftKey = false } = {}) {
+  const step = shiftKey ? ASTROLABIO_KEYBOARD_DRAG_STEP.fine : ASTROLABIO_KEYBOARD_DRAG_STEP.normal;
+  switch (key) {
+    case "ArrowLeft": return { move: { dx: -step, dy: 0 } };
+    case "ArrowRight": return { move: { dx: step, dy: 0 } };
+    case "ArrowUp": return { move: { dx: 0, dy: -step } };
+    case "ArrowDown": return { move: { dx: 0, dy: step } };
+    case "Enter":
+    case " ": return { commit: true };
+    case "Escape": return { cancel: true };
+    default: return null;
+  }
+}
+
 const sameValue = (a, b) => Object.is(a, b);
 
 /**

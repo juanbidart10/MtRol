@@ -148,6 +148,7 @@
       },
       "UI": {
         "DragHud": "Drag HUD",
+        "DragHudKeyboard": "Move HUD: arrow keys to move (Shift = fine step), Enter to save, Escape to cancel",
         "Banks": "Banks",
         "PrevBank": "Previous bank",
         "NextBank": "Next bank",

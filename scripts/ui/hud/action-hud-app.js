@@ -2,7 +2,7 @@
 import { createActionHudTooltipPresenter } from "./action-hud-tooltip.js";
 import { ACTION_HUD_DRAG_TYPES } from "./action-hud-model.js";
 import { computeAstrolabioPlacement } from "./astrolabio/astrolabio-placement.js";
-import { createAstrolabioDragSession } from "./astrolabio/astrolabio-drag-session.js";
+import { astrolabioKeyboardDragAction, createAstrolabioDragSession } from "./astrolabio/astrolabio-drag-session.js";
 import { astrolabioSvgInstanceSuffix, instantiateAstrolabioSvg } from "./astrolabio/astrolabio-svg.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -299,6 +299,39 @@ export class MtrolActionHudApp extends ApplicationClass {
       handle.addEventListener("pointercancel", cancel);
       handle.addEventListener("lostpointercapture", lost);
       this.#dragCleanup = detach;
+    });
+    // Fase 3B · T28: alternativa por teclado al arrastre. Puntero virtual: flechas previsualizan, Enter/Espacio
+    // confirman con la misma relectura y escritura única, Escape o perder el foco cancelan (0 escrituras).
+    const KEYBOARD = "keyboard";
+    let virtual = null;
+    handle.addEventListener("keydown", event => {
+      const action = astrolabioKeyboardDragAction(event.key, { shiftKey: event.shiftKey === true });
+      if (!action) return;
+      const active = this.#drag.state === "dragging" && virtual !== null;
+      if (action.move) {
+        if (!active) {
+          virtual = { pointerId: KEYBOARD, clientX: 0, clientY: 0 };
+          if (!this.#drag.start(virtual)) { virtual = null; return; }
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        virtual.clientX += action.move.dx;
+        virtual.clientY += action.move.dy;
+        this.#drag.move(virtual);
+        return;
+      }
+      if (!active) return; // Enter/Escape sin gesto: comportamiento de Foundry intacto
+      event.preventDefault();
+      event.stopPropagation();
+      const point = { ...virtual };
+      virtual = null;
+      if (action.commit) void this.#drag.end(point);
+      else this.#drag.cancel("KEYBOARD_ESCAPE");
+    });
+    handle.addEventListener("blur", () => {
+      if (virtual === null) return;
+      virtual = null;
+      this.#drag.cancel("BLUR");
     });
   }
 

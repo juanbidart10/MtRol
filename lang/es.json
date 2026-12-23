@@ -148,6 +148,7 @@
       },
       "UI": {
         "DragHud": "Arrastrar HUD",
+        "DragHudKeyboard": "Mover HUD: flechas para desplazar (Mayús = paso fino), Enter para guardar, Escape para cancelar",
         "Banks": "Bancos",
         "PrevBank": "Banco anterior",
         "NextBank": "Banco siguiente",

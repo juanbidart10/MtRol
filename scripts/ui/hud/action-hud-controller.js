@@ -86,6 +86,7 @@ const themeOverrideLabel = value => hudLocalize(value === "auto" ? ACTION_HUD_TH
 function buildLabels() {
   return {
     dragHud: hudLocalize("MTROL.ActionHud.UI.DragHud"),
+    dragHudKeyboard: hudLocalize("MTROL.ActionHud.UI.DragHudKeyboard"),
     banks: hudLocalize("MTROL.ActionHud.UI.Banks"),
     prevBank: hudLocalize("MTROL.ActionHud.UI.PrevBank"),
     nextBank: hudLocalize("MTROL.ActionHud.UI.NextBank"),
