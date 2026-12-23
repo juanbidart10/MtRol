@@ -164,6 +164,9 @@ export async function grantAwakeningSlotAuthoritative(payload = {}, {
   const unexpected = Object.keys(payload).filter(key => !allowed.has(key));
   if (unexpected.length) throw new Error(`Payload de Despertar inválido: ${unexpected.join(", ")}.`);
   const user = assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
+  // P1-E4A-04: el Primary se fija al recibir el pedido; si cambia mientras
+  // espera o antes de enviar la escritura, este cliente ya no escribe.
+  const authority = liveAuthorityScope();
   const actor = trustedActor?.uuid === payload.actorUuid
     ? trustedActor
     : await fromUuid(String(payload.actorUuid ?? ""));
@@ -190,6 +193,7 @@ export async function grantAwakeningSlotAuthoritative(payload = {}, {
     }
   }, async (canonicalActor, { beforeWrite, checkpoint }) => {
     assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
+    authority.assert();
     const state = getAwakeningState(canonicalActor);
     // Sólo cuentan los cupos válidos: uno racial de otra Raza no bloquea al GM.
     if (state.validSlots >= state.capacity) {
@@ -211,11 +215,25 @@ export async function grantAwakeningSlotAuthoritative(payload = {}, {
     await beforeWrite();
     // Intención durable antes del efecto.
     await checkpoint(AWAKENING_GRANT_INTENT, { grantId, source, before: persisted.length });
-    // Frontera inmediata: sin esperas entre esta lectura y el envío.
-    assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
-    const updateResult = await canonicalActor.update({
-      "system.awakening.grants": [...persisted, grant]
-    }, { [AWAKENING_INTERNAL_UPDATE_OPTION]: true });
+    let dispatched = false;
+    let updateResult;
+    try {
+      updateResult = await authoritativeWrite(authority, "awakening:grant", () => {
+        // Frontera inmediata: sin esperas entre estas lecturas y el envío.
+        assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
+        dispatched = true;
+        return canonicalActor.update({
+          "system.awakening.grants": [...persisted, grant]
+        }, { [AWAKENING_INTERNAL_UPDATE_OPTION]: true });
+      });
+    } catch (error) {
+      // Autoridad o permiso perdidos antes del envío: sin efecto, el recibo
+      // no bloquea al Primary siguiente. Después del envío: en revisión.
+      if (!dispatched && (isAuthorityLoss(error) || error?.reasonCode === "AWAKENING_FORBIDDEN")) {
+        error.transactionRolledBack = true;
+      }
+      throw error;
+    }
     // P1-E4A-02: confirmar el efecto persistido antes de emitir un éxito.
     if (!grantPersisted(canonicalActor)) {
       const unchanged = array(canonicalActor.system?.awakening?.grants).length === persisted.length;
@@ -387,6 +405,7 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
     }
   }, async (canonicalActor, { beforeWrite, checkpoint }) => {
     assertRequesterIsGM(requestingUserId, SELECTION_FORBIDDEN);
+    authority.assert();
     const plan = planSelectionUpdate(canonicalActor, request, user.id);
     const before = awakeningSelectionsFingerprint(canonicalActor.system?.awakening?.selections);
     const planned = awakeningSelectionsFingerprint(plan.selections);
@@ -415,7 +434,9 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
       // Autoridad perdida antes de enviar la escritura: no hubo efecto y el
       // recibo no debe bloquear al personaje para el Primary siguiente.
       // Una excepción después del envío es ambigua y queda en revisión.
-      if (!dispatched && isAuthorityLoss(error)) error.transactionRolledBack = true;
+      if (!dispatched && (isAuthorityLoss(error) || error?.reasonCode === "AWAKENING_FORBIDDEN")) {
+        error.transactionRolledBack = true;
+      }
       throw error;
     }
     // P1-E4A-01: confirmar el efecto persistido antes de emitir un éxito.
