@@ -62,7 +62,7 @@ function participant(key, actorUuid) {
   };
 }
 
-function storeFixture(repository = new TradeRuntimeRepository()) {
+function storeFixture(repository = new TradeRuntimeRepository({ isolatedTestDouble: true })) {
   const quantities = new Map();
   const store = new TradeSessionStore({
     idFactory: () => `trade-${++nextId}`,
@@ -100,7 +100,7 @@ async function createAccepted(fx, suffix = "one") {
 test.beforeEach(resetRuntime);
 
 test("runtime Trade world-scoped conserva revisión monotónica y receipts", async () => {
-  const repository = new TradeRuntimeRepository();
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true });
   const scope = createReceiptScope(repository, repository.target, "phase4b-runtime");
   let effects = 0;
   const execute = () => receiptStore.execute(scope, {
@@ -110,7 +110,7 @@ test("runtime Trade world-scoped conserva revisión monotónica y receipts", asy
   assert.deepEqual(await execute(), { ok: true, effects: 1 });
   assert.deepEqual(await execute(), { ok: true, effects: 1 });
   assert.equal(effects, 1);
-  assert.ok(new TradeRuntimeRepository().read().revision >= 2);
+  assert.ok(new TradeRuntimeRepository({ isolatedTestDouble: true }).read().revision >= 2);
 });
 
 test("fallo real al leer runtime Trade aborta y no degrada a fallback RAM-only", () => {
@@ -144,7 +144,7 @@ test("F5 hidrata sesión, índice por Actor, oferta y reserva desde persistencia
     operationId: "offer-f5"
   });
 
-  const second = storeFixture(new TradeRuntimeRepository());
+  const second = storeFixture(new TradeRuntimeRepository({ isolatedTestDouble: true }));
   await second.store.hydrateFromPersistence();
   assert.equal(second.store.getSession(session.id).offers.participantA[0].quantity, 3);
   assert.equal(second.store.getReservedQuantity("Actor.a-f5", { itemUuid, itemId: "stack" }), 3);

@@ -27,7 +27,7 @@ test("G0 characterization: GM anterior puede escribir después de recovery del n
   const writes = [];
   function client(user) {
     const authority = new AuthorityService({ getUsers: () => users, getCurrentUser: () => user });
-    const repository = new TradeRuntimeRepository();
+    const repository = new TradeRuntimeRepository({ isolatedTestDouble: true });
     const store = new ReceiptStore({ repository });
     const coordinator = new TransactionCoordinator({ combatReceiptStore: store });
     const scope = { receiptScope: createReceiptScope(repository, repository.target, "handoff-test") };
@@ -81,7 +81,7 @@ test("G0 fencing local bloquea el siguiente efecto y checkpoint tras handoff", a
   const users = [{ id: "a", isGM: true, active: true }, { id: "b", isGM: true, active: false }];
   globalThis.game = { settings: { get: () => structuredClone(persisted), set: async (_n, _k, v) => { persisted = structuredClone(v); } } };
   const authority = new AuthorityService({ getUsers: () => users, getCurrentUser: () => users[0] });
-  const repository = new TradeRuntimeRepository();
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true });
   const store = new ReceiptStore({ repository });
   const coordinator = new TransactionCoordinator({ combatReceiptStore: store, authority });
   const scope = { receiptScope: createReceiptScope(repository, repository.target, "fence-test") };
@@ -114,7 +114,7 @@ test("G0 fencing local no ejecuta compensación ciega y retry conserva idempoten
   const users = [{ id: "a", isGM: true, active: true }, { id: "b", isGM: true, active: false }];
   globalThis.game = { settings: { get: () => structuredClone(persisted), set: async (_n, _k, v) => { persisted = structuredClone(v); } } };
   const authority = new AuthorityService({ getUsers: () => users, getCurrentUser: () => users[0] });
-  const repository = new TradeRuntimeRepository();
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true });
   const store = new ReceiptStore({ repository });
   const coordinator = new TransactionCoordinator({ combatReceiptStore: store, authority });
   const scope = { receiptScope: createReceiptScope(repository, repository.target, "fence-retry") };
