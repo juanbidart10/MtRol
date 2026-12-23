@@ -33,6 +33,7 @@ globalThis.foundry = { utils: {
 class FakeRoll {
   constructor(formula) { this.formula = formula; this.total = null; this.dice = []; }
   async evaluate() {
+    if (state.dead) throw new Error("CLIENT_GONE");
     state.rolled += 1;
     await state.beforeRoll?.();
     const total = state.rolls.shift();
@@ -112,6 +113,10 @@ const [actions, damage, turn, foundation, receipts, cache] = await Promise.all([
   import("../../scripts/actions/pending-action-cache.js")
 ]);
 export { actions, damage, turn, foundation };
+foundation.recoveryCoordinator.configure({
+  hydrateCache: actions.hydratePendingActionsFromRuntime,
+  recoverPresentation: actions.recoverPendingActionPresentation
+});
 
 function createItem(id, system) {
   const item = { id, uuid: `Item.${id}`, name: id, type: "competencia", flags: {},

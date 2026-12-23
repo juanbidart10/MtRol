@@ -1,4 +1,11 @@
 import { hasConsolidatedOpposition } from "../actions/action-lifecycle-evidence.js";
+import {
+  getOpenResponseAttempt,
+  hasExternalCost,
+  markResponseReview,
+  reopenForLateEvidence,
+  RESPONSE_ACTIVATION_COMMAND
+} from "../actions/response-attempt.js";
 import { getReceiptFromRuntime } from "./receipt-store.js";
 import { AuthorityBoundaryError } from "../core/authority-service.js";
 import { isAuthorityLoss } from "./transaction-coordinator.js";
@@ -75,6 +82,7 @@ export class RecoveryCoordinator {
     this.logger = logger;
     this.hydrateCache = null;
     this.recoverPresentation = null;
+    this.isTransactionInFlight = () => false;
     // R3: reconciliadores de dominio para receipts de Actor (command exacto).
     this.actorReconcilers = new Map();
   }
@@ -138,6 +146,8 @@ export class RecoveryCoordinator {
       // que se une a la operación viva en curso). Marcarlo aquí degradaba un
       // movimiento VIVO (esperando POSITION_SYNC) a recovery-required huérfano.
       if (!/^(?:(?:damage|resource|consumable|state|orb)\.|opposition\.(?:activation|response-activation)$)/.test(String(receipt?.command ?? ""))) continue;
+      if (receipt.command === RESPONSE_ACTIVATION_COMMAND &&
+          this.isTransactionInFlight(target, receipt.transactionId)) continue;
       if (receipt.status === "applied" && receipt.result) {
         guard();
         await store.complete(target, receipt.transactionId, receipt.result, guarded);
@@ -247,6 +257,13 @@ export class RecoveryCoordinator {
     return { recovered: true, completedIds, requiredIds };
   }
 
+  // FG-H12: `isTransactionInFlight(target, transactionId)` evita revisar una
+  // respuesta que este mismo cliente todavía ejecuta.
+  trackInFlight(isTransactionInFlight) {
+    this.isTransactionInFlight = isTransactionInFlight;
+    return this;
+  }
+
   configure({ hydrateCache = null, recoverPresentation = null } = {}) {
     this.hydrateCache = hydrateCache;
     this.recoverPresentation = recoverPresentation;
@@ -301,9 +318,25 @@ export class RecoveryCoordinator {
     const recoveredIds = new Set();
     const requiredIds = new Set();
     const waitingIds = new Set();
+    const otherRuntimes = Array.from(globalThis.game?.combats?.values?.() ?? [])
+      .filter(other => other !== combat).map(other => this.repository.read(other));
     const mutation = await this.repository.mutate(combat, draft => {
       for (const [id, pendingAction] of Object.entries(draft.pendingActions)) {
         if (!pendingAction || typeof pendingAction !== "object") continue;
+        // FG-H12: una respuesta interrumpida sólo se clasifica. Ninguna se
+        // libera por falta de evidencia: el escritor anterior puede seguir vivo.
+        const response = getOpenResponseAttempt(pendingAction, draft);
+        if (response && this.isTransactionInFlight(combat, response.attemptId)) continue;
+        const responseOptions = {
+          currentUserId: globalThis.game?.user?.id ?? null,
+          externalCost: Boolean(response) && hasExternalCost(pendingAction, draft, otherRuntimes),
+          ...(hasConsolidatedOpposition(pendingAction, draft) ? {} : { reason: "activation-not-consolidated" })
+        };
+        if (reopenForLateEvidence(pendingAction, draft, responseOptions) ||
+            markResponseReview(pendingAction, draft, responseOptions)) {
+          requiredIds.add(id);
+          continue;
+        }
         if (["waiting-defense", "resolving"].includes(pendingAction.status) ||
             (pendingAction.status === "resolved" && pendingAction.damage?.available === true)) {
           if (!hasConsolidatedOpposition(pendingAction, draft)) {
@@ -349,7 +382,9 @@ export class RecoveryCoordinator {
         if (["resolved", "cancelled"].includes(pendingAction.status)) {
           const interrupted = Object.values(draft.receipts).find(receipt =>
             receipt?.pendingActionId === id &&
-            ["processing", "failed"].includes(receipt.status)
+            ["processing", "failed"].includes(receipt.status) &&
+            // Un rechazo previo a efectos no deja nada que revisar.
+            !(receipt.command === RESPONSE_ACTIVATION_COMMAND && receipt.failureSafety === "no-effects")
           ) ?? null;
           if (interrupted) {
             pendingAction.previousStatus = pendingAction.status;

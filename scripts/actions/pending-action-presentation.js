@@ -6,6 +6,7 @@ import {
 import { authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
 
 export const REACTION_MOVEMENT_ACTION = "mtrol-close-reaction-movement";
+export const RESPONSE_DECISION_ACTION = "mtrol-response-decision";
 
 export function escapeHTML(value) {
   return foundry.utils.escapeHTML(String(value ?? ""));
@@ -65,6 +66,46 @@ const CONSEQUENCE_LABELS = { damage: "Daño", movement: "Movimiento", defense: "
   utility: "Utilidad", state: "Estado", control: "Control", none: "Sin consecuencia" };
 const MODE_LABELS = { attack: "Ataque", movement: "Movimiento", "recover-mp": "Recuperar MP",
   "astral-projection": "Proyección astral" };
+
+const REVIEW_LABELS = {
+  NO_EFFECTS: "No hay registro de débito ni de tirada.",
+  DEBIT_AMBIGUOUS: "No se pudo confirmar si el MP se cobró.",
+  DEBITED_NOT_ROLLED: "El MP se cobró y no hay registro de tirada.",
+  ROLL_AMBIGUOUS: "La tirada empezó y su resultado no quedó registrado.",
+  ROLL_DURABLE: "La tirada quedó registrada y se conserva.",
+  RESOLUTION_AMBIGUOUS: "Se interrumpió mientras se resolvía; puede haber efectos aplicados.",
+  RESOLVED_DURABLE: "El resultado quedó registrado completo."
+};
+const DECISION_LABELS = { resume: "CONTINUAR", reroll: "AUTORIZAR NUEVA TIRADA", cancel: "CANCELAR OPOSICIÓN" };
+const MP_LABELS = { debited: "MP COBRADO", "not-debited": "MP NO COBRADO" };
+
+function buildDecisionButton(pendingAction, { generation, decision, mpDecision = null, confirmStop = false }) {
+  const label = [DECISION_LABELS[decision], mpDecision ? MP_LABELS[mpDecision] : null,
+    confirmStop ? "CONFIRMO QUE EL GM ANTERIOR SE DETUVO" : null].filter(Boolean).join(" · ");
+  return `<button type="button" data-action="${RESPONSE_DECISION_ACTION}" data-pending-action-id="${escapeHTML(pendingAction.id)}"
+    data-decision="${decision}" data-generation="${escapeHTML(generation)}" data-mp-decision="${mpDecision ?? ""}"
+    data-previous-stopped="${confirmStop}">${label}</button>`;
+}
+
+// FG-H12: los botones sólo quedan activos para el Primary GM (ver el handler).
+function buildResponseReview(pendingAction) {
+  const review = pendingAction.responseReview;
+  const attempt = pendingAction.responseAttempt;
+  if (pendingAction.status === "waiting-defense" && attempt?.state === "authorized") {
+    return attempt.durableRoll
+      ? `<p>El GM autorizó retomar la respuesta con la tirada registrada.</p>${buildDecisionButton(pendingAction,
+          { generation: Number(attempt.generation) - 1, decision: "resume" })}`
+      : `<p>El GM autorizó retomar la respuesta con la misma habilidad.${attempt.paid ? " El MP ya está cobrado." : ""}</p>`;
+  }
+  if (pendingAction.status !== "recovery-required" || !review) return "";
+  const mpOptions = review.needsMpDecision ? Object.keys(MP_LABELS) : [null];
+  const buttons = review.allowed.flatMap(decision => mpOptions.map(mpDecision => buildDecisionButton(pendingAction, {
+    generation: review.generation, decision, mpDecision, confirmStop: review.needsStopConfirmation
+  })));
+  return `<p>Respuesta interrumpida. ${REVIEW_LABELS[review.classification] ?? ""} No se repite nada automáticamente.</p>
+    ${review.needsStopConfirmation ? "<p>No consta que el GM que la ejecutaba se haya detenido. Verificalo antes de decidir.</p>" : ""}
+    ${buttons.join("\n")}`;
+}
 
 export function buildResolutionContent(pendingAction, result = pendingAction.result, rollsHTML = "") {
   const p = pendingAction;
@@ -137,7 +178,7 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     <p><strong>${escapeHTML(source)} — ${escapeHTML(p.sourceItemName)}</strong><br>Resultado: ${escapeHTML(p.attackerRoll?.total ?? "—")}
     ${p.declaredMode ? `<br>Modo: ${escapeHTML(MODE_LABELS[p.declaredMode] ?? "Modo declarado")}` : ""}
     <br>Consecuencia configurada: ${escapeHTML(CONSEQUENCE_LABELS[p.resolutionResult] ?? "Resultado aplicado")}</p>
-    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${damageClosePending}${shield}${closed}</div>`;
+    ${response}${waiting}${buildResponseReview(p)}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${damageClosePending}${shield}${closed}</div>`;
 }
 
 function appendRestoredRollEntries(entries, serializedRolls, label) {

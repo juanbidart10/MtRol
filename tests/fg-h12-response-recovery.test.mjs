@@ -1,6 +1,7 @@
 // FG-H12 — Recuperación segura de respuestas de oposición interrumpidas.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { encodeReceiptKey } from "../scripts/runtime/receipt-store.js";
 import { actions, combat, forgetLocalOperations, foundation, mpOf, openOpposition, receiptOf, relieve, reload, runtime, state, turn, users } from "./helpers/opposition-response-fixture.mjs";
 
 const code = reasonCode => error => {
@@ -242,6 +243,32 @@ test("oposición legacy: un recibo de respuesta abierto protege aunque no exista
     assert.equal(mpOf(f.defender), 5);
     assert.equal(f.persisted().status, "resolved");
   }
+});
+
+test("sin un único intento reconstruible sólo se puede cancelar: recibos múltiples o débito en otro combate", async t => {
+  const f = await openOpposition(t);
+  await f.interrupt("response-cost");
+  delete f.persisted().responseAttempt;
+  const second = structuredClone(f.activation("r1"));
+  second.transactionId = "r2:activation";
+  second.checkpoints["response-cost"].costTransactionId = "r2:activation:mp";
+  runtime().receipts[encodeReceiptKey("r2:activation")] = second;
+  await f.recover();
+  assert.deepEqual(f.persisted().responseReview.allowed, ["cancel"]);
+  await f.decide({ decision: "cancel", previousAuthorityStopped: true });
+  assert.equal(f.activation("r1").status, "completed");
+  assert.equal(f.activation("r2").status, "completed");
+
+  const g = await openOpposition(t);
+  await g.interrupt("response-cost");
+  const key = encodeReceiptKey("r1:activation:mp");
+  const other = { id: "other-combat", flags: { mtrol: { runtime: { receipts: { [key]: runtime().receipts[key] } } } } };
+  delete runtime().receipts[key];
+  game.combats.set(other.id, other);
+  t.after(() => game.combats.delete(other.id));
+  await g.recover();
+  assert.deepEqual(g.persisted().responseReview.allowed, ["cancel"]);
+  await assert.rejects(g.decide({ decision: "resume" }), code("RESPONSE_DECISION_NOT_ALLOWED"));
 });
 
 test("relevo: ausencia de response-roll-intent no libera; exige confirmar que el Primary anterior paró", async t => {
