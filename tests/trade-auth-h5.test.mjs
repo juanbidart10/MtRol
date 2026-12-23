@@ -1,0 +1,494 @@
+// TRADE-AUTH-01 (H5): un GM obsoleto no sobrescribe `tradeRuntime` por ninguno
+// de los escritores Trade (sesiones, marcador de recovery, receipts).
+//
+// Dos clientes: A (`z-gm`, módulo real) y B (`a-gm`, segunda instancia del
+// módulo de autoridad Trade, con su propia memoria y epoch). Comparten el valor
+// durable de la setting. `game.user` se conmuta con `as()`; no hay servidor
+// Foundry ni CAS, igual que en el contrato real.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { setAuthorityWriteProbe } from "../scripts/runtime/authority-boundary.js";
+
+let randomId = 0;
+globalThis.foundry = {
+  utils: {
+    duplicate: value => structuredClone(value),
+    deepClone: value => structuredClone(value),
+    randomID: () => `h5-${++randomId}`
+  }
+};
+
+const gmA = { id: "z-gm", isGM: true, active: true };
+const gmB = { id: "a-gm", isGM: true, active: false };
+const playerA = { id: "player-a", isGM: false, active: true };
+const playerB = { id: "player-b", isGM: false, active: true };
+const users = [gmA, gmB, playerA, playerB];
+users.get = id => users.find(user => user.id === id) ?? null;
+
+let persisted;
+let sets = [];
+let relayed = false;
+let onSet = null;
+let onGet = null;
+let onUuid = null;
+let actorWrites = [];
+
+globalThis.game = {
+  user: gmA,
+  users,
+  socket: { emit() {} },
+  settings: {
+    get() { onGet?.(); return structuredClone(persisted); },
+    async set(_scope, _key, value) {
+      sets.push({ by: game.user.id, relayed });
+      persisted = structuredClone(value);
+      await onSet?.(value);
+    }
+  }
+};
+globalThis.CONST = { GRID_TYPES: { SQUARE: 1 } };
+globalThis.canvas = { grid: { type: 1, size: 100 } };
+
+function makeItem(parent, source, id) {
+  const system = structuredClone(source.system);
+  return {
+    id, uuid: `${parent.uuid}.Item.${id}`, name: source.name, img: "i.webp", type: "objeto",
+    parent, system, flags: structuredClone(source.flags ?? {}), _source: { system: structuredClone(system) },
+    toObject() { return { _id: id, name: this.name, img: this.img, type: this.type, system: structuredClone(this.system), flags: structuredClone(this.flags) }; }
+  };
+}
+
+let created = 0;
+let onActorWrite = null;
+function makeActor(id, ownerId, itemId, quantity) {
+  const items = [];
+  items.get = wanted => items.find(item => item.id === wanted) ?? null;
+  const actor = {
+    id, uuid: `Actor.${id}`, name: id, type: "personaje", system: { equipamiento: {} }, items,
+    testUserPermission: (user, permission) => permission === "OWNER" && user.id === ownerId,
+    async createEmbeddedDocuments(_type, data, options = {}) {
+      actorWrites.push({ kind: "create", actor: id, relayed, rollback: options.mtrolTradeRollback === true });
+      const made = data.map(source => makeItem(actor, source, options.keepId ? source._id : `new-${++created}`));
+      items.push(...made);
+      await onActorWrite?.("create", actor);
+      return made;
+    },
+    async updateEmbeddedDocuments(_type, updates, options = {}) {
+      actorWrites.push({ kind: "update", actor: id, relayed, rollback: options.mtrolTradeRollback === true });
+      for (const update of updates) {
+        const item = items.get(update._id);
+        item.system.cantidad = item._source.system.cantidad = update["system.cantidad"];
+      }
+      await onActorWrite?.("update", actor);
+    },
+    async deleteEmbeddedDocuments(_type, ids, options = {}) {
+      actorWrites.push({ kind: "delete", actor: id, relayed, rollback: options.mtrolTradeRollback === true });
+      for (const wanted of ids) items.splice(items.findIndex(item => item.id === wanted), 1);
+      await onActorWrite?.("delete", actor);
+    }
+  };
+  items.push(makeItem(actor, { name: itemId, system: { cantidad: quantity, tipoObjeto: "general", peso: 1, equipado: false, slot: "" } }, itemId));
+  return actor;
+}
+
+let actorA;
+let actorB;
+let tokens;
+globalThis.fromUuid = async uuid => {
+  await onUuid?.(uuid);
+  for (const actor of [actorA, actorB]) {
+    if (actor.uuid === uuid) return actor;
+    const item = actor.items.find(candidate => candidate.uuid === uuid);
+    if (item) return item;
+  }
+  return tokens[uuid] ?? null;
+};
+
+const { createDefaultTradeRuntime, tradeRuntimeRepository, sharedReservationLedger } =
+  await import("../scripts/trade/trade-runtime-repository.js");
+const A = await import("../scripts/trade/trade-authority.js");
+const B = await import("../scripts/trade/trade-authority.js?cliente=b");
+const { tradeMovementLocks } = await import("../scripts/trade/trade-proximity-service.js");
+const { dispatchTradeCommandLocal } = await import("../scripts/runtime/trade-commands.js");
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function gate() {
+  let open;
+  const promise = new Promise(resolve => { open = resolve; });
+  return { promise, open };
+}
+function relayToB() { gmB.active = true; relayed = true; }
+function relayBackToA() { gmB.active = false; game.user = gmA; }
+async function as(user, operation) {
+  const previous = game.user;
+  game.user = user;
+  try { return await operation(); } finally { game.user = previous; }
+}
+const setsAfterRelayBy = user => sets.filter(entry => entry.relayed && entry.by === user.id);
+const quantityOf = (actor, name) => actor.items.filter(item => item.name === name)
+  .reduce((total, item) => total + item.system.cantidad, 0);
+
+test.beforeEach(async () => {
+  onSet = onGet = onUuid = onActorWrite = null;
+  gmA.active = true;
+  gmB.active = false;
+  relayed = false;
+  game.user = gmA;
+  B.tradeSessionStore.reset();
+  A.tradeSessionStore.reset();
+  tradeMovementLocks.clear();
+  persisted = createDefaultTradeRuntime();
+  sharedReservationLedger.hydrate(persisted);
+  actorA = makeActor("actor-a", playerA.id, "potion", 10);
+  actorB = makeActor("actor-b", playerB.id, "coin", 20);
+  const scene = { uuid: "Scene.h5", grid: { type: 1, size: 100 } };
+  tokens = Object.fromEntries([[actorA, 0], [actorB, 100]].map(([actor, x]) => {
+    const uuid = `${scene.uuid}.Token.${actor.id}`;
+    return [uuid, { uuid, actor, parent: scene, x, y: 0, width: 1, height: 1, elevation: 0 }];
+  }));
+  await A.initializeTradeAuthority();
+  sets = [];
+  actorWrites = [];
+});
+
+let operation = 0;
+async function negotiate() {
+  let session = await A.createTradeSessionAuthoritative({
+    participantAActorUuid: actorA.uuid, participantATokenUuid: "Scene.h5.Token.actor-a",
+    participantBActorUuid: actorB.uuid, participantBTokenUuid: "Scene.h5.Token.actor-b",
+    participantBUserId: playerB.id, operationId: `create-${++operation}`
+  }, { requestingUserId: playerA.id });
+  session = await A.acceptTradeSessionAuthoritative({
+    sessionId: session.id, participantKey: "participantB", operationId: `accept-${++operation}`
+  }, { requestingUserId: playerB.id });
+  return session;
+}
+const offer = (session, key, quantity, operationId = `offer-${++operation}`) => {
+  const [actor, player] = key === "participantA" ? [actorA, playerA] : [actorB, playerB];
+  return A.setTradeOfferAuthoritative({
+    sessionId: session.id, participantKey: key, operationId,
+    entries: [{ itemUuid: actor.items[0].uuid, itemId: actor.items[0].id, quantity }]
+  }, { requestingUserId: player.id });
+};
+async function negotiateReadyForLastConfirm() {
+  let session = await negotiate();
+  await offer(session, "participantA", 3);
+  session = await offer(session, "participantB", 20);
+  session = await A.confirmTradeSessionAuthoritative({
+    sessionId: session.id, participantKey: "participantA", revision: session.revision, operationId: `confirm-${++operation}`
+  }, { requestingUserId: playerA.id });
+  return session;
+}
+const lastConfirm = (session, client = A) => client.confirmTradeSessionAuthoritative({
+  sessionId: session.id, participantKey: "participantB", revision: session.revision, operationId: `last-${session.id}`
+}, { requestingUserId: playerB.id });
+const STALE = error => ["AUTHORITY_CONTEXT_STALE", "NOT_PRIMARY_GM"].includes(error?.reasonCode);
+function assertExactTransfer() {
+  assert.equal(quantityOf(actorA, "potion"), 7);
+  assert.equal(quantityOf(actorB, "potion"), 3);
+  assert.equal(quantityOf(actorA, "coin"), 20);
+  assert.equal(quantityOf(actorB, "coin"), 0);
+}
+function assertNoTransfer() {
+  assert.equal(quantityOf(actorA, "potion"), 10);
+  assert.equal(quantityOf(actorB, "coin"), 20);
+  assert.equal(quantityOf(actorB, "potion"), 0);
+  assert.equal(quantityOf(actorA, "coin"), 0);
+}
+
+// ---------------------------------------------------------------- escritor 1
+test("H5-S1: orden retenida en A antes del relevo no pisa la cancelación hecha por B", async () => {
+  const session = await negotiate();
+  const hold = gate();
+  onUuid = () => hold.promise;
+  const late = offer(session, "participantA", 2).then(() => null, error => error);
+  await tick();
+  relayToB();
+  onUuid = null;
+  await as(gmB, async () => {
+    await B.reconcileTradeAuthority();
+    await B.cancelTradeSessionByGMAuthoritative({ sessionId: session.id, operationId: "b-cancel" }, { requestingUserId: gmB.id });
+  });
+  const afterB = structuredClone(persisted);
+  assert.equal(afterB.sessions[session.id], undefined);
+  hold.open();
+  assert.ok(STALE(await late), "A debe rechazar por autoridad");
+  assert.deepEqual(persisted, afterB);
+  assert.deepEqual(setsAfterRelayBy(gmA), []);
+});
+
+test("H5-S2: relevo entre la escritura del ledger y la de sesiones: A no inicia la segunda", async () => {
+  const session = await negotiate();
+  sets = [];
+  onSet = () => { if (sets.length === 1) relayToB(); };
+  const error = await offer(session, "participantA", 2).then(() => null, value => value);
+  assert.ok(STALE(error));
+  assert.equal(sets.length, 1, "sólo la escritura del ledger, enviada antes del relevo");
+  assert.deepEqual(persisted.sessions[session.id].offers.participantA, []);
+});
+
+test("H5-S3: adopción iniciada por A y relevada a mitad no persiste ni lanza", async () => {
+  await negotiate();
+  const before = structuredClone(persisted);
+  sets = [];
+  onGet = () => { onGet = null; relayToB(); };
+  const result = await A.reconcileTradeAuthority();
+  assert.equal(result.primary, false);
+  assert.equal(result.authorityLost, true);
+  assert.deepEqual(sets, []);
+  assert.deepEqual(persisted, before);
+});
+
+test("H5-S4: A recupera la primacía con memoria vieja (A→B→A) y no resucita la sesión cancelada por B", async () => {
+  const session = await negotiate();
+  relayToB();
+  await as(gmB, async () => {
+    await B.reconcileTradeAuthority();
+    await B.cancelTradeSessionByGMAuthoritative({ sessionId: session.id, operationId: "b-cancel-2" }, { requestingUserId: gmB.id });
+  });
+  relayBackToA();
+  // Orden legítima de A antes de que corra su propia reconciliación.
+  const fresh = await negotiate();
+  assert.notEqual(fresh.id, session.id);
+  assert.deepEqual(Object.keys(persisted.sessions), [fresh.id]);
+  assert.ok(persisted.operationReceipts["b-cancel-2"], "los receipts de B se conservan");
+  assert.equal(persisted.authority.gmUserId, gmA.id);
+});
+
+test("H5-S5: una orden caducada que falla después de la nueva adopción no restaura la memoria vieja", async () => {
+  const session = await negotiate();
+  const hold = gate();
+  let held = false;
+  // Retiene la orden dentro del store (resolución de cantidad real).
+  const resolver = A.tradeSessionStore.resolveRealQuantity;
+  A.tradeSessionStore.setQuantityResolver(async reference => { held = true; await hold.promise; return resolver(reference); });
+  const late = offer(session, "participantA", 2).then(() => null, error => error);
+  while (!held) await tick();
+  relayToB();
+  await as(gmB, async () => {
+    await B.reconcileTradeAuthority();
+    await B.cancelTradeSessionByGMAuthoritative({ sessionId: session.id, operationId: "b-cancel-3" }, { requestingUserId: gmB.id });
+  });
+  relayBackToA();
+  const adoption = A.reconcileTradeAuthority();
+  A.tradeSessionStore.setQuantityResolver(resolver);
+  hold.open();
+  assert.ok(STALE(await late));
+  await adoption;
+  assert.equal(A.tradeSessionStore.getSession(session.id), null);
+  const fresh = await negotiate();
+  assert.deepEqual(Object.keys(persisted.sessions), [fresh.id]);
+});
+
+// ---------------------------------------------------------------- escritor 2
+test("H5-R1: el marcador de recovery no se escribe si A perdió la primacía durante el pase", async () => {
+  const before = structuredClone(persisted);
+  onGet = () => { onGet = null; relayToB(); };
+  const result = await A.recoverTradeTransactionsAuthoritative();
+  assert.equal(result.authorityLost, true);
+  assert.deepEqual(sets, []);
+  assert.deepEqual(persisted, before);
+});
+
+test("H5-R2: el marcador se sigue escribiendo con el Primary vigente", async () => {
+  const result = await A.recoverTradeTransactionsAuthoritative();
+  assert.deepEqual(result, { recovered: [], required: [] });
+  assert.equal(sets.length, 1);
+  assert.equal(persisted.recovery.lastResult, "recovered");
+});
+
+// ---------------------------------------------------------------- escritor 3
+for (const [name, trigger] of [
+  ["tras el primer crédito", kind => kind === "create"],
+  ["tras el débito parcial", kind => kind === "update"],
+  ["tras el débito total", kind => kind === "delete"]
+]) {
+  test(`H5-T1: relevo ${name}: A no escribe ni compensa, B completa una sola vez`, async () => {
+    const session = await negotiateReadyForLastConfirm();
+    onActorWrite = kind => { if (!relayed && trigger(kind)) relayToB(); };
+    const error = await lastConfirm(session).then(() => null, value => value);
+    assert.ok(STALE(error));
+    assert.deepEqual(setsAfterRelayBy(gmA), []);
+    assert.deepEqual(actorWrites.filter(entry => entry.relayed), []);
+    assert.equal(actorWrites.some(entry => entry.rollback), false);
+
+    await as(gmB, () => B.reconcileTradeAuthority());
+    assertExactTransfer();
+    assert.deepEqual(persisted.sessions, {});
+    assert.ok(Object.values(persisted.reservations).every(record => record.state === "COMMITTED"));
+
+    // Idempotencia: otra reconciliación y otro pase no repiten efectos.
+    const writes = actorWrites.length;
+    await as(gmB, async () => { await B.reconcileTradeAuthority(); await B.recoverTradeTransactionsAuthoritative(); });
+    assert.equal(actorWrites.length, writes);
+    assertExactTransfer();
+  });
+}
+
+test("H5-T2: relevo durante la escritura de un checkpoint: A no inicia el efecto siguiente", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  onSet = value => {
+    const receipt = Object.values(value.receipts).find(entry => entry.command === "trade.commit");
+    if (!relayed && Object.keys(receipt?.checkpoints ?? {}).length === 1) relayToB();
+  };
+  assert.ok(STALE(await lastConfirm(session).then(() => null, value => value)));
+  assert.equal(actorWrites.length, 1);
+  assert.deepEqual(setsAfterRelayBy(gmA), []);
+  onSet = null;
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assertExactTransfer();
+});
+
+test("H5-T3: relevo antes de cualquier efecto: B cierra la sesión sin transferir y libera la capacidad", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  onSet = value => { if (!relayed && value.sessions[session.id]?.state === "EXECUTING") relayToB(); };
+  assert.ok(STALE(await lastConfirm(session).then(() => null, value => value)));
+  onSet = null;
+  assert.equal(persisted.sessions[session.id].state, "EXECUTING");
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assertNoTransfer();
+  assert.equal(actorWrites.length, 0);
+  assert.deepEqual(persisted.sessions, {});
+  assert.ok(Object.values(persisted.reservations).every(record => record.state === "ROLLED_BACK"));
+});
+
+test("H5-T4: A→B→A en medio del intercambio: A recupera con su nueva época y completa una sola vez", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  let reconciliation = null;
+  onActorWrite = kind => {
+    if (reconciliation || kind !== "create") return;
+    relayToB();
+    void A.reconcileTradeAuthority(); // A observa que ya no es Primary
+    relayBackToA();
+    reconciliation = A.reconcileTradeAuthority();
+  };
+  assert.ok(STALE(await lastConfirm(session).then(() => null, value => value)));
+  await reconciliation;
+  assertExactTransfer();
+  assert.deepEqual(persisted.sessions, {});
+});
+
+test("H5-T5: un fallo ordinario del débito sigue revirtiéndose con el Primary vigente", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  let failed = false;
+  const original = actorA.updateEmbeddedDocuments;
+  actorA.updateEmbeddedDocuments = async (...args) => {
+    if (!failed) { failed = true; throw new Error("débito rechazado"); }
+    return original(...args);
+  };
+  const error = await lastConfirm(session).then(() => null, value => value);
+  assert.equal(error.rollbackSucceeded, true);
+  assertNoTransfer();
+  assert.deepEqual(persisted.sessions, {});
+});
+
+test("H5-C1: el receipt del comando no se escribe tras el relevo y el reintento en B no duplica", async () => {
+  const session = await negotiate();
+  const payload = {
+    sessionId: session.id, participantKey: "participantA", operationId: "cmd-offer", transactionId: "cmd-offer",
+    entries: [{ itemUuid: actorA.items[0].uuid, itemId: "potion", quantity: 2 }]
+  };
+  onSet = value => { if (value.sessions[session.id]?.offers.participantA.length) relayToB(); };
+  const error = await dispatchTradeCommandLocal("mtrolTradeSetOffer", payload, playerA.id).then(() => null, value => value);
+  assert.ok(STALE(error));
+  assert.deepEqual(setsAfterRelayBy(gmA), []);
+  onSet = null;
+  await as(gmB, async () => {
+    await B.reconcileTradeAuthority();
+    const again = await B.setTradeOfferAuthoritative(payload, { requestingUserId: playerA.id });
+    assert.equal(again.revision, 1);
+  });
+  assert.equal(persisted.sessions[session.id].revision, 1);
+});
+
+// ------------------------------------------------------------ compatibilidad
+test("H5-K1: flujo legítimo completo por comandos, con una reconexión de jugador en el medio", async () => {
+  let session = await negotiate();
+  await offer(session, "participantA", 3);
+  await A.reconcileTradeAuthority();
+  session = await offer(session, "participantB", 20);
+  for (const [key, player] of [["participantA", playerA], ["participantB", playerB]]) {
+    await dispatchTradeCommandLocal("mtrolTradeConfirm", {
+      sessionId: session.id, participantKey: key, revision: session.revision, operationId: `k1-${key}`
+    }, player.id);
+  }
+  assertExactTransfer();
+  assert.deepEqual(persisted.sessions, {});
+  // Replay del último comando: mismo resultado, ningún efecto.
+  const writes = actorWrites.length;
+  const replay = await dispatchTradeCommandLocal("mtrolTradeConfirm", {
+    sessionId: session.id, participantKey: "participantB", revision: session.revision, operationId: "k1-participantB"
+  }, playerB.id);
+  assert.equal(replay.session.state, "COMPLETED");
+  assert.equal(actorWrites.length, writes);
+});
+
+test("H5-K2: otra pestaña del mismo GM que adoptó el registro no deja bloqueada a la primera", async () => {
+  const session = await negotiate();
+  await B.reconcileTradeAuthority(); // segunda pestaña: mismo usuario, otro epoch
+  await B.pauseTradeSessionAuthoritative({ sessionId: session.id, operationId: "tab2-pause" }, { requestingUserId: gmA.id });
+  const resumed = await A.resumeTradeSessionAuthoritative({ sessionId: session.id, operationId: "tab1-resume" }, { requestingUserId: gmA.id });
+  assert.equal(resumed.state, "NEGOTIATING");
+  assert.ok(persisted.operationReceipts["tab2-pause"]);
+});
+
+test("H5-K3: un GM secundario o un jugador no escriben; el Primary sí", async () => {
+  const session = await negotiate();
+  const before = structuredClone(persisted);
+  relayToB();
+  relayed = false;
+  await assert.rejects(A.pauseTradeSessionAuthoritative({ sessionId: session.id, operationId: "no" }, { requestingUserId: gmA.id }));
+  await assert.rejects(A.tradeSessionStore.pauseSession({ sessionId: session.id, authorityUserId: gmA.id, requestingUserId: gmA.id, operationId: "no-2" }), STALE);
+  assert.deepEqual(persisted, before);
+});
+
+test("H5-K4: toda escritura de sesiones, marcador y receipts cruza la frontera con probe", async () => {
+  const events = [];
+  const previous = setAuthorityWriteProbe(event => events.push(event));
+  try {
+    sets = [];
+    const session = await A.createTradeSessionAuthoritative({
+      participantAActorUuid: actorA.uuid, participantATokenUuid: "Scene.h5.Token.actor-a",
+      participantBActorUuid: actorB.uuid, participantBTokenUuid: "Scene.h5.Token.actor-b",
+      participantBUserId: playerB.id, operationId: "k4"
+    }, { requestingUserId: playerA.id });
+    assert.ok(session.id);
+    await A.recoverTradeTransactionsAuthoritative();
+  } finally { setAuthorityWriteProbe(previous); }
+  assert.equal(sets.length, 2);
+  assert.equal(events.filter(event => event.label === "tradeRuntime:settings.set" && event.phase === "start").length, 2);
+});
+
+// ---------------------------------------------------------------- guardrail
+const source = path => readFileSync(new URL(`../scripts/${path}`, import.meta.url), "utf8");
+function repositoryIsBounded(text) {
+  const body = text.slice(text.indexOf("async write("), text.indexOf("async mutate("));
+  const boundary = body.indexOf('return persistAtBoundary({ writeGuard, authority }, "tradeRuntime:settings.set"');
+  const set = body.indexOf("await game.settings.set(");
+  return (text.match(/game\.settings\.set\(/g) ?? []).length === 1 && boundary > 0 && set > boundary &&
+    !/\bawait\b/.test(body.slice(0, set)) &&
+    /await this\.write\(this\.target, draft, \{ expectedRevision: current\.revision, writeGuard, authority\b/.test(text);
+}
+const directWritersAreScoped = (session, authority, commands) =>
+  /repository\.mutate\([\s\S]*?\}, authority \? \{ authority \} : \{\}\);/.test(session) &&
+  (session.match(/repository\.mutate\(/g) ?? []).length === 1 &&
+  /tradeRuntimeRepository\.mutate\([\s\S]*?\}, \{ authority: scope \}\);/.test(authority) &&
+  (authority.match(/tradeRuntimeRepository\.mutate\(/g) ?? []).length === 1 &&
+  /executePlan\(plan, \{ authority: scope \}\)/.test(authority) &&
+  /recoverExecution\(executionId, \{ authority: scope \}\)/.test(authority) &&
+  /receiptTarget: \([^)]*\) => bindTradeReceiptScope\(/.test(commands);
+
+test("H5-G1: guardrail estático de los tres escritores, probado por mutación", () => {
+  const repository = source("trade/trade-runtime-repository.js");
+  const session = source("trade/trade-session-service.js");
+  const authority = source("trade/trade-authority.js");
+  const commands = source("runtime/trade-commands.js");
+  assert.equal(repositoryIsBounded(repository), true);
+  assert.equal(directWritersAreScoped(session, authority, commands), true);
+  assert.equal(repositoryIsBounded(repository.replace("const current = this.read();", "const current = await this.ensure();")), false);
+  assert.equal(repositoryIsBounded(repository.replace("return persistAtBoundary({ writeGuard, authority }, ", "return run(")), false);
+  assert.equal(directWritersAreScoped(session.replace("}, authority ? { authority } : {});", "});"), authority, commands), false);
+  assert.equal(directWritersAreScoped(session, authority.replace("}, { authority: scope });", "});"), commands), false);
+  assert.equal(directWritersAreScoped(session, authority, commands.replace("bindTradeReceiptScope(", "(")), false);
+});
