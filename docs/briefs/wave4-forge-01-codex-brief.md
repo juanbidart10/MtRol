@@ -1,42 +1,28 @@
-# Brief para Codex · Revisión focalizada · FORGE-01 (contrato R5)
+# Brief para Codex · Revisión focalizada · FORGE-01 (contrato R6)
 
-Sujeto: `docs/briefs/wave4-forge-01.md`, rama `claude/project-thread-zfaga9`, PR #32 (draft). Auditar el **HEAD exacto** informado por MASTER. Último SHA auditado: `31c7fd9ee8a16dca30468eb208ed85b370917d2d` (R4, CHANGES_REQUIRED). Base de código: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`.
+Sujeto: `docs/briefs/wave4-forge-01.md`, rama `claude/project-thread-zfaga9`, PR #32 (draft). Auditar el **HEAD exacto** informado por MASTER. Último SHA auditado: `32acc0a2a5609fd6b135fb8a57c44688841f3ff6` (R5, CHANGES_REQUIRED). Base de código: `develop@17d0f180d25ff47b7bfbbd0056467e54a4eaeb4c`.
 
-Cambio exclusivamente documental. Riesgo: CRÍTICO. Leer `git diff 31c7fd9..HEAD -- docs/briefs/` y el código citado; no hace falta releer el contrato completo.
+Cambio exclusivamente documental. Riesgo: CRÍTICO. Leer `git diff 32acc0a..HEAD -- docs/briefs/` y el código citado. No reabre decisiones funcionales aprobadas.
 
 ## Qué cambió
 
-| Sección | Cambio |
-| --- | --- |
-| §7.4 | Respuesta interrumpida: un intento por oposición, clasificación por evidencia, decisión del GM |
-| §2, FG-H12 | Defecto P1 ya presente en `develop`, reproducido por MASTER |
-| §15 | AC-40 a 42, M2-R2 a R5 corregidas, M7 nueva |
-| §25 | Alcance y RED/GREEN de E4a, E3 parcial, V1b y V1, ya autorizados por Dirección |
+| Sección | Cambio | Responde a |
+| --- | --- | --- |
+| §7.4 | Ningún estado se libera solo; tabla de ejecutor; decisión, cierre concurrente, relevo y escritores tardíos | F-R4-01, Q-30, Q-31, Q-32 |
+| §7.4, rutas equivalentes | Sólo lo probado; sin declarar ausencia global | Q-34 |
+| §7.5, FI-3, FI-9, AC-33, M2-F1 a F1c | Fórmula cambiada antes de `rolling` | F-R4-02 |
+| AC-43 a 45, M7-13 a 21 | Otra capacidad y Primary anterior activo | F-R4-03 |
+| §24.2, §25.5 | Dictamen de R5 y estado por paquete | — |
 
-**Limitación:** MASTER sólo recibió el título del hallazgo principal de la QA de R4. Adjuntar el informe completo en la respuesta, con cualquier hallazgo que R5 no cubra.
-
-## Código
-
-`scripts/actions/action-engine.js` (`attachDefenseRollAuthoritative`, `applyDefenseRollAuthoritative`, `clearPendingActionAuthoritative`), `scripts/actions/action-lifecycle-evidence.js`, `scripts/runtime/{recovery-coordinator,transaction-coordinator,receipt-store,opposition-commands}.js`, `scripts/combat/mp-engine.js`, `scripts/sheets/actors/personaje-sheet.js` (identidad del intento en memoria).
-
-## Reproducción de FG-H12
-
-1. Crear una oposición y responder con Contraataque (costo 5, MP 10), identidad `r1`.
-2. Capturar el runtime del combate al persistirse `response-cost` o `response-roll`.
-3. Restaurar esa captura y el MP de ese instante; rehidratar y ejecutar `recoveryCoordinator.recover`.
-4. Responder con identidad `r2`.
-
-Observado: el recibo `r1` queda `recovery-required`, la oposición acepta `r2`, MP 5 → 0 y la tirada es otra. Mecanismo: `recoverTransactionReceipts` convierte el recibo antes de que `recoverAuthoritative` busque recibos `processing`, y `opposition.respond` está registrado sin recibo propio.
+El protocolo de §7.4 está implementado en FG-H12 (PR #37, rama `wave4/fg-h12-response-recovery`), que se audita aparte. Código: `scripts/actions/response-attempt.js`, `scripts/actions/action-engine.js`, `scripts/runtime/recovery-coordinator.js`. Pruebas: `tests/fg-h12-response-recovery.test.mjs`.
 
 ## Preguntas
 
-- **Q-30:** ¿la tabla de §7.4 clasifica correctamente cada combinación de checkpoints y recibo de MP? ¿Hay alguna que pueda tirar o debitar dos veces?
-- **Q-31:** ¿es válido afirmar que sin `response-roll-intent` no hubo tirada, incluso si el Primary anterior seguía vivo durante el relevo?
-- **Q-32:** ¿`responseAttempt` puede quedar abierto sin salida, o cerrarse sin decisión?
-- **Q-33:** ¿bloquear también las oposiciones legacy es correcto?
-- **Q-34:** ¿queda otra ruta donde un reinicio permita repetir un efecto con identidad nueva?
-- **Q-35:** ¿FG-H12 debe corregirse como arreglo propio, antes de E1?
-- **Q-36:** ¿los límites de §25 son realmente independientes de E1, E2 y E4b?
+- **Q-37:** ¿la tabla de ejecutor de §7.4 separa correctamente la ausencia de evidencia de una escritura todavía en curso?
+- **Q-38:** ¿es aceptable la confirmación guardada del GM cuando no consta que el ejecutor se detuvo, dado que Foundry no ofrece escritura condicional?
+- **Q-39:** ¿§7.5 deja una única fórmula posible en tarjeta, operación y recibo desde `rolling`, sin alterar la variante?
+- **Q-40:** ¿los tres puntos de autoridad que §7.4 pide a E1 en la ejecución de daño son suficientes?
+- **Q-41:** ¿alguna fila de M7 no coincide con lo implementado en el PR #37?
 
 ## Formato de respuesta
 
@@ -44,9 +30,9 @@ Observado: el recibo `r1` queda `recovery-required`, la oposición acepta `r2`, 
 SUBJECT_SHA: <HEAD exacto auditado>
 VERDICT: PREVENTIVE_QA_PASS | CHANGES_REQUIRED
 VERDICT_BY_PACKAGE: E1 | E2a | E2b | E3 | E4a | E4b | V1 | V1b | V2 → PASS | CHANGES_REQUIRED | BLOCKED
-PRIOR_FINDINGS: <todos los de R4, con su texto> → CLOSED | PARTIAL | OPEN
+PRIOR_FINDINGS: F-R4-01, F-R4-02, F-R4-03, Q-30, Q-31, Q-32, Q-34 → CLOSED | PARTIAL | OPEN
 FINDINGS: <ID, severidad, sección, evidencia archivo:línea, corrección>
-QUESTIONS: Q-30..Q-36 → PASS | FAIL | N/A con justificación
+QUESTIONS: Q-37..Q-41 → PASS | FAIL | N/A con justificación
 ```
 
 Entregar el informe completo inline.
