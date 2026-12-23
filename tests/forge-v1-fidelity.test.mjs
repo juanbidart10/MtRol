@@ -93,6 +93,15 @@ test("contraste de texto de al menos 4,5:1, también en ayudas y estados", () =>
   }
 });
 
+test("ningún texto depende de heredar el color: Foundry colorea estos elementos", () => {
+  assert.match(declared(".mtrol-forja-facts dd", "color") ?? "", /^#[0-9a-f]{6}$/i);
+  assert.ok(contrast(declared(".mtrol-forja-facts dd", "color"), "#1a140d") >= 4.5);
+  for (const selector of ["legend", ".mtrol-forja-checks label", ".mtrol-forja-status p"]) {
+    assert.equal(declared(selector, "color"), "inherit", selector);
+  }
+  assert.match(tool, /hostColored/);
+});
+
 test("la herramienta de capturas mide color contra la maqueta y tamaño mínimo de letra", () => {
   assert.match(tool, /maxColorDistance/);
   assert.match(tool, /minFont/);

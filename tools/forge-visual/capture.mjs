@@ -76,11 +76,17 @@ const STATES = [
   { id: "reducida-480", item: item(), options: valid, size: [480, 640] }
 ];
 
+// Foundry da color a los elementos desde su propia capa: un texto que sólo lo
+// hereda de la Forja termina oscuro sobre negro. Se imita con un color testigo.
+const HOST_COLOR = "rgb(34, 34, 34)";
+const HOST_STYLE = `@layer foundry { :is(p, a, em, small, label, legend, li, summary, dt, dd, h1, h2, h3, h4, input, select, textarea, button) { color: ${HOST_COLOR} } }`;
+
 const page = ({ item: source, options, size, open = [] }) => {
   const content = template(buildCompetenceForgeViewModel(source, options), {
     allowProtoPropertiesByDefault: false
   }).replace(/data-forge-section="([^"]+)"/g, (match, id) => open.includes(id) ? `${match} open` : match);
   return `<!DOCTYPE html><html lang="es"><meta charset="utf-8"><link rel="stylesheet" href="/styles/mtrol.css">
+<style>${HOST_STYLE}</style>
 <style>html,body{margin:0;background:#333}.window-app{position:absolute;display:flex;flex-direction:column;overflow:hidden}</style>
 <div class="app window-app mtrol-forja" style="left:0;top:0;width:${size[0]}px;height:${size[1]}px">
 <header class="window-header flexrow draggable resizable"><h4 class="window-title">Forja de Habilidades</h4>
@@ -138,21 +144,24 @@ for (const state of STATES) {
   tab.on("response", response => { if (response.status() >= 400) failures.push(response.url()); });
   await tab.goto(`${origin}/${state.id}`, { waitUntil: "networkidle" });
   await tab.evaluate(() => document.fonts.ready);
-  const result = await tab.evaluate(() => {
+  const result = await tab.evaluate(hostColor => {
     const box = element => { const { x, y, width, height } = element.getBoundingClientRect(); return [x, y, width, height]; };
     const visible = [...document.querySelectorAll(".mtrol-forja-form :is(input, select, button, summary, textarea)")]
       .filter(element => element.checkVisibility());
     const frame = document.querySelector(".mtrol-forja").getBoundingClientRect();
     const texts = document.createTreeWalker(document.querySelector(".mtrol-forja"), NodeFilter.SHOW_TEXT);
+    const hostColored = new Set();
     const fontSizes = visible.filter(element => element.matches("input:not([type=checkbox]), select, textarea"))
       .map(element => parseFloat(getComputedStyle(element).fontSize));
     while (texts.nextNode()) {
       const element = texts.currentNode.parentElement;
       if (texts.currentNode.textContent.trim() && element.checkVisibility() && !element.matches(".close, option")) {
         fontSizes.push(parseFloat(getComputedStyle(element).fontSize));
+        if (getComputedStyle(element).color === hostColor) hostColored.add(element.textContent.trim());
       }
     }
     return {
+      hostColored: [...hostColored],
       minFont: Math.min(...fontSizes),
       boxes: Object.fromEntries([...document.querySelectorAll("[data-forge-region]")].map(element => [element.dataset.forgeRegion, box(element)])),
       cut: visible.filter(element => { const rect = element.getBoundingClientRect(); return rect.left < frame.left - 1 || rect.right > frame.right + 1; })
@@ -167,7 +176,7 @@ for (const state of STATES) {
       }).map(right => `${left.name || left.textContent.trim()} / ${right.name || right.textContent.trim()}`)),
       fonts: [...document.fonts].filter(font => font.status === "loaded").map(font => `${font.family} ${font.weight} ${font.style}`)
     };
-  });
+  }, HOST_COLOR);
   const scale = state.size[0] / DESIGN[0];
   const deviations = state.measure ? Object.entries(MOCKUP).map(([region, expected]) => {
     const actual = result.boxes[region];
@@ -184,7 +193,7 @@ for (const state of STATES) {
   })) : [];
   await tab.close();
   report.push({
-    id: state.id, size: state.size, failures, cut: result.cut, clipped: result.clipped, overlaps: result.overlaps, minFont: Number(result.minFont.toFixed(2)), fonts: result.fonts,
+    id: state.id, size: state.size, failures, cut: result.cut, clipped: result.clipped, overlaps: result.overlaps, hostColored: result.hostColored, minFont: Number(result.minFont.toFixed(2)), fonts: result.fonts,
     ...(state.measure ? {
       maxDeviation: Number(Math.max(...deviations.map(entry => entry.max)).toFixed(2)),
       outOfTolerance: deviations.filter(entry => entry.max > TOLERANCE)
@@ -199,7 +208,7 @@ for (const state of STATES) {
 await browser.close();
 server.close();
 await writeFile(join(output, "medicion.json"), `${JSON.stringify(report, null, 2)}\n`);
-const failed = report.filter(entry => entry.failures.length || entry.cut.length || entry.clipped.length || entry.overlaps.length ||
+const failed = report.filter(entry => entry.failures.length || entry.cut.length || entry.clipped.length || entry.overlaps.length || entry.hostColored.length ||
   entry.minFont < MIN_FONT || entry.outOfTolerance?.length || entry.colorOutOfTolerance?.length);
 for (const entry of report) {
   console.log(`${failed.includes(entry) ? "FALLA" : "ok   "} ${entry.id}${entry.maxDeviation === undefined ? "" : ` · desvío máximo ${entry.maxDeviation} px`} · letra mínima ${entry.minFont} px${entry.maxColorDistance === undefined ? "" : ` · color ${entry.maxColorDistance}`}`);
