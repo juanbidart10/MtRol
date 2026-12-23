@@ -107,9 +107,74 @@ for (const [name, value] of [["nulo", null], ["texto", "unreadable"], ["lista", 
   });
 }
 
-test("ausencia válida: sin recibo o sin llegar a escribir, el MP consta como no cobrado", async t => {
+// QA P1-03: sin el recibo ni `response-cost`, la intención sola no dice si se cobró.
+async function lostCostEvidence(t) {
   const f = await openOpposition(t);
+  state.rolls = [15];
+  await f.interrupt("response-cost");
+  assert.equal(mpOf(f.defender), 5);
+  delete f.activation("r1").checkpoints["response-cost"];
+  delete runtime().receipts[encodeReceiptKey(COST)];
+  reload();
+  await f.recover();
+  return f;
+}
+
+test("QA P1-03: pérdida conjunta de la evidencia tras un débito real, revisión sin segundo cobro", async t => {
+  const f = await lostCostEvidence(t);
+  const review = f.persisted().responseReview;
+  assert.equal(review.classification, "DEBIT_AMBIGUOUS");
+  assert.equal(review.mp, "ambiguous");
+  assert.equal(review.needsMpDecision, true);
+  assert.deepEqual(review.ambiguousCosts, [{ transactionId: COST, issue: "missing", costoTotal: 5 }]);
+  assert.match(f.card(), /recibo ausente/);
+  for (const decision of ["resume", "cancel"]) {
+    await assert.rejects(f.decide({ decision }), code("RESPONSE_MP_DECISION_REQUIRED"));
+  }
+  await assert.rejects(f.respond("r2"), code("RESPONSE_ATTEMPT_OPEN"));
+  assert.equal(mpOf(f.defender), 5);
+
+  await f.decide({ decision: "resume", generation: 1, mpDecision: "debited" });
+  const saved = structuredClone(runtime());
+  assert.equal((await f.decide({ decision: "resume", generation: 1, mpDecision: "debited" })).replayed, true);
+  assert.deepEqual(runtime(), saved, "repetir la decisión no escribe");
+  await assert.rejects(f.decide({ decision: "resume", generation: 1, mpDecision: "not-debited" }), code("RESPONSE_DECISION_CONFLICT"));
+  reload();
+  await f.recover();
+  assert.equal(f.persisted().status, "waiting-defense");
+  await f.respond("r2");
+  reload();
+  await f.recover();
+  assert.equal(mpOf(f.defender), 5);
+  assert.equal(state.rolled, 1);
+  assert.equal(f.persisted().status, "resolved");
+});
+
+test("QA P1-03: cancelar con la evidencia perdida también exige decidir el MP y no lo toca", async t => {
+  const f = await lostCostEvidence(t);
+  await f.decide({ decision: "cancel", mpDecision: "debited" });
+  assert.equal(f.persisted().status, "cancelled");
+  assert.equal(receiptOf(COST).status, "completed");
+  assert.equal(receiptOf(COST).result.costoTotal, 5);
+  assert.equal(mpOf(f.defender), 5);
+  assert.equal(state.rolled, 0);
+});
+
+test("intención escrita sin llegar a cobrar: el GM declara que no se cobró y se cobra una vez", async t => {
+  const f = await openOpposition(t);
+  state.rolls = [15];
   await f.interruptAndRecover("response-write-intent");
+  assert.equal(f.persisted().responseReview.mp, "ambiguous");
+  await f.decide({ decision: "resume", mpDecision: "not-debited" });
+  await f.respond("r2");
+  assert.equal(mpOf(f.defender), 5);
+  assert.equal(state.rolled, 1);
+  assert.equal(f.persisted().status, "resolved");
+});
+
+test("ausencia válida: antes de la intención, o con recibo sin escritura, consta como no cobrado", async t => {
+  const f = await openOpposition(t);
+  await f.interruptAndRecover("opened");
   assert.equal(f.persisted().responseReview.mp, "not-debited");
   const base = { receiptSchemaVersion: 1, kind: "full", transactionId: COST, command: "resource.mp-cost", createdAt: 1, updatedAt: 1, error: null };
   const actorUuid = f.defender.uuid;

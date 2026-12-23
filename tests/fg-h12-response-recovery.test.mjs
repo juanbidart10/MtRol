@@ -46,7 +46,7 @@ test("la intención se persiste antes del débito y de la tirada", async t => {
 
 const CLASSIFICATION = [
   ["opened", "NO_EFFECTS", 10, 0],
-  ["response-write-intent", "NO_EFFECTS", 10, 0],
+  ["response-write-intent", "DEBIT_AMBIGUOUS", 10, 0],
   ["mp-write-intent", "DEBIT_AMBIGUOUS", 10, 0],
   ["response-cost", "DEBITED_NOT_ROLLED", 5, 0],
   ["response-roll-intent", "ROLL_AMBIGUOUS", 5, 0],
@@ -93,7 +93,7 @@ test("retomar un débito ya hecho tira una vez y no vuelve a cobrar, aun con MP 
 test("sin efectos: nada se libera solo; el GM autoriza y la respuesta cobra una vez", async t => {
   const f = await openOpposition(t);
   state.rolls = [15];
-  await f.interruptAndRecover("response-write-intent");
+  await f.interruptAndRecover("opened");
   await assert.rejects(f.respond("r2"), code("RESPONSE_ATTEMPT_OPEN"));
   await f.decide({ decision: "resume" });
   await f.respond("r3");
