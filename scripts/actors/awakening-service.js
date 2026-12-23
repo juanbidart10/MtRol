@@ -141,6 +141,21 @@ function getUser(userId) {
   return Array.from(game.users ?? []).find(user => user.id === userId) ?? null;
 }
 
+// P1-E4A-03: identidad y rol GM del solicitante se releen en cada frontera
+// (entrada, dentro de la cola del actor, tras resolver el documento y justo
+// antes de persistir). Un rol retirado durante una espera rechaza sin escribir.
+function assertRequesterIsGM(requestingUserId, message) {
+  const id = String(requestingUserId ?? "");
+  const user = id ? getUser(id) : null;
+  if (!user || String(user.id) !== id || user.isGM !== true) {
+    throw Object.assign(new Error(message), { reasonCode: "AWAKENING_FORBIDDEN" });
+  }
+  return user;
+}
+
+const GRANT_FORBIDDEN = "Sólo un GM puede otorgar un Despertar.";
+const SELECTION_FORBIDDEN = "Sólo un GM puede modificar un Despertar.";
+
 export async function grantAwakeningSlotAuthoritative(payload = {}, {
   requestingUserId = game.user?.id,
   trustedActor = null
@@ -148,31 +163,41 @@ export async function grantAwakeningSlotAuthoritative(payload = {}, {
   const allowed = new Set(["actorUuid", "transactionId", "reason", "source"]);
   const unexpected = Object.keys(payload).filter(key => !allowed.has(key));
   if (unexpected.length) throw new Error(`Payload de Despertar inválido: ${unexpected.join(", ")}.`);
-  const user = getUser(requestingUserId);
-  if (!user?.isGM) throw new Error("Sólo un GM puede otorgar un Despertar.");
+  const user = assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
   const actor = trustedActor?.uuid === payload.actorUuid
     ? trustedActor
     : await fromUuid(String(payload.actorUuid ?? ""));
   if (!actor) throw new Error("No se encontró el Actor para otorgar Despertar.");
+  assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
   const source = payload.source ?? "normalNarrative";
   if (!["normalNarrative", "gmOverride"].includes(source)) {
     throw new Error("El source del grant GM no es válido.");
   }
+  const grantId = `gm:${payload.transactionId}`;
+  const grantPersisted = canonicalActor => array(canonicalActor.system?.awakening?.grants)
+    .some(grant => grant?.grantId === grantId && grant?.source === source);
 
-  return runActorResourceTransaction(actor, {
+  const receipt = await runActorResourceTransaction(actor, {
     transactionId: payload.transactionId,
     origin: "awakening-grant",
-    tracksWrites: true
-  }, async (canonicalActor, { beforeWrite }) => {
+    tracksWrites: true,
+    // P1-E4A-02: un resultado ambiguo se completa sólo si el cupo de este
+    // transactionId está persistido; si no, sigue en revisión sin reescribir.
+    reconcileFromState: (canonicalActor, persisted) => {
+      const intent = persisted.checkpoints?.[AWAKENING_GRANT_INTENT];
+      if (!intent || intent.grantId !== grantId || !grantPersisted(canonicalActor)) return null;
+      return { authorized: true, changed: true, grantId, reconciled: true, state: getAwakeningState(canonicalActor) };
+    }
+  }, async (canonicalActor, { beforeWrite, checkpoint }) => {
+    assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
     const state = getAwakeningState(canonicalActor);
     // Sólo cuentan los cupos válidos: uno racial de otra Raza no bloquea al GM.
     if (state.validSlots >= state.capacity) {
       throw new Error("La capacidad de Despertar del Actor ya está completa.");
     }
-    const grantId = `gm:${payload.transactionId}`;
     const persisted = array(canonicalActor.system?.awakening?.grants);
     if (persisted.some(grant => grant.grantId === grantId)) {
-      return { authorized: true, changed: false, grantId, state: getAwakeningState(canonicalActor) };
+      return { authorized: true, changed: false, grantId, state };
     }
     const grant = {
       grantId,
@@ -184,11 +209,41 @@ export async function grantAwakeningSlotAuthoritative(payload = {}, {
       reason: String(payload.reason ?? "")
     };
     await beforeWrite();
-    await canonicalActor.update({
+    // Intención durable antes del efecto.
+    await checkpoint(AWAKENING_GRANT_INTENT, { grantId, source, before: persisted.length });
+    // Frontera inmediata: sin esperas entre esta lectura y el envío.
+    assertRequesterIsGM(requestingUserId, GRANT_FORBIDDEN);
+    const updateResult = await canonicalActor.update({
       "system.awakening.grants": [...persisted, grant]
     }, { [AWAKENING_INTERNAL_UPDATE_OPTION]: true });
+    // P1-E4A-02: confirmar el efecto persistido antes de emitir un éxito.
+    if (!grantPersisted(canonicalActor)) {
+      const unchanged = array(canonicalActor.system?.awakening?.grants).length === persisted.length;
+      if (updateResult === null || updateResult === undefined || updateResult === false) {
+        throw writeOutcomeError("AWAKENING_WRITE_NOT_APPLIED",
+          "La escritura del cupo de Despertar fue cancelada o no produjo cambios; no se otorgó.",
+          { rolledBack: unchanged });
+      }
+      throw writeOutcomeError("AWAKENING_WRITE_UNCONFIRMED",
+        "No se pudo confirmar que el cupo de Despertar quedara persistido.", { rolledBack: false });
+    }
     return { authorized: true, changed: true, grantId, grant, state: getAwakeningState(canonicalActor) };
   });
+  return rejectFailedReplay(receipt, "Ese transactionId corresponde a un otorgamiento de Despertar que no se aplicó.");
+}
+
+const AWAKENING_GRANT_INTENT = "awakening-grant-intent";
+
+// El reenvío de un intento fallido devuelve su sobre de error: nunca es un
+// éxito y se informa como rechazo explícito.
+function rejectFailedReplay(receipt, message) {
+  if (receipt?.ok === false) {
+    throw Object.assign(new Error(message), {
+      reasonCode: receipt.reasonCode ?? "TRANSACTION_FAILED",
+      transactionId: receipt.transactionId
+    });
+  }
+  return receipt;
 }
 
 const SELECTION_OPERATIONS = Object.freeze(["choose", "confirm", "discard"]);
@@ -308,13 +363,13 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
   trustedActor = null
 } = {}) {
   const request = normalizeSelectionPayload(payload);
-  const user = getUser(requestingUserId);
-  if (!user?.isGM) throw new Error("Sólo un GM puede modificar un Despertar.");
+  const user = assertRequesterIsGM(requestingUserId, SELECTION_FORBIDDEN);
   const authority = liveAuthorityScope();
   const actor = trustedActor?.uuid === payload.actorUuid
     ? trustedActor
     : await fromUuid(String(payload.actorUuid ?? ""));
   if (!actor) throw new Error("No se encontró el Actor para modificar su Despertar.");
+  assertRequesterIsGM(requestingUserId, SELECTION_FORBIDDEN);
 
   const receipt = await runActorResourceTransaction(actor, {
     transactionId: payload.transactionId,
@@ -331,6 +386,7 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
       return current === intent.planned ? { ...selectionReceipt(request, intent.grantId), reconciled: true } : null;
     }
   }, async (canonicalActor, { beforeWrite, checkpoint }) => {
+    assertRequesterIsGM(requestingUserId, SELECTION_FORBIDDEN);
     const plan = planSelectionUpdate(canonicalActor, request, user.id);
     const before = awakeningSelectionsFingerprint(canonicalActor.system?.awakening?.selections);
     const planned = awakeningSelectionsFingerprint(plan.selections);
@@ -348,6 +404,8 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
         planned
       });
       updateResult = await authoritativeWrite(authority, "awakening:selection", () => {
+        // Frontera inmediata: sin esperas entre esta lectura y el envío.
+        assertRequesterIsGM(requestingUserId, SELECTION_FORBIDDEN);
         dispatched = true;
         return canonicalActor.update({
           "system.awakening.selections": plan.selections
@@ -375,14 +433,7 @@ export async function updateAwakeningSelectionAuthoritative(payload = {}, {
     }
     return selectionReceipt(request, plan.grantId);
   });
-  // El reenvío de un intento fallido devuelve su sobre de error: nunca es un
-  // éxito y se informa como rechazo explícito (P1-E4A-01).
-  if (receipt?.ok === false) {
-    throw Object.assign(new Error("Ese transactionId corresponde a un intento de Despertar que no se aplicó."), {
-      reasonCode: receipt.reasonCode ?? "TRANSACTION_FAILED",
-      transactionId: receipt.transactionId
-    });
-  }
+  rejectFailedReplay(receipt, "Ese transactionId corresponde a un intento de Despertar que no se aplicó.");
   // Un reenvío devuelve el recibo guardado: debe ser de esta misma selección.
   if (receipt.authorized === true && (receipt.operation !== request.operation ||
       receipt.passiveId !== request.passiveId || receipt.requestedGrantId !== request.requestedGrantId)) {
