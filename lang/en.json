@@ -88,6 +88,7 @@
         "SpecialRoute": "Runs as {label}"
       },
       "Warn": {
+        "DharmaBusy": "A HUD Dharma use is already in progress. Finish or cancel the open selector before arming another.",
         "DharmaNotEligible": "This action does not support Dharma: the sheet does not offer “Burn Dharma” for it or it has no eligible initial dice.",
         "SheetNoDharma": "This character's sheet does not expose Dharma preparation.",
         "NoCombat": "There is no active combat.",
@@ -159,7 +160,18 @@
         "SlotEmptyAria": "Slot {key} empty",
         "ClearSlot": "Clear slot",
         "Theme": "Theme",
-        "ConfigHint": "Drag an action onto a slot. Drag between slots to move them; right-click or × to clear."
+        "ConfigHint": "Drag an action onto a slot. Drag between slots to move them; right-click or × to clear.",
+        "CloseConfig": "Close settings (Escape)",
+        "TabCombat": "Combat",
+        "TabCompetencies": "Competencies",
+        "TabUtilities": "Utilities",
+        "ResetBankLabel": "Reset bank {number} name",
+        "HudRegion": "MT Action HUD: {name}",
+        "SlotCooldownAria": "{slot}. On cooldown: {rounds} rounds remaining",
+        "SlotLockedAria": "{slot}. Unavailable: {reason}",
+        "SlotLockedNoReason": "no reason given",
+        "VitalHp": "Health {value}",
+        "VitalMp": "Mana {value}"
       },
       "Restriction": {
         "Blocking": "Blocks",
