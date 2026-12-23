@@ -53,11 +53,12 @@
 
 .mtrol-forja > * {
   --u: max(.62px, 100cqw / 1536);
-  --oro: #d79a3c;
-  --oro-claro: #f6cf78;
-  --linea: rgba(196, 135, 54, .55);
-  --titulo: linear-gradient(180deg, #ffeeb4 8%, #edbd5b 48%, #b87829 92%);
-  --superficie: linear-gradient(180deg, rgba(26, 21, 15, .94), rgba(9, 8, 7, .96));
+  --oro: #e0982f;
+  --oro-claro: #ffcf62;
+  --linea: rgba(214, 142, 48, .72);
+  --titulo: linear-gradient(180deg, #fff3c4 22%, #ffd05a 48%, #f3a52c 70%, #bd6a10 92%);
+  --superficie: linear-gradient(180deg, rgba(14, 11, 8, .92), rgba(6, 5, 4, .95));
+  --brillo: radial-gradient(ellipse at 50% 50%, #fff6cf 0, rgba(255, 190, 80, .75) 18%, rgba(240, 150, 40, .28) 45%, transparent 72%);
   font-family: "MTROL Forja Texto", "Noto Sans", sans-serif;
 }
 
@@ -67,8 +68,8 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  border: 34px solid transparent;
-  border-image: url("../../assets/ui/forja/marco.svg") 40 / 34px stretch;
+  border: 1px solid transparent;
+  border-image: url("../../assets/ui/forja/marco.svg") 40 / calc(var(--u) * 44) stretch;
   pointer-events: none;
 }
 
@@ -83,9 +84,9 @@
   padding: 0 calc(var(--u) * 28) 0 calc(var(--u) * 88);
   border: 0;
   background:
-    radial-gradient(ellipse 7% 22% at 61% 100%, rgba(255, 210, 120, .45), transparent),
+    radial-gradient(ellipse 14% 42% at 61% 100%, rgba(240, 160, 50, .38), transparent),
     url("../../assets/ui/forja/textura.svg"),
-    linear-gradient(180deg, #0a0806, #15100a);
+    linear-gradient(180deg, #060504, #0d0906);
 }
 
 .mtrol-forja .window-header::after {
@@ -93,7 +94,7 @@
   position: absolute;
   inset: auto calc(var(--u) * 6) 0;
   height: calc(var(--u) * 2);
-  background: linear-gradient(90deg, #8c581d, #d79a3c 30%, #fff0b4 61%, #d79a3c 70%, #8c581d);
+  background: linear-gradient(90deg, #b06c1c, #e8a236 30%, #fff6cf 61%, #e8a236 72%, #b06c1c);
 }
 
 .mtrol-forja .window-header::before {
@@ -110,7 +111,7 @@
   padding: 0 0 0 calc(var(--u) * 33);
   overflow: hidden;
   border: 0;
-  border-left: 1.5px solid var(--linea);
+  border-left: 1.5px solid var(--oro);
   text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -127,10 +128,11 @@
   background: var(--titulo);
   background-clip: text;
   text-shadow: none;
+  filter: drop-shadow(0 calc(var(--u) * 2) calc(var(--u) * 1) #000);
 }
 
 .mtrol-forja .window-title {
-  font-size: calc(var(--u) * 43);
+  font-size: max(12px, var(--u) * 45.5);
 }
 
 .mtrol-forja .window-header .header-button {
@@ -144,10 +146,10 @@
   margin: calc(var(--u) * 6) 0 0 calc(var(--u) * 8);
   padding: 0 calc(var(--u) * 8);
   border: 1.5px solid var(--oro);
-  border-radius: calc(var(--u) * 7);
+  border-image: url("../../assets/ui/forja/caja.svg") 14 fill / calc(var(--u) * 14) stretch;
   color: var(--oro-claro);
-  background: linear-gradient(180deg, #2a1d0e, #100b06);
-  font-size: calc(var(--u) * 18);
+  background: none;
+  font-size: max(11px, var(--u) * 18);
   line-height: 1;
 }
 
@@ -180,15 +182,16 @@
   background:
     radial-gradient(ellipse 60% 40% at 80% 100%, rgba(120, 72, 22, .22), transparent),
     url("../../assets/ui/forja/textura.svg"),
-    linear-gradient(135deg, #0c0906, #060504 55%, #100b06);
+    linear-gradient(135deg, #080604, #040302 55%, #0b0704);
 }
 
 .mtrol-forja .mtrol-forja-form {
   position: relative;
   height: 100%;
   margin: 0;
-  font-size: calc(var(--u) * 23);
+  font-size: max(12px, var(--u) * 23);
   line-height: 1.12;
+  letter-spacing: -.015em;
 }
 
 /* Elementos comunes */
@@ -201,13 +204,13 @@
 }
 
 .mtrol-forja .mtrol-forja-form h2 {
-  font-size: calc(var(--u) * 32);
+  font-size: max(12px, var(--u) * 33);
 }
 
 .mtrol-forja .mtrol-forja-label {
   position: absolute;
   color: #fbf8f1;
-  font-size: calc(var(--u) * 23);
+  font-size: max(12px, var(--u) * 23);
   font-weight: 600;
   line-height: calc(var(--u) * 28);
   white-space: nowrap;
@@ -219,18 +222,21 @@
   box-sizing: border-box;
   height: calc(var(--u) * 52);
   margin: 0;
-  border: 1.5px solid #b87c30;
-  border-radius: calc(var(--u) * 8);
+  border: 1.5px solid #c98a35;
+  border-image: url("../../assets/ui/forja/caja.svg") 14 fill / calc(var(--u) * 14) stretch;
   color: #fdfbf6;
-  background: linear-gradient(180deg, #0b0a08, #15110c);
-  box-shadow: inset 0 calc(var(--u) * 2) calc(var(--u) * 7) rgba(0, 0, 0, .85), 0 0 calc(var(--u) * 5) rgba(215, 154, 60, .16);
+  background: none;
   font-family: inherit;
 }
 
 .mtrol-forja .mtrol-forja-input {
   width: 100%;
   padding: 0 calc(var(--u) * 15);
-  font-size: calc(var(--u) * 28);
+  font-size: max(12px, var(--u) * 26);
+}
+
+.mtrol-forja .mtrol-forja-input.at-name-input {
+  font-size: max(12px, var(--u) * 29.5);
 }
 
 .mtrol-forja .mtrol-forja-input::placeholder {
@@ -249,7 +255,7 @@
   height: calc(var(--u) * 46);
   padding: 0 calc(var(--u) * 46) 0 calc(var(--u) * 18);
   appearance: none;
-  font-size: calc(var(--u) * 25);
+  font-size: max(12px, var(--u) * 25);
   font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -300,7 +306,7 @@
   height: calc(var(--u) * 31);
   margin: 0;
   appearance: none;
-  border: 1.5px solid #8b8378;
+  border: max(1.5px, var(--u) * 2) solid #b3aca1;
   border-radius: calc(var(--u) * 6);
   background: #0d0c0a;
   opacity: 1;
@@ -312,8 +318,9 @@
 }
 
 .mtrol-forja .mtrol-forja-form input[type="checkbox"]:checked {
-  border-color: #ffd98a;
-  background: #2c1a07;
+  border-color: #ffc94f;
+  background: #3d2304;
+  box-shadow: 0 0 calc(var(--u) * 5) rgba(255, 180, 60, .45);
 }
 
 .mtrol-forja .mtrol-forja-form input[type="checkbox"]:checked::before {
@@ -340,6 +347,17 @@
   cursor: not-allowed;
 }
 
+.mtrol-forja .mtrol-forja-form :is(.mtrol-forja-input, .mtrol-forja-select select):disabled {
+  border-image-source: url("../../assets/ui/forja/caja-tenue.svg");
+}
+
+/* Foundry da color a estos elementos: sin esto quedarían oscuros sobre negro. */
+.mtrol-forja .mtrol-forja-form legend,
+.mtrol-forja .mtrol-forja-form .mtrol-forja-checks label,
+.mtrol-forja .mtrol-forja-form .mtrol-forja-status p {
+  color: inherit;
+}
+
 /* Editor */
 
 .mtrol-forja .mtrol-forja-editor {
@@ -349,9 +367,13 @@
   width: calc(var(--u) * 901);
   padding-bottom: calc(var(--u) * 16);
   overflow: hidden auto;
-  border-radius: calc(var(--u) * 8);
-  background: var(--superficie);
-  box-shadow: inset 0 0 0 1.5px #b87c30, inset 0 0 calc(var(--u) * 26) rgba(0, 0, 0, .7);
+  border: 1px solid transparent;
+  border-image: url("../../assets/ui/forja/marco-fino.svg") 14 / calc(var(--u) * 14) stretch;
+  background:
+    var(--brillo) 70% 0 / calc(var(--u) * 150) calc(var(--u) * 5) no-repeat,
+    radial-gradient(ellipse 46% 9% at 68% 0, rgba(190, 115, 35, .24), transparent),
+    url("../../assets/ui/forja/textura.svg"),
+    var(--superficie);
   scrollbar-width: thin;
   scrollbar-color: #8c581d transparent;
 }
@@ -377,10 +399,10 @@
   width: calc(var(--u) * 150);
   height: calc(var(--u) * 155);
   margin: 0;
-  padding: calc(var(--u) * 3);
+  padding: calc(var(--u) * 2);
   overflow: hidden;
   border: 0;
-  background: #050403;
+  background: none;
   line-height: 0;
 }
 
@@ -388,8 +410,8 @@
   content: "";
   position: absolute;
   inset: 0;
-  border: calc(var(--u) * 24) solid transparent;
-  border-image: url("../../assets/ui/forja/marco.svg") 40 / calc(var(--u) * 24) stretch;
+  border: 1px solid transparent;
+  border-image: url("../../assets/ui/forja/marco.svg") 40 / calc(var(--u) * 34) stretch;
   pointer-events: none;
 }
 
@@ -398,6 +420,7 @@
   height: 100%;
   border: 0;
   object-fit: cover;
+  clip-path: polygon(calc(var(--u) * 6) 0, calc(100% - var(--u) * 6) 0, 100% calc(var(--u) * 6), 100% calc(100% - var(--u) * 6), calc(100% - var(--u) * 6) 100%, calc(var(--u) * 6) 100%, 0 calc(100% - var(--u) * 6), 0 calc(var(--u) * 6));
 }
 
 .mtrol-forja .at-name { left: calc(var(--u) * 202); top: calc(var(--u) * 14); }
@@ -426,19 +449,20 @@
   min-height: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid #a56b27;
+  border: 1px solid #d99a35;
   border-radius: calc(var(--u) * 5);
   color: #fffaf0;
-  background: linear-gradient(180deg, #6d4517, #3a230b);
+  background: linear-gradient(180deg, #6b4110, #3b2205 60%, #5c370b);
   font-family: inherit;
-  font-size: calc(var(--u) * 38);
+  font-size: max(12px, var(--u) * 38);
   font-weight: 600;
   line-height: 1;
 }
 
 .mtrol-forja .mtrol-forja-stepper button:disabled {
-  color: #8f8069;
-  background: #1c140b;
+  border-color: #8a6227;
+  color: #a8987f;
+  background: #21160a;
   cursor: not-allowed;
 }
 
@@ -453,7 +477,7 @@
   color: #fdfbf6;
   background: none;
   font-family: inherit;
-  font-size: calc(var(--u) * 28);
+  font-size: max(12px, var(--u) * 28);
   text-align: center;
 }
 
@@ -466,7 +490,9 @@
   box-sizing: border-box;
   width: calc(var(--u) * 878);
   margin: 0 0 calc(var(--u) * 16) calc(var(--u) * 10);
-  background: linear-gradient(180deg, rgba(20, 16, 11, .7), rgba(6, 5, 4, .75));
+  background:
+    radial-gradient(ellipse 50% 14% at 50% 0, rgba(190, 115, 35, .2), transparent),
+    linear-gradient(180deg, rgba(10, 8, 6, .8), rgba(4, 3, 2, .85));
 }
 
 .mtrol-forja .mtrol-forja-panel.is-uses { height: calc(var(--u) * 222); }
@@ -477,8 +503,8 @@
   content: "";
   position: absolute;
   inset: 0;
-  border: calc(var(--u) * 30) solid transparent;
-  border-image: url("../../assets/ui/forja/marco.svg") 40 / calc(var(--u) * 30) stretch;
+  border: 1px solid transparent;
+  border-image: url("../../assets/ui/forja/marco.svg") 40 / calc(var(--u) * 34) stretch;
   pointer-events: none;
 }
 
@@ -493,9 +519,20 @@
   border-bottom: 1px solid var(--linea);
 }
 
+.mtrol-forja .mtrol-forja-panel header::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--u) * 22);
+  top: calc(var(--u) * 44.5);
+  width: calc(var(--u) * 8);
+  height: calc(var(--u) * 8);
+  background: var(--oro);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
 .mtrol-forja .mtrol-forja-panel header small {
   color: #f3ead8;
-  font-size: calc(var(--u) * 21);
+  font-size: max(11px, var(--u) * 21);
   font-style: italic;
 }
 
@@ -520,9 +557,8 @@
   margin-right: calc(var(--u) * 16);
   padding-left: calc(var(--u) * 27);
   color: #fffaf0;
-  background: linear-gradient(180deg, #4a3014, #22150a);
-  clip-path: polygon(9% 0, 91% 0, 100% 50%, 91% 100%, 9% 100%, 0 50%);
-  font-size: calc(var(--u) * 24);
+  background: url("../../assets/ui/forja/placa.svg") center / 100% 100% no-repeat;
+  font-size: max(12px, var(--u) * 24);
   font-weight: 600;
   line-height: calc(var(--u) * 44);
 }
@@ -535,11 +571,11 @@
   height: calc(var(--u) * 63);
   margin: 0;
   padding: 0 0 0 calc(var(--u) * 16);
-  border: 1.5px solid #6f6a62;
-  border-radius: calc(var(--u) * 8);
+  border: 1.5px solid #827b70;
+  border-image: url("../../assets/ui/forja/caja-tenue.svg") 14 fill / calc(var(--u) * 14) stretch;
   color: #f7f3ea;
-  background: linear-gradient(180deg, #14120f, #0a0908);
-  font-size: calc(var(--u) * 23);
+  background: none;
+  font-size: max(12px, var(--u) * 23);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -553,11 +589,11 @@
 .mtrol-forja .mtrol-forja-use.is-espadas .mtrol-forja-glyph { margin-left: calc(var(--u) * 5); }
 
 .mtrol-forja .mtrol-forja-use:is(.is-escudo, .is-pluma, .is-espada) {
-  font-size: calc(var(--u) * 21);
+  font-size: max(11px, var(--u) * 21);
 }
 
 .mtrol-forja .mtrol-forja-use.is-espada {
-  font-size: calc(var(--u) * 20);
+  font-size: max(11px, var(--u) * 20);
 }
 
 .mtrol-forja .mtrol-forja-use:is(.is-escudo, .is-pluma) {
@@ -569,10 +605,10 @@
 }
 
 .mtrol-forja .mtrol-forja-use:has(input:checked) {
-  border-color: #ffd37a;
+  border-color: #ffc94f;
+  border-image-source: url("../../assets/ui/forja/caja-activa.svg");
   color: #fffdf6;
-  background: linear-gradient(180deg, #a4691d, #6b3f0e 55%, #8c5716);
-  box-shadow: inset 0 0 calc(var(--u) * 12) rgba(255, 211, 122, .32), 0 0 calc(var(--u) * 9) rgba(215, 154, 60, .4);
+  filter: drop-shadow(0 0 calc(var(--u) * 5) rgba(230, 145, 35, .5));
 }
 
 .mtrol-forja .mtrol-forja-use:has(input:disabled) {
@@ -581,7 +617,7 @@
 
 .mtrol-forja .is-resolution .mtrol-forja-glyph {
   position: absolute;
-  color: #eab95c;
+  color: #f2ad3f;
 }
 
 .mtrol-forja .is-resolution::before {
@@ -609,9 +645,8 @@
   box-sizing: border-box;
   width: calc(var(--u) * 872);
   margin: 0 0 calc(var(--u) * 11) calc(var(--u) * 14);
-  border: 1.5px solid #8a5a22;
-  border-radius: calc(var(--u) * 7);
-  background: linear-gradient(180deg, #14100b, #0a0807);
+  border: 1.5px solid #a86c25;
+  border-image: url("../../assets/ui/forja/caja.svg") 14 fill / calc(var(--u) * 14) stretch;
 }
 
 .mtrol-forja .is-resolution + .mtrol-forja-section {
@@ -640,7 +675,7 @@
   height: calc(var(--u) * 43);
   padding: 0 calc(var(--u) * 22);
   color: #f8f4eb;
-  font-size: calc(var(--u) * 25);
+  font-size: max(12px, var(--u) * 25);
   font-weight: 600;
   list-style: none;
   cursor: pointer;
@@ -780,17 +815,16 @@
   width: calc(var(--u) * 540);
   height: calc(var(--u) * 288);
   margin: calc(var(--u) * 14) 0 0 calc(var(--u) * 20);
-  padding: calc(var(--u) * 4);
+  padding: calc(var(--u) * 2);
   box-sizing: border-box;
-  background: #050403;
 }
 
 .mtrol-forja .mtrol-forja-art::after {
   content: "";
   position: absolute;
   inset: 0;
-  border: calc(var(--u) * 30) solid transparent;
-  border-image: url("../../assets/ui/forja/marco.svg") 40 / calc(var(--u) * 30) stretch;
+  border: 1px solid transparent;
+  border-image: url("../../assets/ui/forja/marco.svg") 40 / calc(var(--u) * 34) stretch;
 }
 
 .mtrol-forja .mtrol-forja-art img {
@@ -799,13 +833,14 @@
   height: 100%;
   border: 0;
   object-fit: cover;
+  clip-path: polygon(calc(var(--u) * 6) 0, calc(100% - var(--u) * 6) 0, 100% calc(var(--u) * 6), 100% calc(100% - var(--u) * 6), calc(100% - var(--u) * 6) 100%, calc(var(--u) * 6) 100%, 0 calc(100% - var(--u) * 6), 0 calc(var(--u) * 6));
 }
 
 .mtrol-forja .mtrol-forja-preview h3 {
   height: calc(var(--u) * 51);
   margin: 0 calc(var(--u) * 30);
   overflow: hidden;
-  font-size: calc(var(--u) * 36);
+  font-size: max(12px, var(--u) * 38);
   line-height: calc(var(--u) * 56);
   text-align: center;
   text-overflow: ellipsis;
@@ -819,7 +854,7 @@
   height: calc(var(--u) * 49);
   margin: 0 calc(var(--u) * 70);
   color: #f4eee1;
-  font-size: calc(var(--u) * 23);
+  font-size: max(12px, var(--u) * 23);
   line-height: calc(var(--u) * 48);
   white-space: nowrap;
 }
@@ -830,6 +865,17 @@
   inset: 0 0 auto;
   height: 1.5px;
   background: linear-gradient(90deg, transparent, var(--oro) 30%, #ffe7a6 50%, var(--oro) 70%, transparent);
+}
+
+.mtrol-forja .mtrol-forja-subtitle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * -6.5);
+  width: calc(var(--u) * 15);
+  height: calc(var(--u) * 15);
+  translate: -50% 0;
+  background: url("../../assets/ui/forja/rombo.svg") center / contain no-repeat;
 }
 
 .mtrol-forja .mtrol-forja-subtitle span + span::before {
@@ -857,11 +903,11 @@
   height: calc(var(--u) * 42);
   margin: 0;
   padding: 0 calc(var(--u) * 26);
-  border: 1.5px solid #f0bd5c;
+  border: max(1px, var(--u) * 2) solid #f0ab38;
   border-radius: calc(var(--u) * 21);
   color: #fffaf0;
-  background: linear-gradient(180deg, #8a5618, #55300a);
-  font-size: calc(var(--u) * 22);
+  background: linear-gradient(180deg, #7a4808, #4e2c04 55%, #7d4a08);
+  font-size: max(12px, var(--u) * 22);
   font-weight: 600;
 }
 
@@ -869,7 +915,7 @@
 .mtrol-forja .mtrol-forja-badges li:nth-last-child(n + 4) ~ li {
   height: calc(var(--u) * 34);
   padding: 0 calc(var(--u) * 12);
-  font-size: calc(var(--u) * 18);
+  font-size: max(11px, var(--u) * 18);
 }
 
 .mtrol-forja .mtrol-forja-badges .mtrol-forja-glyph {
@@ -882,9 +928,8 @@
   width: calc(var(--u) * 533);
   margin: calc(var(--u) * 11) 0 0 calc(var(--u) * 25);
   padding: 0 calc(var(--u) * 9);
-  border: 1.5px solid #8a5a22;
-  border-radius: calc(var(--u) * 7);
-  background: rgba(6, 5, 4, .6);
+  border: 1.5px solid #a86c25;
+  border-image: url("../../assets/ui/forja/caja-fina.svg") 14 fill / calc(var(--u) * 14) stretch;
 }
 
 .mtrol-forja .mtrol-forja-facts div {
@@ -898,22 +943,23 @@
 }
 
 .mtrol-forja .mtrol-forja-facts div + div {
-  border-top: 1px solid rgba(196, 135, 54, .5);
+  border-top: 1px solid rgba(190, 160, 120, .6);
 }
 
 .mtrol-forja .mtrol-forja-facts dt {
   flex: none;
   margin: 0;
   color: #fdfaf3;
-  font-size: calc(var(--u) * 23);
+  font-size: max(12px, var(--u) * 23);
   font-weight: 600;
 }
 
 .mtrol-forja .mtrol-forja-facts dd {
   min-width: 0;
   margin: 0;
+  color: #f6f1e6;
   overflow: hidden;
-  font-size: calc(var(--u) * 23);
+  font-size: max(12px, var(--u) * 23);
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -921,19 +967,19 @@
 
 .mtrol-forja .mtrol-forja-facts em {
   color: #d9bd83;
-  font-size: calc(var(--u) * 18);
+  font-size: max(11px, var(--u) * 18);
 }
 
 .mtrol-forja .mtrol-forja-summary {
   margin: calc(var(--u) * 11) calc(var(--u) * 34) 0;
   color: #f4eee1;
-  font-size: calc(var(--u) * 22.5);
+  font-size: max(12px, var(--u) * 22.5);
   line-height: calc(var(--u) * 25);
 }
 
 .mtrol-forja .mtrol-forja-status {
   margin: calc(var(--u) * 13) calc(var(--u) * 34) calc(var(--u) * 16) calc(var(--u) * 40);
-  font-size: calc(var(--u) * 22.5);
+  font-size: max(12px, var(--u) * 22.5);
 }
 
 .mtrol-forja .mtrol-forja-status p {
@@ -948,7 +994,7 @@
   height: calc(var(--u) * 30);
 }
 
-.mtrol-forja .mtrol-forja-status.is-valid { color: #7fe05a; }
+.mtrol-forja .mtrol-forja-status.is-valid { color: #84f04e; }
 .mtrol-forja .mtrol-forja-status.is-invalid { color: #ff9d84; }
 
 /* Pie */
@@ -964,7 +1010,20 @@
   width: calc(var(--u) * 582);
   height: calc(var(--u) * 69);
   padding: calc(var(--u) * 12) calc(var(--u) * 12) 0 0;
-  border-top: 1px solid var(--linea);
+  border-top: 1.5px solid var(--oro);
+}
+
+.mtrol-forja .mtrol-forja-footer::before {
+  content: "";
+  position: absolute;
+  left: 48%;
+  top: calc(var(--u) * -11);
+  width: calc(var(--u) * 190);
+  height: calc(var(--u) * 21);
+  background:
+    var(--brillo) center / 100% calc(var(--u) * 5) no-repeat,
+    radial-gradient(ellipse at center, rgba(230, 145, 35, .4), transparent 68%);
+  pointer-events: none;
 }
 
 .mtrol-forja .mtrol-forja-button {
@@ -974,12 +1033,12 @@
   min-height: 0;
   margin: 0;
   padding: 0;
-  border: 1.5px solid #c0843a;
-  border-radius: calc(var(--u) * 9);
+  border: 1.5px solid #c98a35;
+  border-image: url("../../assets/ui/forja/caja.svg") 14 fill / calc(var(--u) * 16) stretch;
   color: #fdfaf3;
-  background: linear-gradient(180deg, #241a0f, #0e0a06);
+  background: none;
   font-family: inherit;
-  font-size: calc(var(--u) * 26);
+  font-size: max(12px, var(--u) * 26);
   font-weight: 600;
   line-height: 1;
 }
@@ -987,10 +1046,10 @@
 .mtrol-forja .mtrol-forja-button.is-primary {
   width: calc(var(--u) * 334);
   border-color: #ffe7a6;
+  border-image-source: url("../../assets/ui/forja/boton-oro.svg");
   color: #1c0f02;
-  background: linear-gradient(180deg, #f8cf72, #d6942f 50%, #b87420);
-  box-shadow: inset 0 0 calc(var(--u) * 14) rgba(255, 241, 188, .5), 0 0 calc(var(--u) * 13) rgba(235, 170, 67, .5);
-  font-size: calc(var(--u) * 28);
+  filter: drop-shadow(0 0 calc(var(--u) * 6) rgba(240, 150, 35, .5));
+  font-size: max(12px, var(--u) * 28);
 }
 
 .mtrol-forja .mtrol-forja-button:hover:enabled {
@@ -999,9 +1058,9 @@
 
 .mtrol-forja .mtrol-forja-button:disabled {
   border-color: #6b5230;
+  border-image-source: url("../../assets/ui/forja/caja-tenue.svg");
   color: #a39274;
-  background: #1c140b;
-  box-shadow: none;
+  filter: none;
   cursor: not-allowed;
 }
 
@@ -1048,5 +1107,49 @@
     height: calc(var(--u) * 84);
     padding-right: calc(var(--u) * 40);
     background: #0c0906;
+  }
+}
+
+/* Muy angosta: con letra de 11 px, «Contraataque» necesita el lugar del margen */
+
+@container mtrol-forja (max-width: 600px) {
+  .mtrol-forja .mtrol-forja-use.is-espada {
+    gap: calc(var(--u) * 3);
+    padding-left: calc(var(--u) * 8);
+  }
+
+  .mtrol-forja .mtrol-forja-use.is-espada .mtrol-forja-glyph {
+    width: calc(var(--u) * 26);
+  }
+}
+
+/* Alto contraste del sistema: se quitan los marcos y fondos dibujados, y los
+   iconos, que son fondos recortados, toman el color de texto del sistema.
+   `:not(#_)` sólo sube la prioridad por encima de las reglas anteriores. */
+
+@media (forced-colors: active) {
+  .mtrol-forja:not(#_),
+  .mtrol-forja:not(#_) *,
+  .mtrol-forja:not(#_) *::before,
+  .mtrol-forja:not(#_) *::after,
+  .mtrol-forja:not(#_)::after {
+    border-image: none;
+    background-image: none;
+    filter: none;
+  }
+
+  .mtrol-forja .mtrol-forja-form .mtrol-forja-glyph,
+  .mtrol-forja .mtrol-forja-form input[type="checkbox"]:checked::before,
+  .mtrol-forja .mtrol-forja-section summary::before,
+  .mtrol-forja .mtrol-forja-select::after,
+  .mtrol-forja .window-header .header-button.close::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .mtrol-forja .window-title,
+  .mtrol-forja .mtrol-forja-form h2,
+  .mtrol-forja .mtrol-forja-form h3 {
+    color: CanvasText;
   }
 }
