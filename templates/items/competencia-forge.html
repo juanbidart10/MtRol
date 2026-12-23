@@ -1,0 +1,121 @@
+<form class="mtrol-forja-form{{#unless editable}} is-readonly{{/unless}}" autocomplete="off">
+  <div class="mtrol-forja-editor" data-forge-region="editor">
+    <section class="mtrol-forja-basics" aria-label="Datos principales">
+      <button type="button" class="mtrol-forja-icon" data-forge-region="icon" data-action="edit-image" aria-label="Cambiar el icono" {{#unless editable}}disabled{{/unless}}>
+        <img src="{{img}}" alt="" data-edit="img" />
+      </button>
+
+      <label class="mtrol-forja-label at-name" for="mtrol-forja-name">Nombre</label>
+      <input id="mtrol-forja-name" class="mtrol-forja-input at-name-input" data-forge-region="name" type="text" name="name" value="{{name}}" {{#unless editable}}disabled{{/unless}} />
+
+      <span class="mtrol-forja-label at-level" id="mtrol-forja-level-label">Nivel</span>
+      <div class="mtrol-forja-stepper" data-forge-region="level" role="group" aria-labelledby="mtrol-forja-level-label">
+        <button type="button" data-action="level-down" aria-label="Bajar nivel" {{#unless level.canDecrease}}disabled{{/unless}}><span aria-hidden="true">−</span></button>
+        <input type="number" name="system.nivel" value="{{level.value}}" min="1" max="5" step="1" aria-labelledby="mtrol-forja-level-label" {{#unless editable}}disabled{{/unless}} />
+        <button type="button" data-action="level-up" aria-label="Subir nivel" {{#unless level.canIncrease}}disabled{{/unless}}><span aria-hidden="true">+</span></button>
+      </div>
+
+      <label class="mtrol-forja-label at-category" for="mtrol-forja-category">Categoría</label>
+      <span class="mtrol-forja-select at-category-input" data-forge-region="category">
+        <select id="mtrol-forja-category" name="system.categoria" {{#unless editable}}disabled{{/unless}}>
+          {{#each categoryOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </span>
+
+      <label class="mtrol-forja-label at-domain" for="mtrol-forja-domain">Dominio</label>
+      <span class="mtrol-forja-select at-domain-input" data-forge-region="domain">
+        <select id="mtrol-forja-domain" name="system.actionDomain" {{#unless editable}}disabled{{/unless}}>
+          {{#each domainOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </span>
+    </section>
+
+    <section class="mtrol-forja-panel is-uses" data-forge-region="uses" aria-labelledby="mtrol-forja-uses-title">
+      <header><h2 id="mtrol-forja-uses-title">Usos permitidos</h2><small>Elegí uno o más</small></header>
+      {{#each uses}}
+      <div class="mtrol-forja-uses" role="group" aria-label="{{label}}">
+        <span class="mtrol-forja-plate" aria-hidden="true">{{label}}</span>
+        {{#each options}}
+        <label class="mtrol-forja-use is-{{icon}}" data-forge-region="use-{{icon}}">
+          <input type="checkbox" name="mtrolCapability.{{value}}" data-forge-use="{{value}}" {{#if selected}}checked{{/if}} {{#unless ../../editable}}disabled{{/unless}} />
+          <i class="mtrol-forja-glyph is-{{icon}}" aria-hidden="true"></i>
+          <span>{{label}}</span>
+        </label>
+        {{/each}}
+      </div>
+      {{/each}}
+    </section>
+
+    <section class="mtrol-forja-panel is-resolution" data-forge-region="resolution" aria-labelledby="mtrol-forja-resolution-title">
+      <header><h2 id="mtrol-forja-resolution-title">Resolución</h2></header>
+      <label class="mtrol-forja-label at-roll" for="mtrol-forja-roll">Tirada</label>
+      <i class="mtrol-forja-glyph is-dado at-roll-die" aria-hidden="true"></i>
+      <input id="mtrol-forja-roll" class="mtrol-forja-input at-roll-input" data-forge-region="roll" type="text" name="system.formula" value="{{formula}}" placeholder="1d20 + @atributos.aura" spellcheck="false" {{#unless editable}}disabled{{/unless}} />
+
+      <label class="mtrol-forja-label at-damage" for="mtrol-forja-damage">Daño normal</label>
+      <i class="mtrol-forja-glyph is-dado at-damage-die" aria-hidden="true"></i>
+      <input id="mtrol-forja-damage" class="mtrol-forja-input at-damage-input" data-forge-region="damage" type="text" name="system.damageFormula" value="{{damage.value}}" placeholder="2d8 + 3" spellcheck="false" {{#if damage.disabled}}disabled title="Se usa cuando la consecuencia es Daño"{{/if}} />
+
+      <label class="mtrol-forja-label at-counter" for="mtrol-forja-counter">Daño en contraataque</label>
+      <i class="mtrol-forja-glyph is-dado at-counter-die" aria-hidden="true"></i>
+      <input id="mtrol-forja-counter" class="mtrol-forja-input at-counter-input" data-forge-region="counter" type="text" name="system.counterDamageFormula" value="{{counterDamage.value}}" placeholder="{{counterDamage.placeholder}}" spellcheck="false" {{#if counterDamageDisabled}}disabled title="Se usa cuando la habilidad permite Contraataque y causa Daño"{{else}}title="Vacío: usa el daño normal"{{/if}} />
+    </section>
+
+    {{#each sections}}
+    <details class="mtrol-forja-section" data-forge-section="{{id}}">
+      <summary data-forge-region="{{id}}">{{title}}</summary>
+      <div class="mtrol-forja-fields">
+        {{#each notes}}<p class="mtrol-forja-note" role="status">{{this}}</p>{{/each}}
+        {{#each fields}}
+        {{#if is.checklist}}
+        <fieldset class="mtrol-forja-field is-wide">
+          <legend>{{label}}</legend>
+          <div class="mtrol-forja-checks">
+            {{#each choices}}<label><input type="checkbox" name="{{name}}" {{#if checked}}checked{{/if}} {{#if ../disabled}}disabled{{/if}} /><span>{{label}}</span></label>{{/each}}
+          </div>
+        </fieldset>
+        {{else}}
+        <label class="mtrol-forja-field{{#if wide}} is-wide{{/if}}{{#if is.checkbox}} is-check{{/if}}">
+          <span>{{label}}</span>
+          {{#if is.text}}<input class="mtrol-forja-input" type="text" name="{{name}}" value="{{value}}" {{#if disabled}}disabled{{/if}} />{{/if}}
+          {{#if is.number}}<input class="mtrol-forja-input" type="number" name="{{name}}" value="{{value}}" min="{{min}}" step="{{step}}" {{#if disabled}}disabled{{/if}} />{{/if}}
+          {{#if is.checkbox}}<input type="checkbox" name="{{name}}" {{#if checked}}checked{{/if}} {{#if disabled}}disabled{{/if}} />{{/if}}
+          {{#if is.textarea}}<textarea class="mtrol-forja-input" name="{{name}}" rows="5" {{#if disabled}}disabled{{/if}}>{{value}}</textarea>{{/if}}
+          {{#if is.select}}<span class="mtrol-forja-select"><select name="{{name}}" {{#if disabled}}disabled{{/if}}>{{#each options}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></span>{{/if}}
+          {{#if help}}<small>{{help}}</small>{{/if}}
+        </label>
+        {{/if}}
+        {{/each}}
+      </div>
+    </details>
+    {{/each}}
+  </div>
+
+  <aside class="mtrol-forja-preview" data-forge-region="preview" aria-labelledby="mtrol-forja-preview-title">
+    <header><h2 id="mtrol-forja-preview-title">Vista previa</h2></header>
+    <div class="mtrol-forja-art" data-forge-region="art"><img src="{{preview.image}}" alt="" /></div>
+    <h3 title="{{preview.name}}">{{preview.name}}</h3>
+    <p class="mtrol-forja-subtitle"><span>{{preview.subtitle}}</span><span>Nivel {{preview.level}}</span></p>
+    <ul class="mtrol-forja-badges" aria-label="Usos">
+      {{#each preview.uses}}<li><i class="mtrol-forja-glyph is-{{icon}}" aria-hidden="true"></i>{{label}}</li>{{/each}}
+    </ul>
+    <dl class="mtrol-forja-facts" data-forge-region="facts">
+      <div {{#if preview.costHelp}}title="{{preview.costHelp}}"{{/if}}><dt>Costo base</dt><dd>{{preview.cost}}</dd></div>
+      <div><dt>Tirada</dt><dd title="{{preview.roll}}">{{preview.roll}}</dd></div>
+      <div><dt>Daño normal</dt><dd title="{{preview.damage}}">{{preview.damage}}</dd></div>
+      {{#if preview.counterDamage}}
+      <div><dt>Daño en contraataque</dt><dd title="{{preview.counterDamage}}">{{preview.counterDamage}}{{#if preview.counterInherited}} <em>heredado</em>{{/if}}</dd></div>
+      {{/if}}
+    </dl>
+    <p class="mtrol-forja-summary">{{preview.summary}}</p>
+    <div class="mtrol-forja-status is-{{validation.state}}" aria-live="polite">
+      {{#if validation.valid}}<p><i class="mtrol-forja-glyph is-tilde" aria-hidden="true"></i>Configuración válida</p>{{/if}}
+      {{#if validation.invalid}}{{#each validation.messages}}<p><i class="mtrol-forja-glyph is-alerta" aria-hidden="true"></i>{{this}}</p>{{/each}}{{/if}}
+    </div>
+  </aside>
+
+  <footer class="mtrol-forja-footer">
+    <button type="button" class="mtrol-forja-button" data-forge-region="cancel" data-action="cancel">{{#if editable}}Cancelar{{else}}Cerrar{{/if}}</button>
+    {{#if editable}}<button type="button" class="mtrol-forja-button is-primary" data-forge-region="save" data-action="save" {{#unless canSave}}disabled{{/unless}}>Guardar habilidad</button>{{/if}}
+  </footer>
+</form>
