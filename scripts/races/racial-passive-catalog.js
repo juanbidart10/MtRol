@@ -132,6 +132,7 @@ const PASSIVE_SOURCE = [
   },
   {
     technicalId: "subyugador", displayName: "Subyugador", sourceRaceId: "oscuro", unlockLevel: 4,
+    awakeningEligible: false,
     description: "Concede un slot adicional de Despertar a elección.",
     effects: [{
       type: "GRANT_AWAKENING_SLOT", value: 1, additional: true,
@@ -140,6 +141,7 @@ const PASSIVE_SOURCE = [
   },
   {
     technicalId: "celestial", displayName: "Celestial", sourceRaceId: "iluminado", unlockLevel: 4,
+    awakeningEligible: false,
     description: "Concede un slot adicional de Despertar a elección.",
     effects: [{
       type: "GRANT_AWAKENING_SLOT", value: 1, additional: true,
