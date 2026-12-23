@@ -31,7 +31,8 @@ import {
   ACTION_HUD_THEME_LABEL_KEYS,
   resolveActionHudTheme
 } from "./action-hud-theme.js";
-import { ACTION_HUD_DRAG_TYPES } from "./action-hud-constants.js";
+import { ACTION_HUD_DRAG_TYPES, ACTION_HUD_KEYBINDINGS, ACTION_HUD_SYSTEM_ID } from "./action-hud-constants.js";
+import { formatActionHudKeyPlate } from "./action-hud-effective-keys.js";
 import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
 import { ASTROLABIO_GEOMETRY } from "./astrolabio/astrolabio-geometry.js";
 import { ASTROLABIO_COMMON_ASSETS, projectAstrolabioSlots } from "./astrolabio/astrolabio-theme.js";
@@ -115,6 +116,7 @@ export function createActionHudController({
   service,
   resolveActor,
   createApp,
+  keybindings = null,
   notify = globalThis.ui?.notifications
 } = {}) {
   let app = null;
@@ -252,6 +254,25 @@ export function createActionHudController({
     return true;
   }
 
+  // T28e: atajo de ajustes (sin default). Con el HUD oculto no consume (T35).
+  function handleSettingsKey({ repeat = false } = {}) {
+    if (!isKeyContextActive()) return false;
+    if (repeat) return true;
+    toggleConfigMode();
+    return true;
+  }
+
+  // T13: placa desde el binding EFECTIVO (reasignaciones incluidas); vacío → placa vacía. Sin registro
+  // disponible (tests, arranque) se usa el número de ranura por defecto.
+  function slotKeyPlate(index) {
+    if (typeof keybindings?.get !== "function") return keyLabelForSlot(index);
+    try {
+      return formatActionHudKeyPlate(keybindings.get(ACTION_HUD_SYSTEM_ID, ACTION_HUD_KEYBINDINGS.SLOTS[index]));
+    } catch {
+      return keyLabelForSlot(index);
+    }
+  }
+
   // Alt+H no coincide con ningún atajo del núcleo (HUD-F07): alterna siempre, salvo repetición.
   function handleToggleKey({ repeat = false } = {}) {
     if (repeat) return true;
@@ -337,10 +358,11 @@ export function createActionHudController({
     const theme = resolveActionHudTheme(actor, config.theme);
     const activeBank = config.activeBank;
     const slots = config.banks[activeBank].slots.map((descriptor, index) => {
-      const keyLabel = keyLabelForSlot(index);
+      const keyLabel = slotKeyPlate(index);
+      const ariaKey = keyLabel || hudLocalize("MTROL.ActionHud.UI.NoShortcut");
       const base = { index, bank: activeBank, keyLabel, empty: !descriptor, style: geometryStyle(GEOMETRY_INDEX.slot0 + index) };
       if (!descriptor) {
-        return { ...base, overlay: slotOverlay({ empty: true }), ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotEmptyAria", { key: keyLabel }) };
+        return { ...base, overlay: slotOverlay({ empty: true }), ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotEmptyAria", { key: ariaKey }) };
       }
       const resolved = service.resolveSlot(actor, descriptor);
       const description = service.describe(actor, descriptor);
@@ -354,7 +376,7 @@ export function createActionHudController({
         name: resolved.label,
         img: resolved.img,
         typeLabel: resolved.typeLabel ?? "—",
-        ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotAria", { key: keyLabel, name: resolved.label, type: resolved.typeLabel ?? "—" }),
+        ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotAria", { key: ariaKey, name: resolved.label, type: resolved.typeLabel ?? "—" }),
         category: resolved.category ?? "unknown",
         status: resolved.status,
         inert,
@@ -468,7 +490,7 @@ export function createActionHudController({
 
   const controller = Object.freeze({
     isEnabled, setEnabled, toggle: () => setEnabled(!isEnabled()), getActor, getConfig, refresh, rerender, refreshTooltip,
-    activateSlot, handleSlotKey, handleBankKey, handleCycleKey, handleToggleKey,
+    activateSlot, handleSlotKey, handleBankKey, handleCycleKey, handleToggleKey, handleSettingsKey, slotKeyPlate,
     assignFromDrop, clearSlot, renameBank, resetBankLabel, setTheme, selectBank, cycleBank, toggleConfigMode,
     isConfigMode: () => configMode, toggleDharma, isDharmaArmed: () => dharmaArmed, buildContext, describeSlot,
     getLayoutIdentity, readLayout, writeLayoutUpdate, notifyLayout, observeLayoutChange, idle

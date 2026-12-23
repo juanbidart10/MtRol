@@ -4,6 +4,9 @@ import { createActionHudController, isActionHudInvalidationRelevant } from "./hu
 import { createActionHudService } from "./hud/action-hud-actions.js";
 import { createNativeActionHudEngine } from "./hud/action-hud-engine.js";
 import { createActionHudKeyHandlers, registerActionHudKeybindings } from "./hud/action-hud-keybindings.js";
+import { registerActionHudSettingsKeybinding } from "./hud/action-hud-settings-keybinding.js";
+import { logger } from "../utils/logger.js";
+import { classifyActionHudKeybindingConflicts } from "./hud/action-hud-effective-keys.js";
 import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action-hud-storage.js";
 
 let controller = null;
@@ -29,7 +32,8 @@ function getController() {
     settings: game.settings,
     service: createActionHudService({ engine: getEngine(), user: game.user }),
     resolveActor: resolveActionHudActor,
-    createApp: hudController => new MtrolActionHudAppClass(hudController)
+    createApp: hudController => new MtrolActionHudAppClass(hudController),
+    keybindings: game.keybindings
   });
   return controller;
 }
@@ -75,6 +79,17 @@ function installRefreshHooks() {
   }
 }
 
+// T15b–d en runtime: diagnóstico de solo lectura del registro efectivo. Una coincidencia no documentada
+// (DEC-07/HUD-F07) se informa en consola; no se reasigna nada (T15f).
+function reportActionHudKeybindingConflicts() {
+  try {
+    const report = classifyActionHudKeybindingConflicts(game.keybindings?.bindings);
+    if (report.unexpected.length) logger.warn("hud", "Atajos en conflicto no documentados", { unexpected: report.unexpected });
+  } catch (error) {
+    logger.warn("hud", "No se pudo leer el registro de atajos", { error: error?.message ?? String(error) });
+  }
+}
+
 export function registerMtrolActionHud() {
   registerActionHudSettings(game.settings, {
     scope: resolveUserSettingScope(globalThis.CONST),
@@ -82,12 +97,16 @@ export function registerMtrolActionHud() {
   });
   // Sin controlador (antes de ready) los atajos no consumen la tecla.
   registerActionHudKeybindings(game.keybindings, createActionHudKeyHandlers(() => controller));
+  registerActionHudSettingsKeybinding(game.keybindings, {
+    toggleSettings: options => controller?.handleSettingsKey?.(options) === true
+  });
   Hooks.once("ready", async () => {
     // Import diferido: ApplicationV2 se resuelve recién con Foundry listo.
     ({ MtrolActionHudApp: MtrolActionHudAppClass } = await import("./hud/action-hud-app.js"));
     getController();
     installRefreshHooks();
     installInvalidation();
+    reportActionHudKeybindingConflicts();
     controller.refresh();
   });
 }

@@ -13,7 +13,7 @@ import {
   ACTION_HUD_KEYBINDINGS,
   ACTION_HUD_SETTINGS_KEYBINDING
 } from "../scripts/ui/hud/action-hud-constants.js";
-import { registerActionHudSettingsKeybinding } from "../scripts/ui/hud/action-hud-keybindings.js";
+import { registerActionHudSettingsKeybinding } from "../scripts/ui/hud/action-hud-settings-keybinding.js";
 import { createActionHudController } from "../scripts/ui/hud/action-hud-controller.js";
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), "utf8");

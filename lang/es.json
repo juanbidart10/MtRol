@@ -144,10 +144,12 @@
         "Bank3": "MT Action HUD | Banco 3",
         "PrevBank": "MT Action HUD | Banco anterior",
         "NextBank": "MT Action HUD | Banco siguiente",
-        "Toggle": "MT Action HUD | Mostrar u ocultar"
+        "Toggle": "MT Action HUD | Mostrar u ocultar",
+        "Settings": "MT Action HUD: abrir o cerrar ajustes"
       },
       "UI": {
         "DragHud": "Arrastrar HUD",
+        "NoShortcut": "sin atajo",
         "DragHudKeyboard": "Mover HUD: flechas para desplazar (Mayús = paso fino), Enter para guardar, Escape para cancelar",
         "Banks": "Bancos",
         "PrevBank": "Banco anterior",
