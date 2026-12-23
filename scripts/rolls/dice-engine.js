@@ -14,6 +14,7 @@ import {
   finalizeDharmaCritical,
   resolveDharmaInitialDie
 } from "./dharma-engine.js";
+import { getDieComponentId } from "./attribute-roll-formula.js";
 import { logger } from "../utils/logger.js";
 
 // =========================
@@ -396,15 +397,26 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
 
   const extraRolls = [];
 
+  // FORGE-01 E3: traza aditiva, una entrada por resultado inicial activo.
+  // Cada extra se asigna al tirarlo; no cambia tiradas, orden ni pausas.
+  const diceTrace = [];
+
   let cantidadDharma = 0;
   let cantidadKarma = 0;
 
   const dharmaState =
     prepareDharmaTraceState(roll, dharmaContext);
 
+  let dieIndex = -1;
+
   for (const die of roll.dice ?? []) {
 
+    dieIndex++;
+    let resultIndex = -1;
+
     for (const result of die.results ?? []) {
+
+      resultIndex++;
 
       if (result.active === false) continue;
 
@@ -413,6 +425,17 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
 
       const valor =
         Number(result.result);
+
+      const traceEntry = {
+        componentId: getDieComponentId(die),
+        dieIndex,
+        resultIndex,
+        initial: valor,
+        extraIndexes: [],
+        chainValue: null
+      };
+
+      diceTrace.push(traceEntry);
 
       const dharmaEntry =
         dharmaState.byResult.get(result) ?? null;
@@ -449,7 +472,8 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
           detalles,
           cantidadDharma,
           cantidadKarma,
-          extraRolls
+          extraRolls,
+          diceTrace
         };
       }
 
@@ -491,6 +515,7 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
           await new Roll(`1d${caras}`).evaluate();
 
         extraRolls.push(extraRoll);
+        traceEntry.extraIndexes.push(extraRolls.length - 1);
         progreso.extrasEvaluados++;
 
         // Una visual por dado: cada extra se anima justo tras evaluarse.
@@ -535,7 +560,8 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
             detalles,
             cantidadDharma,
             cantidadKarma,
-            extraRolls
+            extraRolls,
+            diceTrace
           };
         }
 
@@ -554,6 +580,9 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
 
         const criticalResolvedResult =
           extraValor * multiplicador;
+
+        traceEntry.chainValue =
+          criticalResolvedResult;
 
         totalExtra +=
           criticalResolvedResult;
@@ -589,7 +618,8 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
     detalles,
     cantidadDharma,
     cantidadKarma,
-    extraRolls
+    extraRolls,
+    diceTrace
   };
 }
 
