@@ -32,6 +32,42 @@ function emit(event) {
   try { probe?.(event); } catch { /* el probe nunca altera la escritura */ }
 }
 
+// LEDGER-AUTH-01 R4: identidad local del cliente que escribe, en este orden:
+//   1. `service.getCurrentUser()` (AuthorityService real: siempre presente);
+//   2. el usuario del proceso (`game.user`), si el servicio no la expone;
+//   3. si ninguno existe, sólo el propio servicio puede atestiguarla con
+//      `isPrimaryGM()` sobre su propio cliente (dobles sin cliente Foundry).
+// Sin ninguna de las tres no hay escritura autoritativa (fallo cerrado).
+export function readLocalUserId(service = authorityService) {
+  let id = typeof service?.getCurrentUser === "function" ? service.getCurrentUser()?.id : undefined;
+  if (id === undefined || id === null || String(id) === "") id = globalThis.game?.user?.id;
+  return id === undefined || id === null || String(id) === "" ? null : String(id);
+}
+
+// LEDGER-AUTH-01 R4: correspondencia entre la identidad local, la autoridad
+// capturada en el contexto y el Primary vigente. `validateWriteContext` prueba
+// que el contexto sigue siendo del Primary vigente (misma época); esto prueba
+// además que quien escribe ES ese Primary, y que la identidad local no cambió
+// desde que se capturó el scope.
+export function assertLocalPrimaryIdentity(service, context, capturedLocalUserId = undefined) {
+  service.validateWriteContext(context);
+  const localUserId = readLocalUserId(service);
+  if (!localUserId) {
+    if (capturedLocalUserId === undefined && typeof service?.isPrimaryGM === "function" &&
+        service.isPrimaryGM() === true) {
+      return true;
+    }
+    throw new AuthorityBoundaryError("No se pudo leer la identidad local del cliente.", "LOCAL_IDENTITY_UNAVAILABLE");
+  }
+  if (capturedLocalUserId !== undefined && localUserId !== capturedLocalUserId) {
+    throw new AuthorityBoundaryError("La identidad local cambió desde que se capturó la autoridad.", "LOCAL_IDENTITY_CHANGED");
+  }
+  if (localUserId !== String(context.authorityUserId)) {
+    throw new AuthorityBoundaryError("Sólo el Primary GM firmante puede escribir en una ruta autoritativa.", "NOT_PRIMARY_GM");
+  }
+  return true;
+}
+
 export class AuthorityScope {
   constructor(context, { service = authorityService, origin = "recovery" } = {}) {
     if (!context?.authorityUserId || !context?.generation) {
@@ -40,13 +76,13 @@ export class AuthorityScope {
     this.context = context;
     this.service = service;
     this.origin = origin;
+    this.localUserId = readLocalUserId(service);
     this.assert = this.assert.bind(this);
     this.writeGuard = this.assert;
   }
 
   assert() {
-    this.service.validateWriteContext(this.context);
-    return true;
+    return assertLocalPrimaryIdentity(this.service, this.context, this.localUserId ?? undefined);
   }
 
   holds() {
@@ -117,5 +153,6 @@ export async function documentedException(label, write) {
 
 export function isAuthorityLoss(error) {
   return error?.name === "AuthorityBoundaryError" &&
-    ["AUTHORITY_CONTEXT_STALE", "NOT_PRIMARY_GM", "WRITE_CONTEXT_MISSING"].includes(error?.reasonCode);
+    ["AUTHORITY_CONTEXT_STALE", "NOT_PRIMARY_GM", "WRITE_CONTEXT_MISSING",
+      "LOCAL_IDENTITY_UNAVAILABLE", "LOCAL_IDENTITY_CHANGED"].includes(error?.reasonCode);
 }

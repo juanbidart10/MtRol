@@ -10,7 +10,7 @@ const release = (id, revision) => ({ type: "RELEASE", operationId: id, expectedR
 const request = (id, operations, fingerprint = `fp-${id}`) => ({ mutationId: id, mutationFingerprint: fingerprint, operations });
 
 async function seed(entries) {
-  const repository = new TradeRuntimeRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   for (const entry of entries) await ledger.reserve(entry, { realQuantity: real });
   return { ledger, repository };
 }
@@ -79,7 +79,7 @@ test("set retry is idempotent before stale CAS and survives reload", async () =>
   const { ledger, repository } = await seed([{ operationId: "a", domain: "trade", actorUuid: "Actor.a", itemUuid: "Item.a", quantity: 2 }]);
   const mutation = request("retry", [replace("a", 0, 3), create("c", "Item.c", 1)]);
   await ledger.mutateReservationSet(mutation, { realQuantity: real });
-  const reloaded = new SharedReservationLedger({ repository }); await reloaded.hydrateFromPersistence();
+  const reloaded = new SharedReservationLedger({ isolatedTestDouble: true, repository }); await reloaded.hydrateFromPersistence();
   const retry = await reloaded.mutateReservationSet(mutation, { realQuantity: real });
   assert.equal(retry.idempotent, true); assert.equal(reloaded.get("a").revision, 1); assert.equal(reloaded.get("c").revision, 0);
   const before = state(reloaded); await assert.rejects(() => reloaded.mutateReservationSet({ ...mutation, mutationFingerprint: "different" }, { realQuantity: real }), error => error.reasonCode === "RESERVATION_MUTATION_CONFLICT"); assert.deepEqual(state(reloaded), before);
@@ -145,12 +145,12 @@ test("concurrent set vs reserve and set vs replace never overcommit supported re
 
 test("persistence and cooperative authority failures preserve all old durable state", async () => {
   class ToggleRepository extends TradeRuntimeRepository { fail = false; async write(...args) { if (this.fail) throw new Error("set persist failed"); return super.write(...args); } }
-  const repository = new ToggleRepository(); const ledger = new SharedReservationLedger({ repository });
+  const repository = new ToggleRepository({ isolatedTestDouble: true }); const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   await ledger.reserve({ operationId: "a", domain: "trade", actorUuid: "Actor.a", itemUuid: "Item.a", quantity: 2 }, { realQuantity: real });
   const before = repository.read(); repository.fail = true;
   await assert.rejects(() => ledger.mutateReservationSet(request("persist", [replace("a", 0, 3), create("c", "Item.c", 1)]), { realQuantity: real }), /set persist failed/); assert.deepEqual(repository.read(), before);
 
-  let validations = 0; const guarded = new SharedReservationLedger({ authority: { validateWriteContext() { if (++validations === 2) throw new Error("authority changed"); } } });
+  let validations = 0; const guarded = new SharedReservationLedger({ isolatedTestDouble: true, authority: { validateWriteContext() { if (++validations === 2) throw new Error("authority changed"); } } });
   await guarded.reserve({ operationId: "a", domain: "trade", actorUuid: "Actor.a", itemUuid: "Item.a", quantity: 2 }, { realQuantity: real }); const guardedBefore = state(guarded); validations = 0;
   await assert.rejects(() => guarded.mutateReservationSet(request("authority", [replace("a", 0, 3), create("c", "Item.c", 1)]), { realQuantity: real, authorityContext: { generation: "old" } }), /authority changed/); assert.deepEqual(state(guarded), guardedBefore);
 });

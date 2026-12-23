@@ -87,7 +87,7 @@ let world;
 
 function createWorld() {
   for (const user of USER_LIST) user.active = user.id !== "gm2";
-  const ledger = new SharedReservationLedger();
+  const ledger = new SharedReservationLedger({ isolatedTestDouble: true, isolatedTestDouble: true });
   const store = new ReceiptStore({ repository: new ActorRuntimeRepository() });
   const actors = new Map();
   const authorityFor = id => new AuthorityService({

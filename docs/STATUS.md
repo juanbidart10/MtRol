@@ -12,6 +12,8 @@ Actualizado: 2026-12-14 (Ola 0 y Ola 1 cerradas; Ola 2: PLAT-01A integrado) · R
 | 2026-12-09 | composición certificada `fce9f8f` (QA Gate 1 + R12_RUNTIME_PASS) | 1880 | 1879 | 0 | 1 |
 | 2026-12-09 | `develop` 196159e (PR #5 + #6 + #7 integrados, **baseline Ola 1**; árbol funcional idéntico a `fce9f8f`, sólo difieren docs de PR #7) | 1880 | 1879 | 0 | 1 |
 | 2026-12-14 | `develop` d325e25 (PR #9 PLAT-01A integrado; CI 49225218026 success; +94 tests `plat01a-*`) | 1974 | 1973 | 0 | 1 |
+| 2026-12-19 | `wave3/ledger-auth-01` (LEDGER-AUTH-01 opción A, PR draft; local Node 22, base `develop` dd9a226 = 2005/2004/0/1; +25 tests) | 2030 | 2029 | 0 | 1 |
+| 2026-12-19 | `wave3/ledger-auth-01` R3.1 Q-C4 (ledger exige autoridad Primary; escritores Trade legados inventariados; local Node 22, base 7afd15a = 2030/2029/0/1; +81 tests) | 2111 | 2110 | 0 | 1 |
 
 Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere dos sesiones Foundry reales (replicación de documentos y SocketInterface). Se cubre en validación runtime, no en node.
 

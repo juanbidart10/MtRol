@@ -289,9 +289,14 @@ test("R4 F1 relevo real preserva reservas Trade/Ground ajenas al Item reconcilia
   const potion = { id: "potion", slot: "extra", equipable: false, cantidad: 3, tipoObjeto: "consumible" };
   const state = await shieldInterruptedByGmADeath([potion]);
   const item = state.actor.items.get("potion");
+  // R3.1 (LEDGER-AUTH-01 Q-C4): la reserva previa la escribe el Primary GM-A
+  // con su propio scope; el ledger ya no acepta mutaciones sin autoridad.
+  const { AuthorityScope } = await import("../scripts/runtime/authority-boundary.js");
+  const gmAService = new AuthorityService({ getUsers: () => users, getCurrentUser: () => USERS.gm });
+  const gmAScope = new AuthorityScope(gmAService.createWriteContext(), { service: gmAService, origin: "test-seed" });
   await sharedReservationLedger.reserve({
     operationId: "trade:potion", domain: "trade", actorUuid: state.actor.uuid, itemUuid: item.uuid, quantity: 2
-  }, { realQuantity: async () => Number(item.system.cantidad) });
+  }, { realQuantity: async () => Number(item.system.cantidad), authority: gmAScope });
   const before = structuredClone(sharedReservationLedger.list());
   gmADisconnects();
   await settle();
