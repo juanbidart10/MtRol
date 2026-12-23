@@ -4,10 +4,18 @@ import {
   MTROL_EFFECT_PHASES,
   MTROL_EFFECT_TYPES
 } from "../effects/effect-types.js";
-import { resolveActivePassives } from "../effects/passive-assignment-resolver.js";
+import { racePassiveSourceProvider, resolveActivePassives } from "../effects/passive-assignment-resolver.js";
 import { getRacialPassiveDefinition } from "../races/racial-passive-catalog.js";
 import { runActorResourceTransaction } from "./actor-resource-service.js";
 import { preUpdateActorDispatcher } from "../core/hook-dispatcher.js";
+import { authoritativeWrite, isAuthorityLoss, liveAuthorityScope } from "../runtime/authority-boundary.js";
+import {
+  AWAKENING_ACTIVATION_VERSION,
+  getAwakeningLevel as levelOf,
+  getRacialPassiveId,
+  isAwakeningSelectionConfirmed,
+  resolveAwakeningSlots
+} from "./awakening-selection-rules.js";
 
 export const MTROL_BASE_AWAKENING_CAPACITY = 1;
 export const AWAKENING_INTERNAL_UPDATE_OPTION = "mtrolAwakeningTransition";
@@ -27,18 +35,16 @@ function array(value) {
   return Array.isArray(value) ? value : [];
 }
 
-function levelOf(actor) {
-  const level = Number(actor?.system?.recursos?.nivel ?? 1);
-  return Number.isInteger(level) && level >= 1 ? level : 1;
-}
-
 export function resolveAwakeningCapacity(actor, { raceIdOverride = null } = {}) {
   return resolveEffects(createEffectContext({
     phase: MTROL_EFFECT_PHASES.AWAKENING_CAPACITY_POLICY,
     sourceActor: actorWithRaceOverride(actor, raceIdOverride),
     policyValue: MTROL_BASE_AWAKENING_CAPACITY,
     metadata: { raceIdOverride }
-  }));
+  }), {
+    // La capacidad depende sólo de la Raza: un Despertar elegido no suma cupos.
+    resolvePassives: current => resolveActivePassives(current, { providers: [racePassiveSourceProvider] })
+  });
 }
 
 export function getEffectiveAwakeningCapacity(actor, options = {}) {
@@ -89,7 +95,7 @@ export function getAwakeningState(actor, options = {}) {
     .filter(grant => !persistedIds.has(grant.grantId));
   const grants = [...persistedGrants, ...virtualDerived];
   const selections = array(actor?.system?.awakening?.selections);
-  const consumed = new Set(selections.map(selection => selection?.grantId));
+  const slots = resolveAwakeningSlots(actorWithRaceOverride(actor, options.raceIdOverride), { grants });
   const capacity = getEffectiveAwakeningCapacity(actor, options);
   return Object.freeze({
     capacity,
@@ -97,23 +103,36 @@ export function getAwakeningState(actor, options = {}) {
     selections: Object.freeze(selections),
     granted: grants.length,
     selected: selections.length,
-    availableGrantedSlots: grants.filter(grant => !consumed.has(grant.grantId)).length,
+    validSlots: slots.validSlots,
+    usableSlots: slots.usableSlots,
+    availableGrantedSlots: slots.availableSlots,
+    freeGrantIds: slots.freeGrantIds,
+    activeSelections: slots.active,
+    inactiveSelections: slots.inactive,
     overCapacity: grants.length > capacity || selections.length > capacity,
     virtualDerivedGrantIds: Object.freeze(virtualDerived.map(grant => grant.grantId))
   });
 }
 
-export function validateAwakeningSelection(actor, passiveId, options = {}) {
+function selectionErrors(passiveId, { actor, state, takenIds }) {
   const passive = getRacialPassiveDefinition(passiveId);
-  const state = getAwakeningState(actor, options);
-  const activeIds = new Set(resolveActivePassives(actor).passives.map(entry => entry.technicalId));
-  const selectedIds = new Set(state.selections.map(selection => selection.passiveId));
   const errors = [];
   if (!passive) errors.push("PASSIVE_UNKNOWN");
   if (passive && passive.unlockLevel > levelOf(actor)) errors.push("PASSIVE_LEVEL_LOCKED");
-  if (passive?.awakeningEligible === false) errors.push("PASSIVE_NOT_AWAKENING_ELIGIBLE");
-  if (activeIds.has(passiveId) || selectedIds.has(passiveId)) errors.push("PASSIVE_DUPLICATE");
+  // Las únicas pasivas no elegibles son las excepciones raciales de cupo.
+  if (passive?.awakeningEligible === false) errors.push("PASSIVE_EXCEPTION_NOT_TRANSFERABLE");
+  if (passiveId === getRacialPassiveId(actor) || takenIds.has(passiveId)) errors.push("PASSIVE_DUPLICATE");
   if (state.availableGrantedSlots < 1) errors.push("AWAKENING_GRANT_UNAVAILABLE");
+  return { passive, errors };
+}
+
+export function validateAwakeningSelection(actor, passiveId, options = {}) {
+  const state = getAwakeningState(actor, options);
+  const { passive, errors } = selectionErrors(passiveId, {
+    actor: actorWithRaceOverride(actor, options.raceIdOverride),
+    state,
+    takenIds: new Set(state.selections.map(selection => selection.passiveId))
+  });
   return Object.freeze({ eligible: errors.length === 0, errors: Object.freeze(errors), state, passive });
 }
 
@@ -146,7 +165,8 @@ export async function grantAwakeningSlotAuthoritative(payload = {}, {
     tracksWrites: true
   }, async (canonicalActor, { beforeWrite }) => {
     const state = getAwakeningState(canonicalActor);
-    if (state.granted >= state.capacity) {
+    // Sólo cuentan los cupos válidos: uno racial de otra Raza no bloquea al GM.
+    if (state.validSlots >= state.capacity) {
       throw new Error("La capacidad de Despertar del Actor ya está completa.");
     }
     const grantId = `gm:${payload.transactionId}`;
@@ -169,6 +189,134 @@ export async function grantAwakeningSlotAuthoritative(payload = {}, {
     }, { [AWAKENING_INTERNAL_UPDATE_OPTION]: true });
     return { authorized: true, changed: true, grantId, grant, state: getAwakeningState(canonicalActor) };
   });
+}
+
+const SELECTION_OPERATIONS = Object.freeze(["choose", "confirm", "discard"]);
+
+const SELECTION_ERROR_MESSAGES = Object.freeze({
+  PASSIVE_UNKNOWN: "La pasiva elegida no existe.",
+  PASSIVE_LEVEL_LOCKED: "El personaje no alcanza el nivel que requiere la pasiva.",
+  PASSIVE_EXCEPTION_NOT_TRANSFERABLE: "Celestial y Subyugador no pueden elegirse como Despertar.",
+  PASSIVE_DUPLICATE: "El personaje ya tiene esa pasiva.",
+  AWAKENING_GRANT_UNAVAILABLE: "El personaje no tiene un cupo de Despertar disponible.",
+  AWAKENING_SELECTION_NOT_PENDING: "No hay una selección pendiente de confirmar con esos datos.",
+  TRANSACTION_CONFLICT: "El transactionId ya fue utilizado por otra selección."
+});
+
+function selectionError(reasonCode) {
+  return Object.assign(new Error(SELECTION_ERROR_MESSAGES[reasonCode]), { reasonCode });
+}
+
+function normalizeSelectionPayload(payload) {
+  const operation = payload.operation;
+  if (!SELECTION_OPERATIONS.includes(operation)) throw new Error("La operación de Despertar es inválida.");
+  // Al elegir, el cupo lo asigna la autoridad: el cliente no puede proponerlo.
+  const allowed = ["actorUuid", "transactionId", "operation", "passiveId",
+    ...(operation === "choose" ? ["reason"] : ["grantId"])];
+  const unexpected = Object.keys(payload).filter(key => !allowed.includes(key));
+  if (unexpected.length) throw new Error(`Payload de Despertar inválido: ${unexpected.join(", ")}.`);
+  return {
+    operation,
+    passiveId: String(payload.passiveId ?? "").trim(),
+    requestedGrantId: operation === "choose" ? null : String(payload.grantId ?? "").trim(),
+    reason: String(payload.reason ?? "")
+  };
+}
+
+// Devuelve las selecciones resultantes sin escribir, o lanza el primer rechazo.
+function planSelectionUpdate(actor, request, userId) {
+  const { operation, passiveId, requestedGrantId, reason } = request;
+  const state = getAwakeningState(actor);
+  if (operation === "choose") {
+    const { errors } = validateAwakeningSelection(actor, passiveId);
+    if (errors.length) throw selectionError(errors[0]);
+    const [grantId] = state.freeGrantIds;
+    return {
+      grantId,
+      selections: [...state.selections, {
+        passiveId,
+        grantId,
+        selectedAtLevel: levelOf(actor),
+        selectedBy: userId,
+        selectedAt: Date.now(),
+        reason,
+        activationVersion: AWAKENING_ACTIVATION_VERSION
+      }]
+    };
+  }
+
+  const index = state.selections.findIndex(selection =>
+    selection.passiveId === passiveId && selection.grantId === requestedGrantId &&
+    !isAwakeningSelectionConfirmed(selection));
+  if (index < 0) throw selectionError("AWAKENING_SELECTION_NOT_PENDING");
+  if (operation === "discard") {
+    return { grantId: requestedGrantId, selections: state.selections.filter((_entry, position) => position !== index) };
+  }
+
+  const { errors } = selectionErrors(passiveId, {
+    actor,
+    state,
+    takenIds: new Set(state.selections.filter(isAwakeningSelectionConfirmed).map(selection => selection.passiveId))
+  });
+  if (errors.length) throw selectionError(errors[0]);
+  const grantId = state.freeGrantIds.includes(requestedGrantId) ? requestedGrantId : state.freeGrantIds[0];
+  return {
+    grantId,
+    selections: state.selections.map((selection, position) => position === index
+      ? { ...selection, grantId, activationVersion: AWAKENING_ACTIVATION_VERSION }
+      : selection)
+  };
+}
+
+export async function updateAwakeningSelectionAuthoritative(payload = {}, {
+  requestingUserId = game.user?.id,
+  trustedActor = null
+} = {}) {
+  const request = normalizeSelectionPayload(payload);
+  const user = getUser(requestingUserId);
+  if (!user?.isGM) throw new Error("Sólo un GM puede modificar un Despertar.");
+  const authority = liveAuthorityScope();
+  const actor = trustedActor?.uuid === payload.actorUuid
+    ? trustedActor
+    : await fromUuid(String(payload.actorUuid ?? ""));
+  if (!actor) throw new Error("No se encontró el Actor para modificar su Despertar.");
+
+  const receipt = await runActorResourceTransaction(actor, {
+    transactionId: payload.transactionId,
+    origin: "awakening-selection",
+    tracksWrites: true
+  }, async (canonicalActor, { beforeWrite }) => {
+    const plan = planSelectionUpdate(canonicalActor, request, user.id);
+    let dispatched = false;
+    try {
+      await beforeWrite();
+      await authoritativeWrite(authority, "awakening:selection", () => {
+        dispatched = true;
+        return canonicalActor.update({
+          "system.awakening.selections": plan.selections
+        }, { [AWAKENING_INTERNAL_UPDATE_OPTION]: true });
+      });
+    } catch (error) {
+      // Autoridad perdida antes de enviar la escritura: no hubo efecto y el
+      // recibo no debe bloquear al personaje para el Primary siguiente.
+      if (!dispatched && isAuthorityLoss(error)) error.transactionRolledBack = true;
+      throw error;
+    }
+    return {
+      authorized: true,
+      changed: true,
+      operation: request.operation,
+      passiveId: request.passiveId,
+      requestedGrantId: request.requestedGrantId,
+      grantId: plan.grantId
+    };
+  });
+  // Un reenvío devuelve el recibo guardado: debe ser de esta misma selección.
+  if (receipt.authorized === true && (receipt.operation !== request.operation ||
+      receipt.passiveId !== request.passiveId || receipt.requestedGrantId !== request.requestedGrantId)) {
+    throw selectionError("TRANSACTION_CONFLICT");
+  }
+  return receipt;
 }
 
 export function guardActorAwakeningUpdate(_actor, changes, options = {}) {

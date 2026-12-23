@@ -340,7 +340,12 @@ test("relevo de autoridad en cada escritura previa: la selección no se persiste
       assert.ok(injector.relayed);
       assert.equal(current.updates.length, 0, `corte ${nth}`);
       assert.deepEqual(injector.startedAfterRelay(), []);
-    } finally { uninstall(); injector.restore(); }
+      // El recibo interrumpido no bloquea al personaje: el Primary nuevo puede elegir.
+      current.setFlag = original;
+      game.user = users.get("a-gm");
+      await command(current, { transactionId: `retry-${nth}`, passiveId: "elemental" }, { requestingUserId: "a-gm" });
+      assert.equal(selections(current).length, 1);
+    } finally { uninstall(); injector.restore(); game.user = users.get("gm"); }
   }
 });
 

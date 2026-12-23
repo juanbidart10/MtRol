@@ -23,7 +23,8 @@ const RESOURCE_ORIGINS = new Set([
   "dharma-spend",
   "consumable",
   "passive-effect",
-  "awakening-grant"
+  "awakening-grant",
+  "awakening-selection"
 ]);
 
 const RESTORABLE_RESOURCES = new Set(["hp", "mp"]);
