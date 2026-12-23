@@ -16,6 +16,8 @@ powershell -ExecutionPolicy Bypass -File C:\FoundryRuntime\MtRolPreview\repo\too
 
 El cartel naranja muestra el commit en uso y abre la hoja, la Forja y el HUD.
 
+La Preview sólo acepta conexiones de esta PC (`localhost-only.cjs`), porque el Gamemaster no tiene clave.
+
 ## Paquetes incluidos (base `develop` 17d0f18)
 
 | Paquete | Commit | PR |

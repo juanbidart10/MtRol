@@ -72,6 +72,10 @@ if ($Update) {
   if (Invoke-Git @("status", "--porcelain")) { throw "Hay cambios locales en $Repo. No actualizo para no perderlos." }
   Invoke-Git @("fetch", "origin", "+refs/heads/${Branch}:refs/remotes/origin/$Branch") | Out-Null
   Invoke-Git @("checkout", "--detach", "origin/$Branch") | Out-Null
+  # Este proceso ya leyo el script anterior: sigue con el recien traido.
+  $next = @{ Root = $Root; Port = $Port; FoundryApp = $FoundryApp; LicenseFrom = $LicenseFrom; NoBrowser = $NoBrowser }
+  & $PSCommandPath @next
+  exit 0
 }
 $sha = "$(Invoke-Git @('rev-parse', 'HEAD'))".Trim()
 
@@ -130,7 +134,8 @@ Write-Host "  Datos    $DataPath"
 Write-Host "  URL      $Url"
 Write-Host ""
 $node = (Get-Command node).Source
-$arguments = "`"$FoundryMain`" `"--dataPath=$DataPath`" --port=$Port --world=$WorldId --noupnp --noupdate"
+$localOnly = Join-Path $PSScriptRoot "localhost-only.cjs"
+$arguments = "--require `"$localOnly`" `"$FoundryMain`" `"--dataPath=$DataPath`" --port=$Port --world=$WorldId --noupnp --noupdate"
 $process = Start-Process -FilePath $node -ArgumentList $arguments -WorkingDirectory $FoundryApp -PassThru
 $deadline = (Get-Date).AddSeconds(120)
 while ($true) {

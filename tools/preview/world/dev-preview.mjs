@@ -160,9 +160,11 @@ async function seed() {
     })
   ]);
 
-  const scene = await Scene.create({ name: "Preview", width: 2000, height: 1400, padding: 0, backgroundColor: "#20252b", grid: { size: 100 }, tokenVision: false });
+  const scene = await Scene.create({ name: "Preview", width: 2000, height: 1400, padding: 0, grid: { size: 100 }, tokenVision: false });
   const tokens = await Promise.all([mage, warrior].map((actor, index) => actor.getTokenDocument({ x: 800 + index * 300, y: 600 })));
   await scene.createEmbeddedDocuments("Token", tokens.map(token => token.toObject()));
+  // Foundry 14 guarda el color en el nivel de la escena.
+  await scene.levels?.contents[0]?.update({ "background.color": "#20252b" });
   await scene.activate();
 
   // El HUD usa el personaje asignado cuando no hay un token seleccionado.
@@ -180,6 +182,7 @@ async function seed() {
       ]
     });
   }
+  return scene;
 }
 
 // ---------- Cartel ----------
@@ -208,7 +211,10 @@ Hooks.once("ready", async () => {
   await showBanner();
   if (game.user !== game.users.activeGM || game.actors.size) return;
   try {
-    await seed();
+    const scene = await seed();
+    // En un mundo nuevo Foundry carga a la vez su escena de bienvenida: se espera para quedar en la de prueba.
+    while (canvas.loading) await new Promise(resolve => setTimeout(resolve, 200));
+    await scene.view();
     ui.notifications.info("Datos de prueba de la Preview creados.");
   } catch (error) {
     console.error("MTROL Development Preview | No se pudieron crear los datos de prueba", error);

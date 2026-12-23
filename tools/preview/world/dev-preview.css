@@ -35,3 +35,8 @@
   font: 600 12px/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
+
+/* Provisorio: V1 (03a64d5) no define este color y Foundry lo deja oscuro sobre negro. Se quita al integrar el arreglo. */
+.mtrol-forja .mtrol-forja-facts dd {
+  color: #f6f1e6;
+}
