@@ -12,6 +12,25 @@ export const EXECUTION_RESERVATION_STATES = Object.freeze({
   withoutEffects: Object.freeze(["COMMITTING", "RECOVERY_REQUIRED", "ROLLED_BACK"])
 });
 
+// P1-H5-04: qué demuestra el receipt durable de la ejecución. `succeeded` y
+// `withoutEffects` son evidencia positiva; cualquier otro caso no prueba nada.
+export const TRADE_EVIDENCE_INSUFFICIENT = "TRADE_EVIDENCE_INSUFFICIENT";
+
+export function executionEvidence(runtime, { sessionId, executionId, revision = null }) {
+  const receipt = getReceiptFromRuntime(runtime, executionId);
+  const { status, failureSafety, result } = receipt ?? {};
+  return {
+    exists: Boolean(receipt),
+    succeeded: status === "completed" && result?.ok === true && result.sessionId === sessionId &&
+      result.executionId === executionId && (revision === null || result.revision === revision),
+    withoutEffects: status === "failed" && ["rolled-back", "no-effects"].includes(failureSafety)
+  };
+}
+
+export function insufficientEvidence(message, detail = null) {
+  return Object.assign(new Error(message), { reasonCode: TRADE_EVIDENCE_INSUFFICIENT, detail });
+}
+
 function mismatch(field, expected, actual, operationId = null) {
   return { field, operationId, expected: expected ?? null, actual: actual ?? null };
 }

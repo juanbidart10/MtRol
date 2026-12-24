@@ -11,6 +11,7 @@ import { isAuthorityLoss } from "../runtime/authority-boundary.js";
 import {
   assertExecutionCorrespondence,
   EXECUTION_RESERVATION_STATES,
+  insufficientEvidence,
   TRADE_RESERVATION_MISMATCH
 } from "./trade-execution-correspondence.js";
 import {
@@ -387,10 +388,29 @@ export class TradeTransferCoordinator {
     return clone(this.coordinator.get({ receiptScope: this.receiptScope }, String(executionId ?? ""))?.result ?? null);
   }
 
-  // La operación terminó sin efectos vigentes: revertida o fallida antes de aplicar.
-  endedWithoutEffects(executionId) {
+  // El receipt dice que nada quedó aplicado; los Items deben confirmarlo antes
+  // de liberar las reservas: ningún crédito de esta ejecución y ningún débito
+  // sin restituir. Sin plan aplicado no pudo haber efectos.
+  async assertNoEffectsRemain(executionId) {
     const receipt = this.coordinator.get({ receiptScope: this.receiptScope }, String(executionId ?? ""));
-    return receipt?.status === "failed" && ["rolled-back", "no-effects"].includes(receipt.failureSafety);
+    if (!receipt?.prepared?.plan) return true;
+    const plan = await hydratePlan(receipt.prepared.plan);
+    for (const entry of plan.entries) {
+      const { entryKey } = entry;
+      const credit = transferredItem(entry.targetActor, plan.executionId, entryKey,
+        receipt.checkpoints?.[`credit:${entryKey}`]?.itemId);
+      if (credit) {
+        throw insufficientEvidence("Un Item recibido sigue en el destino de un comercio revertido.",
+          { field: "credit", entryKey, expected: null, actual: credit.id });
+      }
+      const source = entry.sourceActor.items?.get?.(entry.itemId) ?? null;
+      const quantity = source ? getItemQuantity(source) : 0;
+      if (!(quantity >= entry.sourceQuantity)) {
+        throw insufficientEvidence("Un Item de origen no recuperó su cantidad en un comercio revertido.",
+          { field: "debit", entryKey, expected: entry.sourceQuantity, actual: quantity });
+      }
+    }
+    return true;
   }
 
   // Sin plan aplicado en el receipt no pudo despacharse ningún efecto.

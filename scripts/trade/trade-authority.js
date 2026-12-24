@@ -35,6 +35,9 @@ import {
 import {
   assertExecutionCorrespondence,
   EXECUTION_RESERVATION_STATES,
+  executionEvidence,
+  insufficientEvidence,
+  TRADE_EVIDENCE_INSUFFICIENT,
   TRADE_RESERVATION_MISMATCH
 } from "./trade-execution-correspondence.js";
 
@@ -153,7 +156,7 @@ let recoveryInProgress = null; // { generation, pass }
 
 // Sólo una decisión humana los resuelve: repetir el pase no aporta nada.
 const REVIEW_REASONS = Object.freeze([
-  TRADE_RESERVATION_MISMATCH, "TRADE_STATE_AMBIGUOUS", "RESERVATION_DELETE_OWNER_MISMATCH"
+  TRADE_RESERVATION_MISMATCH, TRADE_EVIDENCE_INSUFFICIENT, "TRADE_STATE_AMBIGUOUS", "RESERVATION_DELETE_OWNER_MISMATCH"
 ]);
 
 // Ejecuciones vivas de este cliente (executionId → scope). El recovery no toca
@@ -519,6 +522,7 @@ export async function executeTradeSessionAuthoritative(payload = {}, { authority
       throw new Error("El executionId ya fue utilizado con otro payload.");
     }
     if (["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) {
+      assertTransferSucceeded(session, executionId);
       const completed = await tradeSessionStore.completeSession({
         sessionId: session.id,
         authorityUserId: scope.context.authorityUserId,
@@ -567,6 +571,17 @@ export async function executeTradeSessionAuthoritative(payload = {}, { authority
     return await runTradeExecution({ session, plan, executionId, revision: payload.revision, scope });
   } finally {
     if (liveExecutionScopes.get(executionId) === scope) liveExecutionScopes.delete(executionId);
+  }
+}
+
+// Completar exige evidencia positiva: el receipt durable de esta ejecución, de
+// esta sesión y revisión, terminado con éxito.
+function assertTransferSucceeded(session, executionId) {
+  const evidence = executionEvidence(tradeRuntimeRepository.read(), {
+    sessionId: session.id, executionId, revision: session.revision
+  });
+  if (!evidence.succeeded) {
+    throw insufficientEvidence("El receipt no demuestra que el intercambio se haya transferido.");
   }
 }
 
@@ -629,6 +644,7 @@ async function runTradeExecution({ session, plan, executionId, revision, scope }
     throw error;
   }
 
+  assertTransferSucceeded(session, executionId);
   const completed = await tradeSessionStore.completeSession({
     sessionId: session.id,
     authorityUserId: scope.context.authorityUserId,
@@ -678,18 +694,24 @@ function assertReservations(session, executionId, states) {
 
 async function recoverSession(session, executionId, scope) {
   const { inProgress, applied, withoutEffects } = EXECUTION_RESERVATION_STATES;
-  if (session.state === "EXECUTING") {
-    const ended = tradeTransferCoordinator.endedWithoutEffects(executionId);
-    if (ended || !tradeTransferCoordinator.hasStarted(executionId)) {
-      assertReservations(session, executionId, withoutEffects);
-      return closeWithoutEffects(session, executionId, scope,
-        ended ? "execution-rolled-back" : "execution-interrupted-before-effects");
+  const evidence = executionEvidence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId });
+  if (evidence.withoutEffects) {
+    assertReservations(session, executionId, withoutEffects);
+    await tradeTransferCoordinator.assertNoEffectsRemain(executionId);
+    return closeWithoutEffects(session, executionId, scope, "execution-rolled-back");
+  }
+  if (!tradeTransferCoordinator.hasStarted(executionId)) {
+    if (session.state !== "EXECUTING") {
+      throw insufficientEvidence("La sesión en revisión no tiene un plan durable que permita terminarla o cerrarla.");
     }
+    assertReservations(session, executionId, withoutEffects);
+    return closeWithoutEffects(session, executionId, scope, "execution-interrupted-before-effects");
   }
   assertReservations(session, executionId,
     tradeTransferCoordinator.getReceipt(executionId)?.ok ? applied : inProgress);
   const receipt = await recoverInterruptedExecution(executionId, scope);
   assertReservations(session, executionId, applied);
+  assertTransferSucceeded(session, executionId);
   const completed = await tradeSessionStore.completeSession({
     sessionId: session.id,
     authorityUserId: scope.context.authorityUserId,

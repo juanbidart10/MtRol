@@ -2,19 +2,25 @@
 
 ```
 TASK: TRADE-AUTH-01
-REVISION: R2
+REVISION: R3
 RIESGO: CRÍTICO (autoridad y persistencia)
 BASE_SHA: develop 1863e64
-HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: commit siguiente)
+HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; GREEN R3: commit siguiente)
 STATUS: TRADE-AUTH-01_READY_FOR_QA (QA focalizada; no integrar antes)
 ```
+
+DELTA R3 (sobre 626f845)
+- P1-H5-04: el receipt durable decide el cierre en EXECUTING y en RECOVERY_REQUIRED (`executionEvidence`). `completeSession` exige éxito demostrado para esa sesión, ejecución y revisión, y el store rechaza completar si existe un receipt sin éxito.
+- Receipt `failed` con `rolled-back` o `no-effects`: se cierra INVALID con reservas ROLLED_BACK, sólo si las reservas corresponden y los Items lo confirman (ningún crédito de la ejecución en el destino y el origen con al menos su cantidad inicial). `failExecution` admite RECOVERY_REQUIRED únicamente con ese receipt.
+- Sin evidencia suficiente no se escribe ningún Item ni se tocan reservas: la sesión se conserva y queda en `recovery.reviews` con `TRADE_EVIDENCE_INSUFFICIENT`.
+- Se llega sin estados sintéticos (R3-04f): si falla el guardado previo a los efectos, el receipt queda `no-effects` y la sesión en RECOVERY_REQUIRED.
 
 DELTA R2 (sobre 74d6483)
 - P1-H5-01: `rollbackMutations` y `restoreSource` reciben el scope de entrada y lo validan antes de cada escritura compensatoria; perder la primacía corta el resto. Antes de la primera compensación se persiste el checkpoint `rollback` con los efectos que se van a revertir; sin ese registro no se compensa. El recovery lo usa para distinguir un efecto revertido (se repite) de uno confirmado (no se repite). Un crédito confirmado que ya no está pasa a revisión y no se recrea.
 - P1-H5-01, hallado al corregirlo: con el receipt ya `rolled-back` y la sesión todavía EXECUTING, el recovery la cerraba como COMPLETED sin transferencia. Ahora la cierra INVALID y las reservas quedan ROLLED_BACK.
 - P1-H5-02: `trade-execution-correspondence.js` (puro) compara sesión, plan y reservas durables: sesión, operación, participante, Actor, Item, cantidad, estado, reservas sobrantes y cuarentena. Se exige antes de cada efecto del recovery y antes de cerrar la sesión. Una contradicción no produce efectos ni compensaciones: sesión y receipt se conservan y `recovery.reviews[sessionId]` guarda motivo y diferencia. La hidratación mantiene su regla G0 (puede poner el Item en cuarentena).
 - P1-H5-03: la generación se consume sólo con el marcador persistido y sin fallos reintentables. Los pases simultáneos de una época se unen al que está en curso.
-- P2-INT-01: pertenece a #24; no se tocó esa rama. Delta propuesto: `docs/handoffs/wave4-trade-auth-01-p2-int-01.patch`.
+- P2-INT-01: incorporado en #24 (`cd57739`), sólo en su guardrail. Codex lo validó en Windows real: 11/0.
 
 DELTA R1
 - `trade-runtime-repository.js`: `write`/`mutate` aceptan `{ writeGuard, authority }` y persisten por `persistAtBoundary`. Sin scope, contrato previo (lo usa el ledger hasta #24). `bindTradeReceiptScope` liga los receipts a un scope.
@@ -28,7 +34,8 @@ CAMBIOS NECESARIOS PARA LA RECUPERACIÓN (revisar con atención)
 - Antes, un relevo no disparaba el recovery Trade: sólo corría al recargar.
 
 TESTS
-- R2: 22 casos nuevos en `tests/trade-auth-h5.test.mjs` (44 en total). En el commit RED fallan 20 de 21; el que ya pasaba es R2-03c. R2-01e se agregó con el GREEN.
+- R3: 13 casos nuevos en `tests/trade-auth-h5.test.mjs` (57 en total); 9 fallan con el código de R2. Los otros 4 son el control EXECUTING y el positivo. El GREEN corrige además un dato del fixture de R3-04b.
+- R2: 22 casos (44 en total). En el commit RED fallan 20 de 21; el que ya pasaba es R2-03c. R2-01e se agregó con el GREEN.
 - R1: 22 casos. Contra el código de develop fallan 18; pasan R2, T3b, T5 y K1.
 - Tests existentes tocados: `phase6-architecture-guardrails` (clasifica `liveExecutionScopes`) y `trade-socket-phase2` (la aserción de `receiptTarget` ahora exige el scope durable ligado a la autoridad del comando).
 
@@ -36,13 +43,13 @@ DEPENDENCIAS
 - #24: no es necesario para cerrar H5. La escritura propia del ledger cruza la frontera sólo con #24; hasta entonces conserva sus guardas internas. Conflicto textual en `trade-authority`, `trade-runtime-repository` y `trade-session-service`. Resolución: firmas de #24 + `authority` de este PR; los marcadores legados quedan inertes cuando hay scope. Retirar los tres ids del inventario es un cambio posterior, porque el guardrail de #24 exige la lista exacta.
 - #21: conflicto textual en `trade-transfer-service.js`. Resolución: se conservan identidad, fidelidad y restitución probada de #21; se agregan `authority` en cada compensación, el checkpoint `rollback` y `beforeEffect`. `mutations` y el rechazo del crédito v2 ausente usan `confirmed(...)`.
 - Composición triple R2, local y sin integrar: develop `ce36883` + #24 `9f2fa59` + #21 `548db17` + este PR + delta P2-INT-01. Suite completa 2580: 2579 PASS, 0 FAIL, 1 SKIP. Con scope, los marcadores legados de #24 quedan inertes y su inventario exacto no cambia.
-- El guardrail de inventario se probó con rutas `path.win32` en Linux. Falta correrlo en un Windows real.
+- Composición triple R3: la misma resolución, con #24 `cd57739` y este PR en R3. Resultado en la entrega del PR.
 
 RISKS
 - Fencing local + recovery durable: sin CAS ni fencing de servidor. Una escritura ya enviada antes del relevo no se cancela.
 - Reservas y sesión se escriben en dos pasos. Un relevo justo entre ambos deja el estado de una caída: si cambiaba la cantidad ofertada, o al pasar de READY a EXECUTING, la regla G0 pone el Item en cuarentena (no se pierde ni duplica, pero requiere intervención). No se cambió esa regla.
 - Una sesión en RECOVERY_REQUIRED con un débito total pendiente no puede terminar sola: el ledger sólo autoriza ese borrado en COMMITTING (regla previa). Queda en revisión.
-- Runtime Foundry pendiente: relevo real entre dos GM durante un intercambio.
+- Runtime Foundry pendiente: U1–U6 con dos GM. U4 incluye ahora el cierre posterior al rollback con la sesión en revisión: el GM relevado no compensa y el vigente cierra INVALID, reservas ROLLED_BACK e inventario inicial, nunca COMPLETED; repetir la reconexión no cambia nada.
 
 NEXT: QA focalizada de Codex sobre el HEAD del PR.
 BLOCKERS: NONE

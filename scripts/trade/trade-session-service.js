@@ -1,5 +1,6 @@
 import { AuthorityBoundaryError } from "../core/authority-service.js";
 import { AuthorityScope, liveAuthorityScope } from "../runtime/authority-boundary.js";
+import { executionEvidence, insufficientEvidence } from "./trade-execution-correspondence.js";
 
 export const TRADE_SESSION_STATES = Object.freeze({
   REQUESTED: "REQUESTED",
@@ -818,6 +819,11 @@ export class TradeSessionStore {
       if (session.execution?.executionId !== String(executionId ?? "")) {
         throw new Error("El executionId no corresponde a la ejecución activa.");
       }
+      // Un receipt que no terminó con éxito nunca confirma reservas.
+      const evidence = this.#executionEvidence(session, executionId);
+      if (evidence?.exists && !evidence.succeeded) {
+        throw insufficientEvidence("El receipt no demuestra que el intercambio se haya transferido.");
+      }
       await this.#transitionCanonicalCapacity(session, "COMMITTED", operationId, {
         executionId: String(executionId)
       }, scope);
@@ -836,11 +842,16 @@ export class TradeSessionStore {
       reason
     }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
-      if (session.state !== TRADE_SESSION_STATES.EXECUTING) {
-        throw new Error("Solo una sesión EXECUTING puede registrar un fallo.");
+      if (![TRADE_SESSION_STATES.EXECUTING, TRADE_SESSION_STATES.RECOVERY_REQUIRED].includes(session.state)) {
+        throw new Error("Solo una sesión EXECUTING o RECOVERY_REQUIRED puede registrar un fallo.");
       }
       if (session.execution?.executionId !== String(executionId ?? "")) {
         throw new Error("El executionId no corresponde a la ejecución activa.");
+      }
+      // Desde revisión sólo se cierra con un receipt terminal sin efectos.
+      if (session.state === TRADE_SESSION_STATES.RECOVERY_REQUIRED &&
+          !this.#executionEvidence(session, executionId)?.withoutEffects) {
+        throw insufficientEvidence("Falta evidencia de que el intercambio no dejó efectos.");
       }
       await this.#transitionCanonicalCapacity(session, "ROLLED_BACK", operationId, {
         executionId: String(executionId), reason: String(reason ?? "execution-failed")
@@ -1071,6 +1082,13 @@ export class TradeSessionStore {
       throw new Error("El usuario no puede actuar como ese participante.");
     }
     return participant;
+  }
+
+  #executionEvidence(session, executionId) {
+    if (!this.repository) return null;
+    return executionEvidence(this.repository.read(), {
+      sessionId: session.id, executionId: String(executionId), revision: session.revision
+    });
   }
 
   #assertAuthority(session, authorityUserId) {

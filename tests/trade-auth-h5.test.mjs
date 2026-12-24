@@ -800,7 +800,10 @@ for (const state of ["EXECUTING", "RECOVERY_REQUIRED"]) {
       item.flags = { mtrol: { tradeTransfer: { executionId: tradeReceipt().transactionId, entryKey: entry.entryKey } } };
       actorB.items.push(item);
     }],
-    ["un débito sin restituir", () => { actorA.items[0].system.cantidad = 7; }]
+    ["un débito sin restituir", () => {
+      const item = actorA.items.get("potion");
+      item.system.cantidad = item._source.system.cantidad = 7;
+    }]
   ]) {
     test(`H5-R3-04b: sesión ${state}, receipt revertido y ${name}: revisión explícita, sin cierre`, async () => {
       const session = await endedReceipt("rolled-back");
