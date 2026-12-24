@@ -167,7 +167,7 @@ test("la validación usa los validadores reales: fórmula, dominio, respuestas y
     ["f1", "system.formula", BASE.formula, "1d20 + @atributos.magia"],
     ["f2", "system.formula", BASE.formula, "1d20 + @armas"],
     ["f3", "system.damageFormula", "1d8", ""],
-    ["f4", "system.damageFormula", "1d8", "1d8 + @atributosTirada.fuerza"],
+    ["f4", "system.damageFormula", "1d8", "1d8 - @atributosTirada.fuerza"],
     ["f5", "system.actionDomain", "PHYSICAL", null],
     ["f6", "system.executionModes", [], mode({ damageFormula: "@nada" })],
     ["f7", "system.executionModes", [], [...mode(), ...mode()]],

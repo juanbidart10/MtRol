@@ -7,12 +7,14 @@ import {
   USE_RESOLUTIONS
 } from "./opposition-policy.js";
 
+import { parseAttributeRollFormula } from "../rolls/attribute-roll-formula.js";
+
 const ATTRIBUTE_REFERENCE = /@atributos\.([A-Za-z0-9_]+)/g;
 const COMPETENCY_REFERENCE = /@competencias\.([A-Za-z0-9_]+)/g;
 const COMPETENCY_DIE_REFERENCE = /@competenciasDado\b(?:\.([A-Za-z0-9_.]*))?/g;
 const KNOWN_ROOT_REFERENCE = /@([A-Za-z][A-Za-z0-9_]*)/g;
 const KNOWN_ROOTS = Object.freeze([
-  "atributos", "competencias", "competenciasDado", "armas", "recursos", "vitales",
+  "atributos", "atributosTirada", "competencias", "competenciasDado", "armas", "recursos", "vitales",
   "mano", "manoDer", "manoIzq"
 ]);
 
@@ -86,7 +88,8 @@ export function validateCanonicalFormula(formula, {
     return { valid: false, formula: text, errors: [`${label} vacía.`] };
   }
 
-  const errors = [];
+  // `@atributosTirada` sólo como sumando, y etiquetas `[mtrol:` reservadas al motor.
+  const errors = [...parseAttributeRollFormula(text).errors];
   for (const match of text.matchAll(ATTRIBUTE_REFERENCE)) {
     if (!MTROL_EFFECT_ATTRIBUTE_KEYS.includes(match[1])) {
       errors.push(`Atributo desconocido: @atributos.${match[1]}.`);
