@@ -1,5 +1,5 @@
 // MT Action HUD (HUD-01): ApplicationV2 flotante sin marco (mismo patrón que MtrolTradeApp).
-import { renderActionHudTooltip } from "./action-hud-tooltip.js";
+import { createActionHudTooltipPresenter } from "./action-hud-tooltip.js";
 import { ACTION_HUD_DRAG_TYPES } from "./action-hud-model.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -30,6 +30,13 @@ export class MtrolActionHudApp extends ApplicationClass {
       position: { ...defaultPosition(), ...(saved ? clampPosition(saved) : {}), width: "auto", height: "auto" }
     });
     this.controller = controller;
+    // Tooltip abierto: sobrevive a los renders y se repinta ante invalidación (HUD-VISUAL).
+    this.tooltip = createActionHudTooltipPresenter({ describe: index => this.controller.describeSlot(index) });
+  }
+
+  // Invalidación del HUD-ENGINE-API: vuelve a pintar el tooltip abierto, solo lectura.
+  refreshTooltip() {
+    this.tooltip.refresh();
   }
 
   static DEFAULT_OPTIONS = {
@@ -124,18 +131,11 @@ export class MtrolActionHudApp extends ApplicationClass {
   }
 
   #bindSlots(root) {
-    const tooltip = root.querySelector(".mtrol-action-hud__tooltip");
+    this.tooltip.attach(root.querySelector(".mtrol-action-hud__tooltip"));
     root.querySelectorAll("[data-slot-index]").forEach(slot => {
       const index = Number(slot.dataset.slotIndex);
-      const showTooltip = () => {
-        if (!tooltip) return;
-        const html = renderActionHudTooltip(this.controller.describeSlot(index));
-        tooltip.innerHTML = html;
-        tooltip.hidden = !html;
-      };
-      const hideTooltip = () => {
-        if (tooltip) tooltip.hidden = true;
-      };
+      const showTooltip = () => this.tooltip.show(index);
+      const hideTooltip = () => this.tooltip.hide();
       // Mismo tooltip de solo lectura con mouse y con foco de teclado (accesibilidad).
       slot.addEventListener("pointerenter", showTooltip);
       slot.addEventListener("pointerleave", hideTooltip);
