@@ -472,3 +472,77 @@ test("HUD-API-01 adaptador antiguo sin describeAction: conserva el respaldo loca
   assert.equal(fieldOf(d, "formula")?.value, "1d10 + 8");
   assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, slot))?.formula, "1d10 + 8");
 });
+
+// =========================
+// HUD-API-01 R2 (Codex, PR #23 comentario 8043147806): lectura parcial/malformada del motor
+// =========================
+// Una descripción sólo es lectura válida si `availability.allowed` es booleano. Con la API presente, la
+// preparación Dharma sale exclusivamente de `read.dharma` bien formado (eligible booleano, actionKey propia,
+// previewFormula); el respaldo local queda limitado al adaptador SIN describeAction.
+
+const API01_MALFORMED = [
+  ["availability vacía", () => ({ availability: {} })],
+  ["allowed no booleano", () => ({ availability: { allowed: "true" } })],
+  ["availability no objeto", () => ({ availability: true })]
+];
+
+for (const [label, build] of API01_MALFORMED) {
+  test(`HUD-API-01 R2 atributo: ${label} → no disponible, sin fórmula local ni Dharma`, () => {
+    const actor = makeActor();
+    const slot = { kind: "attribute", attribute: "fuerza" };
+    const service = actions.createActionHudService({ engine: nativeEngine({ describeAction: build }), user: game.user });
+    const d = service.describe(actor, slot);
+    assert.equal(d.available, false);
+    assert.equal(d.unavailableReason, "Evaluación del motor no disponible.");
+    assert.notEqual(fieldOf(d, "formula")?.value, "1d10 + 8", "sin fórmula reconstruida localmente");
+    assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, slot)), null, "sin preparación Dharma");
+  });
+
+  test(`HUD-API-01 R2 ítem: ${label} → no disponible, diagnóstico de lectura fallida y sin Dharma`, () => {
+    const { actor, item } = attackFixture();
+    const slot = { kind: "item", itemId: item.id };
+    const service = actions.createActionHudService({ engine: nativeEngine({ describeAction: build }), user: game.user });
+    const d = service.describe(actor, slot);
+    assert.equal(d.available, false);
+    assert.equal(d.unavailableReason, "Evaluación del motor no disponible.");
+    assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, slot)), null, "sin preparación Dharma");
+  });
+}
+
+const API01_DHARMA_INCOMPLETE = [
+  ["sin dharma", read => { const { dharma, ...rest } = read; return rest; }],
+  ["eligible no booleano", read => ({ ...read, dharma: { ...read.dharma, eligible: "true" } })],
+  ["actionKey ajena", read => ({ ...read, dharma: { ...read.dharma, actionKey: "attribute:otro" } })],
+  ["sin previewFormula", read => ({ ...read, dharma: { ...read.dharma, previewFormula: "" } })]
+];
+
+for (const [label, mutate] of API01_DHARMA_INCOMPLETE) {
+  test(`HUD-API-01 R2 atributo: lectura válida con Dharma ${label} → sin preparación Dharma (sin respaldo local)`, () => {
+    const actor = makeActor();
+    const slot = { kind: "attribute", attribute: "fuerza" };
+    const base = nativeEngine();
+    const service = actions.createActionHudService({ engine: nativeEngine({ describeAction: input => mutate(base.describeAction(input)) }), user: game.user });
+    assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, slot)), null);
+  });
+
+  test(`HUD-API-01 R2 ítem: lectura válida con Dharma ${label} → sin preparación Dharma`, () => {
+    const { actor, item } = attackFixture();
+    const slot = { kind: "item", itemId: item.id };
+    const base = nativeEngine();
+    const engine = nativeEngine({ describeAction: input => {
+      const read = base.describeAction(input);
+      return label === "actionKey ajena" ? { ...read, dharma: { ...read.dharma, actionKey: "item:otro" } } : mutate(read);
+    } });
+    const service = actions.createActionHudService({ engine, user: game.user });
+    assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, slot)), null);
+  });
+}
+
+test("HUD-API-01 R2 control: lectura válida completa conserva Dharma de atributo e ítem", () => {
+  const actor = makeActor();
+  const service = actions.createActionHudService({ engine: nativeEngine(), user: game.user });
+  assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, { kind: "attribute", attribute: "fuerza" }))?.formula, "1d10 + 8");
+  const fx = attackFixture();
+  const s2 = actions.createActionHudService({ engine: nativeEngine(), user: game.user });
+  assert.ok(s2.resolveDharmaAction(fx.actor, s2.resolveSlot(fx.actor, { kind: "item", itemId: fx.item.id })), "ítem elegible conserva Dharma");
+});
