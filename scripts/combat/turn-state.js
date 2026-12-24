@@ -1,3 +1,5 @@
+import { isReactiveUse, resolveActionUse } from "../actions/opposition-policy.js";
+
 export const MTROL_TURN_FLAG = "turnState";
 export const MTROL_COOLDOWN_FLAG = "cooldown";
 export const MTROL_PREPARATION_FLAG = "preparation";
@@ -159,7 +161,10 @@ export function consumeTurnForPreparation(state = {}) {
   };
 }
 
-export function classifyTurnAction(item = {}) {
+export function classifyTurnAction(item = {}, { use = null, useResolution } = {}) {
+  const resolved = resolveActionUse({ item, use, reactive: isReactiveUse(use), useResolution });
+  if (resolved) return resolved.kind;
+
   const actionType = String(item?.system?.actionType ?? "utility");
 
   if (actionType === "defense") return "reaction";
