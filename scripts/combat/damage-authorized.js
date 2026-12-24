@@ -514,7 +514,12 @@ export async function aplicarDanioCanonicoAutorizado({
     command: "damage.apply",
     authority,
     metadata: {
-      ...(execution ? { executionVersion: execution.version } : {}),
+      ...(execution ? {
+        executionVersion: execution.version,
+        damageVariant: execution.damageVariant ?? null,
+        formula: execution.formula ?? null,
+        inherited: execution.inherited === true
+      } : {}),
       sourceActorUuid: attackerActor?.uuid ?? null,
       targetActorUuid: targetActor.uuid,
       sourceItemUuid: payload?.sourceItemUuid ?? null,

@@ -12,9 +12,52 @@ const KNOWN_ROOTS = Object.freeze([
   "mano", "manoDer", "manoIzq"
 ]);
 
+export const DAMAGE_VARIANTS = Object.freeze({ NORMAL: "NORMAL", COUNTERATTACK: "COUNTERATTACK" });
+
+function findExecutionMode(item, declaredMode) {
+  return Array.from(item?.system?.executionModes ?? []).find(candidate => candidate?.modeId === declaredMode);
+}
+
+/**
+ * Fórmula de daño de una habilidad y de dónde sale: única regla para el motor, la
+ * hoja, la Forja y el HUD. Con COUNTERATTACK usa la segunda fórmula del mismo
+ * ámbito (modalidad o Item); vacía, hereda la normal al leer. "0" es explícito.
+ * `strictMode` rechaza una modalidad declarada que ya no existe.
+ */
+export function resolveDamageFormula(item, declaredMode = null, {
+  variant = DAMAGE_VARIANTS.NORMAL,
+  strictMode = false
+} = {}) {
+  const mode = findExecutionMode(item, declaredMode);
+  if (strictMode && declaredMode && !mode) {
+    throw Object.assign(new Error(`${item?.name ?? "La habilidad"} ya no tiene la modalidad declarada.`), {
+      reasonCode: "DECLARED_MODE_MISSING"
+    });
+  }
+  const source = mode ? "mode" : "item";
+  if (variant === DAMAGE_VARIANTS.COUNTERATTACK) {
+    const formula = String((mode ?? item?.system)?.counterDamageFormula ?? "").trim();
+    if (formula !== "") return { formula, inherited: false, source };
+  }
+  return {
+    formula: readNormalDamageFormula(item, mode),
+    inherited: variant === DAMAGE_VARIANTS.COUNTERATTACK,
+    source
+  };
+}
+
+/** Atributo de origen de esa variante; sin uno propio, hereda el normal. */
+export function resolveDamageSourceAttribute(item, { variant = DAMAGE_VARIANTS.NORMAL } = {}) {
+  const system = item?.system ?? {};
+  const own = variant === DAMAGE_VARIANTS.COUNTERATTACK ? system.counterDamageSourceAttribute : null;
+  return [own, system.damageSourceAttribute].find(key => MTROL_EFFECT_ATTRIBUTE_KEYS.includes(key)) ?? null;
+}
+
 export function getCanonicalDamageFormula(item, declaredMode = null) {
-  const mode = Array.from(item?.system?.executionModes ?? [])
-    .find(candidate => candidate?.modeId === declaredMode);
+  return resolveDamageFormula(item, declaredMode).formula;
+}
+
+function readNormalDamageFormula(item, mode) {
   if (mode && Object.hasOwn(mode, "damageFormula")) {
     return String(mode.damageFormula ?? "").trim();
   }
@@ -105,17 +148,19 @@ export function findTechnicallyCompatibleResponses(targetActor, actionDefinition
   );
 }
 
-export function assertCanonicalOffensiveConfiguration({ item, targetActor, definition, declaredMode = null }) {
+export function assertCanonicalOffensiveConfiguration({ item, targetActor, definition, declaredMode = null, strictMode = false }) {
   if (definition?.resolutionResult !== "damage") return true;
   const initial = validateCanonicalFormula(item?.system?.formula || item?.system?.formulaTirada, {
     label: "formula"
   });
-  const damage = validateCanonicalFormula(getCanonicalDamageFormula(item, declaredMode), {
-    allowWeapons: true,
-    label: "damageFormula"
-  });
+  const [damage, counterDamage] = [DAMAGE_VARIANTS.NORMAL, DAMAGE_VARIANTS.COUNTERATTACK].map(variant =>
+    validateCanonicalFormula(resolveDamageFormula(item, declaredMode, { variant, strictMode }).formula, {
+      allowWeapons: true,
+      label: variant === DAMAGE_VARIANTS.NORMAL ? "damageFormula" : "fórmula de daño en contraataque"
+    }));
   if (!initial.valid) throw new Error(`Configuración inválida de ${item?.name}: ${initial.errors.join(" ")}`);
   if (!damage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${damage.errors.join(" ")}`);
+  if (!counterDamage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${counterDamage.errors.join(" ")}`);
   if (!definition.actionDomain) throw new Error(`${item?.name} no tiene actionDomain válido.`);
   if (!Array.isArray(definition.allowedResponses) || definition.allowedResponses.length === 0) {
     throw new Error(`${item?.name} no declara allowedResponses.`);

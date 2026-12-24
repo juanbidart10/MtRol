@@ -5,8 +5,7 @@ import {
 import { MTROL_CATEGORIES, normalizarCategoria } from "../core/categories.js";
 import { getOppositionActionDefinition } from "./opposition-policy.js";
 import { logger } from "../utils/logger.js";
-import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
-import { getCanonicalDamageFormula } from "./combat-ability-policy.js";
+import { DAMAGE_VARIANTS, getCanonicalDamageFormula, resolveDamageFormula, resolveDamageSourceAttribute } from "./combat-ability-policy.js";
 
 const OPPOSED_DAMAGE_ACTION_TYPES = new Set([
   "attack",
@@ -112,9 +111,10 @@ export function resolveCanonicalDamageContext({
   sourceItem,
   targetActor,
   requiresOpposition = true,
+  variant = DAMAGE_VARIANTS.NORMAL,
   data = {}
 } = {}) {
-  const formula = getCanonicalDamageFormula(sourceItem, data.declaredMode ?? null);
+  const { formula, inherited } = resolveDamageFormula(sourceItem, data.declaredMode ?? null, { variant });
   const config = getItemAbilityDamageConfig(sourceItem, { requiresOpposition });
   const basicCostIncludedInActivation =
     normalizarCategoria(sourceItem?.system?.categoria) === MTROL_CATEGORIES.COMPETENCIA &&
@@ -124,9 +124,7 @@ export function resolveCanonicalDamageContext({
     resolutionResult === "damage" &&
     formula.length > 0 &&
     requiresOpposition && config.resolution === "onOppositionWin";
-  const damageSourceAttribute = MTROL_EFFECT_ATTRIBUTE_KEYS.includes(sourceItem?.system?.damageSourceAttribute)
-    ? sourceItem.system.damageSourceAttribute
-    : null;
+  const damageSourceAttribute = resolveDamageSourceAttribute(sourceItem, { variant });
 
   return {
     available,
@@ -136,6 +134,10 @@ export function resolveCanonicalDamageContext({
     formula: available ? formula : "",
     flatValue: available && Number.isFinite(Number(formula)) ? Number(formula) : null,
     damageSourceAttribute,
+    // La variante se fija al conceder el derecho, nunca al declarar la acción.
+    damageVariant: null,
+    inherited,
+    grantedFormula: null,
     sourceActorUuid: sourceActor?.uuid ?? null,
     sourceTokenUuid: data.sourceTokenUuid ?? null,
     targetActorUuid: targetActor?.uuid ?? null,

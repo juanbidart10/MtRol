@@ -39,6 +39,8 @@ async function launch(f, rolls = [3, 5], options = {}) {
   });
 }
 
+const declareCounter = f => actions.declareOppositionResponseAuthoritative({ pendingActionId: f.id,
+  defenderActorUuid: f.defender.uuid, responseItemId: f.counter.id, requestingUserId: users.defender.id });
 const applyReceipt = f => getReceiptFromRuntime(runtime(), damage.getDamageOperationId(f.persisted()));
 
 /** El derecho, la tirada y el recibo usan la misma fórmula y variante. */
@@ -77,12 +79,14 @@ test("M1-03 y M1-04 (AC-03): la pifia decide como hoy; el ganador usa su segunda
   await respond(attackerFumble, [4]);
   await assertLaunched(attackerFumble, { source: attackerFumble.defender, variant: "COUNTERATTACK", formula: "9", inherited: false });
   const defenderFumble = await open(t);
-  await respond(defenderFumble, [2]);
-  assert.equal(defenderFumble.persisted().defenderRoll.pifia, true);
+  await declareCounter(defenderFumble);
+  await respond(defenderFumble, [], { defenderRoll: { total: 9, pifia: true } });
+  assert.equal(defenderFumble.persisted().defenderRoll.isFumble, true);
   await assertLaunched(defenderFumble, { source: defenderFumble.attacker, variant: "COUNTERATTACK", formula: "9", inherited: false });
   // Doble pifia: lo que determine el motor vigente, siempre con la variante concedida.
   const both = await open(t, { attackerRoll: { total: 8, pifia: true } });
-  await respond(both, [2, 5]);
+  await declareCounter(both);
+  await respond(both, [5], { defenderRoll: { total: 9, pifia: true } });
   if (right(both).available) assert.equal(right(both).damageVariant, "COUNTERATTACK");
   else assert.deepEqual(both.persisted().damageEntitlements, []);
 });
@@ -263,8 +267,7 @@ test("M2-R2 (AC-35): la declaración queda persistida antes del débito y de la 
 
 test("M2-R5: Item de la respuesta cambiado tras declarar ⇒ la variante sale de la declaración", async t => {
   const f = await open(t);
-  await actions.declareOppositionResponseAuthoritative({ pendingActionId: f.id, defenderActorUuid: f.defender.uuid,
-    responseItemId: f.counter.id, requestingUserId: users.defender.id });
+  await declareCounter(f);
   await respond(f, [4]);
   assert.equal(right(f).damageVariant, "COUNTERATTACK");
 });
@@ -273,7 +276,7 @@ test("§7.3: tirada ya hecha sin declaración ⇒ Contraataque rechazado; Esquiv
   const f = await open(t);
   await assert.rejects(respond(f, [], { defenderRoll: { total: 12 } }), error => error.reasonCode === "RESPONSE_DECLARATION_REQUIRED");
   assert.deepEqual([mpOf(f.defender), f.persisted().status, f.persisted().responseDeclaration], [10, "waiting-defense", null]);
-  await respond(f, [], { item: f.dodge, defenderRoll: { total: 4 } });
+  await f.respond("r2", { item: f.dodge, defenderRoll: { total: 4 } });
   assert.equal(right(f).damageVariant, "NORMAL");
 });
 
@@ -425,8 +428,7 @@ test("M3: versión de reglas desconocida ⇒ RULES_VERSION_UNSUPPORTED sin efect
   const f = await open(t);
   const set = version => { f.persisted().rulesVersion = version; actions.getPendingAction(f.id).rulesVersion = version; };
   set(2);
-  await assert.rejects(actions.declareOppositionResponseAuthoritative({ pendingActionId: f.id, defenderActorUuid: f.defender.uuid,
-    responseItemId: f.counter.id, requestingUserId: users.defender.id }), unsupported);
+  await assert.rejects(declareCounter(f), unsupported);
   await assert.rejects(respond(f, [4]), unsupported);
   assert.deepEqual([mpOf(f.defender), state.rolls.length, f.persisted().status], [10, 1, "waiting-defense"]);
   set(1);

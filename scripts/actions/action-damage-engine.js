@@ -75,6 +75,7 @@ import {
   normalizeContextualModifiers,
   validateCanonicalFormula
 } from "./combat-ability-policy.js";
+import { isDamageRuleError, isDamageVariant, resolveDamageRule, usesDamageVariants } from "./opposition-rules.js";
 import {
   MTROL_BODY_ROLL_TABLE,
   MTROL_BODY_SLOT_LABELS
@@ -648,6 +649,7 @@ export function prepareDamageFormulaContext({
   const combatId = resolveDamageCombatId(actor, damage);
   const damageSourceAttribute = MTROL_EFFECT_ATTRIBUTE_KEYS.includes(damage.damageSourceAttribute)
     ? damage.damageSourceAttribute
+    : isDamageVariant(damage.damageVariant) ? null // ya resuelto al conceder o al lanzar
     : MTROL_EFFECT_ATTRIBUTE_KEYS.includes(damage.item?.system?.damageSourceAttribute)
       ? damage.item.system.damageSourceAttribute
       : null;
@@ -918,7 +920,12 @@ async function executeCompetenciaDamage({
       transactionId: damageContext.transactionId ?? null,
       cardContext: damageContext,
       authority,
-      execution: { version: DAMAGE_EXECUTION_VERSION }
+      execution: {
+        version: DAMAGE_EXECUTION_VERSION,
+        damageVariant: damageContext.damageVariant ?? null,
+        formula,
+        inherited: damageContext.inherited === true
+      }
     });
 
   if (!resultadoDanio) {
@@ -1711,9 +1718,16 @@ export async function executeResolvedDamageAuthoritative(
 
   assertCanExecuteResolvedDamage(pendingAction);
   actions().assertActivationConsolidated(pendingAction);
+  const versioned = usesDamageVariants(pendingAction);
 
   // E1: un único alcance por operación, desde acá hasta la última escritura.
   const authority = openDamageScope(pendingAction, liveAuthorityScope());
+  if (versioned && !isDamageVariant(pendingAction.damage.damageVariant)) {
+    // Sin una variante legible no se adivina la fórmula: decide el GM.
+    await requireDamageReview(pendingAction, "damage-variant-invalid", authority);
+    throw damageOperationError("El daño no tiene una variante válida; requiere revisión del GM.",
+      DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED, { recoveryRequired: true });
+  }
   const entry = {
     operationId: getDamageOperationId(pendingAction),
     executorUserId: game.user?.id ?? null,
@@ -1770,8 +1784,12 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId, aut
 
     const sourceItem = actor.items?.get?.(damage.competenciaId) ?? null;
     if (!sourceItem) throw new Error("La habilidad que concede el daño ya no existe.");
-    damage.formula = getCanonicalDamageFormula(sourceItem, damage.declaredMode ?? null);
-    damage.damageFormula = damage.formula;
+    // La variante concedida no cambia; su fórmula se relee y se valida antes de
+    // cobrar, y queda fija en la misma escritura que pasa a `rolling` (§7.5).
+    const formula = usesDamageVariants(pendingAction) ? null
+      : getCanonicalDamageFormula(sourceItem, damage.declaredMode ?? null);
+    const rule = formula !== null ? { formula, damageFormula: formula }
+      : resolveDamageRule(sourceItem, { declaredMode: damage.declaredMode ?? null, variant: damage.damageVariant });
 
     validateUserCanExecuteDamage(
       actor,
@@ -1791,6 +1809,9 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId, aut
     }
 
     await ensureExecutionRegistry(pendingAction, authority);
+
+    if (rule.damageVariant) damage.grantedFormula ??= damage.formula;
+    Object.assign(damage, rule);
 
     damage.status =
       "rolling";
@@ -1973,6 +1994,7 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId, aut
     }
 
     if (damage.status === "available") {
+      if (isDamageRuleError(error)) damage.error = error.message;
       try {
         await publish();
       } catch (publishError) {

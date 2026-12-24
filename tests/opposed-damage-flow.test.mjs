@@ -841,6 +841,9 @@ test("Contraataque ganador crea un derecho manual contra el atacante", async () 
     attackerTotal: 4,
     defender
   });
+  // FORGE-01 E1 (§7.3): con una tirada ya hecha, el Contraataque debe estar declarado.
+  await actionModule.declareOppositionResponseAuthoritative({ pendingActionId: context.pending.id,
+    defenderActorUuid: defender.uuid, responseItemId: counterattack.id, requestingUserId: defenderOwner.id });
   const result = await defend({
     pending: context.pending,
     defender,
@@ -1661,6 +1664,9 @@ test('P0 Counterattack ignora consumeResponse=false, cobra 5 y daño no recobra 
   const response = { pendingActionId: pending.id, defenderActorUuid: f.target.uuid,
     defenseItemId: f.responseItem.id, defenderRoll: { total: 12 }, consumeResponse: false,
     requestingUserId: defenderOwner.id, transactionId: `${pending.id}:response` };
+  // FORGE-01 E1 (§7.3): con una tirada ya hecha, el Contraataque debe estar declarado.
+  await actionModule.declareOppositionResponseAuthoritative({ pendingActionId: pending.id,
+    defenderActorUuid: f.target.uuid, responseItemId: f.responseItem.id, requestingUserId: defenderOwner.id });
   await actionModule.attachDefenseRollAuthoritative(response);
   await actionModule.attachDefenseRollAuthoritative(response);
   assert.equal(f.target.system.vitales.mp.value, 5);

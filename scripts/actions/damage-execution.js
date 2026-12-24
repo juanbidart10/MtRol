@@ -178,7 +178,7 @@ export class DamageExecutionScope extends AuthorityScope {
   }
 
   owns(persisted) {
-    return persisted?.transactionId === this.transactionId &&
+    return (persisted?.transactionId ?? null) === this.transactionId &&
       (persisted?.executorUserId ?? null) === this.executorUserId;
   }
 
