@@ -69,14 +69,14 @@ function item(system = {}) {
 }
 
 // Formulario mínimo: lo que la hoja escucha, sin simular Foundry entero.
-function open(current) {
+function open(current, sheet = new CompetenciaForgeSheet(current)) {
   const listeners = {};
   const form = {
     querySelector: () => ({ removeAttribute: name => { form.removed = name; } }), querySelectorAll: () => [],
     addEventListener: (type, listener) => { listeners[type] = listener; }
   };
-  const sheet = new CompetenciaForgeSheet(current);
   foundry.applications.handlebars = { renderTemplate: async () => "" };
+  sheet.getData();
   sheet.activateListeners([form]);
   return {
     sheet, form, listeners,
@@ -122,8 +122,9 @@ test("Cancelar y cerrar descartan el borrador; guardar sin cambios no escribe", 
   editor.type("name", "Otro");
   editor.press("cancel");
   await settle();
+  const reopened = open(current, editor.sheet);
   assert.equal(editor.sheet.getData().name, "Tajo");
-  editor.press("save");
+  reopened.press("save");
   await settle();
   assert.deepEqual([current.updates.length, editor.sheet.closed], [0, 2]);
 });
@@ -146,8 +147,19 @@ test("una configuración inválida no se envía y la pantalla muestra el motivo"
   await settle();
   assert.deepEqual([current.updates.length, editor.sheet.closed], [0, 0]);
   editor.type("system.damageFormula", "1d8");
-  editor.type("system.nivel", "");
-  assert.equal(editor.sheet.getData().canSave, false);
+  for (const [field, value, message] of [
+    ["system.nivel", "", "Nivel debe ser un número entero entre 1 y 5."], ["system.nivel", "9", "Nivel debe ser un número entero entre 1 y 5."],
+    ["system.nivel", "0", "Nivel debe ser un número entero entre 1 y 5."], ["system.nivel", "2.7", "Nivel debe ser un número entero entre 1 y 5."],
+    ["system.effectDuration", "-2", "Duración del efecto debe ser un número entero igual o mayor que 0."]
+  ]) {
+    const next = open(item());
+    next.type(field, value);
+    const { canSave, validation } = next.sheet.getData();
+    assert.deepEqual([canSave, validation.messages], [false, [message]], `${field}=${value}`);
+    next.press("save");
+    await settle();
+    assert.deepEqual([next.sheet.item.updates.length, next.sheet.closed, notices.at(-1)], [0, 0, ["warn", message]]);
+  }
 });
 
 test("quien no es GM sólo mira: no escucha ediciones ni guarda", async () => {
@@ -227,10 +239,14 @@ test("volver al valor original deja de ser un cambio, y los campos ajenos se ign
   assert.equal(session.dirty, false);
 });
 
-test("Movimiento queda bloqueado mientras la habilidad tenga una consecuencia única", () => {
+test("Movimiento queda bloqueado hasta E2b, también con by-use, y no se pierde", () => {
   const movement = system => buildCompetenceForgeViewModel(item(system), { editable: true }).uses[0].options[1];
   assert.equal(movement({}).disabled, true);
-  assert.equal(movement({ useResolution: "by-use" }).disabled, false);
+  assert.equal(movement({ useResolution: "by-use" }).disabled, true);
+  assert.deepEqual([movement({ capabilities: ["MOVEMENT"] }).disabled, movement({ capabilities: ["MOVEMENT"] }).selected], [true, true]);
+  const session = new CompetenceForgeSession(item({ capabilities: ["OFFENSIVE", "MOVEMENT"] }));
+  assert.equal(session.editControl({ name: "mtrolCapability.MOVEMENT", checked: false }), false);
+  assert.equal(session.dirty, false);
 });
 
 test("una habilidad nueva y vacía se puede guardar, y una modalidad con daño de contraataque sigue siendo válida", () => {
@@ -240,4 +256,89 @@ test("una habilidad nueva y vacía se puede guardar, y una modalidad con daño d
   assert.deepEqual(session.validate(), []);
   const modes = [{ modeId: "M", label: "Modo", strategy: "narrative", resolutionResult: null, damageFormula: "1d6", counterDamageFormula: "" }];
   assert.deepEqual(new CompetenceForgeSession(item({ executionModes: modes })).validate(), []);
+});
+
+// ------------------------------------------------------------------- F5-01
+async function assertCleanReopen(sheet, current) {
+  await settle();
+  const reopened = open(current, sheet);
+  assert.deepEqual([sheet.getData().name, sheet.getData().img], ["Tajo", "a.webp"]);
+  reopened.press("save");
+  await settle();
+  assert.equal(current.updates.length, 0);
+}
+
+test("F5-01: un cambio que llega al cerrar no recrea el borrador, ni antes ni después de reabrir", async () => {
+  const current = item(), editor = open(current);
+  editor.type("name", "Descartado");
+  await editor.sheet.close();
+  editor.type("name", "Descartado");
+  editor.listeners.change({ target: { name: "name", value: "Descartado" } });
+  editor.press("level-up");
+  await assertCleanReopen(editor.sheet, current);
+  open(current, editor.sheet);
+  editor.type("name", "Descartado");
+  editor.press("save");
+  await assertCleanReopen(editor.sheet, current);
+});
+
+test("F5-01: una imagen elegida después de cerrar se ignora", async () => {
+  let choose;
+  foundry.applications.apps = { FilePicker: { implementation: class { constructor({ callback }) { choose = callback; } browse() {} } } };
+  const current = item(), editor = open(current);
+  editor.press("edit-image");
+  await editor.sheet.close();
+  choose("otra.webp");
+  await assertCleanReopen(editor.sheet, current);
+  open(current, editor.sheet);
+  choose("otra.webp");
+  assert.equal(editor.sheet.getData().img, "a.webp");
+});
+
+test("F5-01: una respuesta de guardado tardía no cierra ni ensucia la ventana reabierta", async () => {
+  game.user = users.get("gm-2");
+  for (const [result, notice] of [
+    [{ status: "saved" }, "info"], [{ status: "conflict", conflicts: [{ field: "name", original: "Tajo", current: "B", draft: "X" }] }, "warn"]
+  ]) {
+    notices.length = dialogs.length = 0;
+    const current = item(), editor = open(current);
+    editor.type("name", "X");
+    editor.press("save");
+    await editor.sheet.close();
+    const reopened = open(current, editor.sheet);
+    reopened.type("name", "Nuevo");
+    handleSocketResponse({ action: "mtrolSocketResponse", targetUserId: "gm-2", requestId: "forge-editor", ok: true, result });
+    await settle();
+    assert.deepEqual([editor.sheet.closed, dialogs.length, notices[0][0], editor.sheet.getData().name], [1, 0, notice, "Nuevo"]);
+  }
+});
+
+test("F5-01: cerrar mientras se elige un conflicto descarta la elección", async () => {
+  const wait = foundry.applications.api.DialogV2.wait;
+  let choose;
+  foundry.applications.api.DialogV2.wait = () => new Promise(resolve => { choose = resolve; });
+  const current = item(), editor = open(current);
+  editor.type("name", "Mío");
+  current.name = current._source.name = "Ajeno";
+  editor.press("save");
+  await settle();
+  await editor.sheet.close();
+  const reopened = open(current, editor.sheet);
+  choose("draft");
+  await settle();
+  reopened.press("save");
+  await settle();
+  foundry.applications.api.DialogV2.wait = wait;
+  assert.deepEqual([current.updates.length, editor.sheet.getData().name], [0, "Ajeno"]);
+});
+
+test("un cambio ajeno que la pantalla todavía no mostró es conflicto, no se pisa", () => {
+  const current = item(), session = new CompetenceForgeSession(current);
+  current.system.formula = "1d20 + 9";
+  session.editControl({ name: "system.formula", value: "1d20 + 1" });
+  assert.equal(session.changes["system.formula"].original, BASE.formula);
+  session.discard();
+  session.show(session.capture());
+  session.editControl({ name: "system.formula", value: "1d20 + 1" });
+  assert.equal(session.changes["system.formula"].original, "1d20 + 9");
 });
