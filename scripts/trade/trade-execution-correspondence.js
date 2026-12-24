@@ -128,10 +128,52 @@ function receiptIdentityMismatch(receipt, { sessionId, executionId, revision }) 
   ]);
 }
 
+// R5 (P1-H5-07): el plan y la línea de base que `beginExecution` guardó son dos
+// registros independientes de las mismas cantidades iniciales. Si difieren,
+// ninguno sirve para demostrar que se restituyó lo que había.
+function findBaselineMismatch(planned, baseline) {
+  if (planned.length !== baseline.length) return mismatch("baseline.entries", baseline.length, planned.length);
+  for (const entry of planned) {
+    const known = baseline.find(candidate => candidate.itemUuid === entry.itemUuid);
+    if (!known) return mismatch("baseline.entries", null, entry.itemUuid, entry.itemUuid);
+    const different = firstDifference([
+      ["baseline.actorUuid", known.actorUuid, entry.actorUuid],
+      ["baseline.itemId", known.itemId, entry.itemId],
+      ["baseline.quantity", known.quantity, entry.quantity]
+    ], entry.itemUuid);
+    if (different) return different;
+  }
+  return null;
+}
+
+// R5 (P1-H5-08): lo que el inventario contradijo una vez. Que después las
+// cantidades coincidan no dice quién las corrigió, así que no lo desmiente.
+const INVENTORY_DISCREPANCIES = Object.freeze(["debit", "credit"]);
+export function isInventoryDiscrepancy(detail) {
+  return INVENTORY_DISCREPANCIES.includes(detail?.field);
+}
+
+// Discrepancia si este Item de origen quedó por debajo de su cantidad inicial.
+export function findSourceShortfall(session, { itemUuid, itemId, quantity }) {
+  const source = (session?.execution?.sourceQuantities ?? []).find(entry =>
+    entry.itemUuid === itemUuid || (itemId && entry.itemId === itemId));
+  return source && !(quantity >= source.quantity)
+    ? mismatch("debit", source.quantity, quantity, source.itemUuid)
+    : null;
+}
+
 // outcome: "succeeded" | "withoutEffects" | "resumable" | null (no demuestra
 // nada). `expected` son las cantidades que cada Item de origen debe conservar
 // para dar por demostrado que no quedó ningún efecto.
-export function terminalEvidence(runtime, { sessionId, executionId }) {
+export function terminalEvidence(runtime, reference) {
+  const evidence = durableEvidence(runtime, reference);
+  const discrepancy = runtime?.sessions?.[reference.sessionId]?.execution?.discrepancy ?? null;
+  return evidence.outcome === "withoutEffects" && discrepancy
+    ? { outcome: null, detail: discrepancy, expected: null, receipt: null }
+    : evidence;
+}
+
+function durableEvidence(runtime, { sessionId, executionId }) {
   const nothing = detail => ({ outcome: null, detail, expected: null, receipt: null });
   const session = runtime?.sessions?.[sessionId];
   if (!session) return nothing(mismatch("sessionId", sessionId, null));
@@ -155,6 +197,8 @@ export function terminalEvidence(runtime, { sessionId, executionId }) {
   const planned = plan?.entries?.map(entry => ({
     actorUuid: entry.sourceActorUuid, itemUuid: entry.itemUuid, itemId: entry.itemId, quantity: entry.sourceQuantity
   })) ?? null;
+  const contradiction = planned && baseline ? findBaselineMismatch(planned, baseline) : null;
+  if (contradiction) return nothing(contradiction);
 
   if (status === "completed") {
     const difference = firstDifference([
@@ -166,6 +210,7 @@ export function terminalEvidence(runtime, { sessionId, executionId }) {
     return difference ? nothing(difference) : { outcome: "succeeded", detail: null, expected: null, receipt };
   }
   if (status === "failed") {
+    if (planned && !baseline) return nothing(mismatch("baseline", executionId, null));
     // Sólo se revierte lo que tuvo plan; su ausencia es pérdida de evidencia.
     if (failureSafety === "rolled-back" && planned) {
       return { outcome: "withoutEffects", detail: null, expected: planned, receipt };

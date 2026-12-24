@@ -5,7 +5,10 @@ import {
   EXECUTION_RESERVATION_STATES,
   findResidualEffect,
   insufficientEvidence,
-  terminalEvidence
+  isInventoryDiscrepancy,
+  terminalEvidence,
+  TRADE_EVIDENCE_INSUFFICIENT,
+  TRADE_RESERVATION_MISMATCH
 } from "./trade-execution-correspondence.js";
 
 export const TRADE_SESSION_STATES = Object.freeze({
@@ -39,6 +42,8 @@ const EXECUTION_STATES = Object.freeze([
   TRADE_SESSION_STATES.EXECUTING,
   TRADE_SESSION_STATES.RECOVERY_REQUIRED
 ]);
+
+const REJECTED_TERMINAL_REASONS = Object.freeze([TRADE_EVIDENCE_INSUFFICIENT, TRADE_RESERVATION_MISMATCH]);
 
 const MUTABLE_OFFER_STATES = new Set([
   TRADE_SESSION_STATES.NEGOTIATING,
@@ -359,7 +364,7 @@ export class TradeSessionStore {
     await this.#adopt(this.ownAuthority, scope);
   }
 
-  async #persistRuntime(authority = null) {
+  async #persistRuntime(authority = null, amend = null) {
     if (!this.repository) return null;
     const sessions = Object.fromEntries(
       [...this.sessions.values()]
@@ -383,6 +388,13 @@ export class TradeSessionStore {
         ...adoption,
         updatedAt: this.now()
       };
+      // Una sesión cerrada ya no tiene nada que revisar.
+      for (const id of Object.keys(draft.recovery?.reviews ?? {})) {
+        if (sessions[id]) continue;
+        delete draft.recovery.reviews[id];
+        draft.recovery.requiredTradeIds = draft.recovery.requiredTradeIds.filter(required => required !== id);
+      }
+      amend?.(draft);
     }, authority ? { authority } : {});
     this.sourceAuthority = adoptionOf(result.runtime.authority);
     return result;
@@ -1080,12 +1092,52 @@ export class TradeSessionStore {
         return clone(result);
       } catch (error) {
         this.hydrateRuntime(before);
+        if (REJECTED_TERMINAL_REASONS.includes(error.reasonCode)) await this.#recordRejection(payload.sessionId, error, scope);
         throw error;
       } finally {
         this.releaseTerminalProof?.();
         this.releaseTerminalProof = null;
       }
     });
+  }
+
+  // R5 (P1-H5-06/08): un cierre rechazado deja su motivo en el momento, sin
+  // esperar al recovery. No cambia estado, reservas ni receipts. Quien llamó
+  // recibe siempre el rechazo original, aunque el registro no pueda guardarse.
+  async #recordRejection(sessionId, { reasonCode, detail }, scope) {
+    const session = this.sessions.get(String(sessionId ?? ""));
+    if (!this.repository || !session) return;
+    const { executionId } = session.execution;
+    const recorded = this.repository.read().recovery.reviews[session.id];
+    const known = recorded?.executionId === executionId && recorded.reasonCode === reasonCode &&
+      JSON.stringify(recorded.detail) === JSON.stringify(detail);
+    const discovered = this.#rememberDiscrepancy(session, detail);
+    if (known && !discovered) return;
+    try {
+      await this.#persistRuntime(scope, draft => {
+        draft.recovery.reviews[session.id] = { executionId, reasonCode, detail, at: this.now() };
+        draft.recovery.requiredTradeIds = [...new Set([...draft.recovery.requiredTradeIds, session.id])];
+      });
+    } catch { /* La memoria conserva la discrepancia y sigue impidiendo el cierre. */ }
+  }
+
+  // La primera discrepancia es la que cuenta: no se reemplaza ni se borra.
+  #rememberDiscrepancy(session, detail) {
+    if (!isInventoryDiscrepancy(detail) || session.execution.discrepancy) return false;
+    session.execution.discrepancy = { ...detail, at: this.now() };
+    return true;
+  }
+
+  // Cambio ajeno al comercio que contradice la línea de base mientras la
+  // ejecución no terminó. Sólo se anota: no decide ni cierra nada.
+  async recordInventoryDiscrepancy({ sessionId, authorityUserId, executionId, detail, operationId }, { authority = null } = {}) {
+    return this.#runSessionMutation("record-inventory-discrepancy", operationId, {
+      sessionId, authorityUserId, executionId, detail
+    }, async session => {
+      this.#assertAuthority(session, authorityUserId);
+      if (!EXECUTION_STATES.includes(session.state) || session.execution?.executionId !== executionId) return;
+      this.#rememberDiscrepancy(session, detail);
+    }, authority);
   }
 
   #assertParticipant(session, participantKey, requestingUserId) {
@@ -1136,11 +1188,15 @@ export class TradeSessionStore {
       }
     }
     const prove = (runtime, { items }) => {
+      if (!succeeded && session.execution.discrepancy) {
+        throw insufficientEvidence("El inventario contradijo la reversión del intercambio.", session.execution.discrepancy);
+      }
       const evidence = terminalEvidence(runtime, { sessionId, executionId });
       if (evidence.outcome !== outcome) {
         throw insufficientEvidence(succeeded
           ? "El receipt no demuestra que el intercambio se haya transferido."
-          : "Falta evidencia de que el intercambio no dejó efectos.", evidence.detail);
+          : "Falta evidencia de que el intercambio no dejó efectos.",
+        evidence.detail ?? { field: "outcome", operationId: null, expected: outcome, actual: evidence.outcome });
       }
       assertExecutionCorrespondence(runtime, { sessionId, executionId, states });
       const residual = succeeded || !items ? null : findResidualEffect({ session, executionId, actors, ...evidence });

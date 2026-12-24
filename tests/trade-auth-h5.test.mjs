@@ -1162,10 +1162,8 @@ test("H5-R5-07b: plan reanudable que contradice la línea de base: ningún efect
 test("H5-R5-08c: rollback en vivo que dice haber restituido y dejó 7: reponer a mano no lo cierra al recargar", async () => {
   const session = await negotiateReadyForLastConfirm();
   failFirstDelete();
-  const fail = onActorWrite;
-  onActorWrite = async (kind, actor) => {
+  onActorWrite = (kind, actor) => {
     if (actorWrites.at(-1).rollback && kind === "update" && actor === actorA) debitWithoutRestitution();
-    await fail(kind, actor);
   };
   await lastConfirm(session).catch(() => null);
   onActorWrite = null;
@@ -1230,6 +1228,19 @@ test("H5-R5-06: el rechazo directo se registra una vez y el cierre legítimo pos
     assert.deepEqual(persisted.recovery.reviews, {});
     assert.deepEqual(persisted.recovery.requiredTradeIds, []);
   });
+});
+
+test("H5-R5-06c: el rechazo directo por reservas contradictorias también queda registrado", async () => {
+  const session = await endedReceipt("rolled-back");
+  sessionIn("RECOVERY_REQUIRED", session);
+  await as(gmB, async () => {
+    await B.initializeTradeAuthority();
+    Object.values(persisted.reservations)[0].evidence.executionId = "trade:otra:1";
+    await assert.rejects(directOrder(session, "failExecution"), error => error.reasonCode === "TRADE_RESERVATION_MISMATCH");
+  });
+  assert.equal(persisted.sessions[session.id].state, "RECOVERY_REQUIRED");
+  assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_RESERVATION_MISMATCH");
+  assert.deepEqual(persisted.recovery.requiredTradeIds, [session.id]);
 });
 
 test("H5-R5-06b: un GM relevado no registra el rechazo", async () => {

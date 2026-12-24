@@ -2,12 +2,17 @@
 
 ```
 TASK: TRADE-AUTH-01
-REVISION: R4
+REVISION: R5
 RIESGO: CRÍTICO (autoridad y persistencia)
 BASE_SHA: develop 1863e64
-HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; GREEN R4: commit siguiente)
+HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; HEAD R4: e35f851; RED R5: 36452a2; GREEN R5: commit siguiente)
 STATUS: TRADE-AUTH-01_READY_FOR_QA (QA focalizada; no integrar antes)
 ```
+
+DELTA R5 (sobre e35f851) · dictamen de Codex sobre R4 y DEC-GMR-01
+- P1-H5-07: con plan durable, cada origen, Item y cantidad inicial del plan debe coincidir con `execution.sourceQuantities`. Una diferencia retiene la sesión, también si era reanudable o completada; no produce efectos. Un receipt fallido con plan y sin línea de base tampoco demuestra la reversión.
+- P1-H5-08: la primera discrepancia de inventario (`debit` o `credit`) queda en `execution.discrepancy` y ya no se borra. Mientras exista, `terminalEvidence` no acepta `withoutEffects`, aunque las cantidades vuelvan a coincidir. No impide completar un éxito demostrado. Se registra al rechazar un cierre y cuando el Primary ve que alguien ajeno al comercio baja un Item de origen por debajo de su cantidad inicial.
+- P1-H5-06: `completeSession` y `failExecution` rechazados guardan en el acto `recovery.reviews` y `requiredTradeIds`, con el mismo scope. No cambian estado, reservas ni receipts. Repetir el mismo rechazo no vuelve a escribir. Al cerrar legítimamente, la revisión se retira en esa misma escritura.
 
 DELTA R4 (sobre 1b85c2a) · frontera terminal única
 - `terminalEvidence` (puro, en `trade-execution-correspondence.js`) es la única definición de qué demuestra lo durable: `succeeded`, `withoutEffects`, `resumable` o nada. La usan el recovery y el store. Reemplaza `executionEvidence`, `hasStarted`, `assertNoEffectsRemain` y `assertTransferSucceeded`.
@@ -41,6 +46,7 @@ CAMBIOS NECESARIOS PARA LA RECUPERACIÓN (revisar con atención)
 - Antes, un relevo no disparaba el recovery Trade: sólo corría al recargar.
 
 TESTS
+- R5: 23 casos nuevos (136 en total). Los 24 casos R4-06 y R4-06c exigían que el rechazo directo no escribiera nada; ahora exigen que sólo registre la revisión.
 - R4: 56 casos nuevos en `tests/trade-auth-h5.test.mjs` (113 en total): estado x receipt x identidad x plan x inventario x camino. En el RED fallan 52, dos de ellos de R3 (R3-04b EXECUTING exige ahora RECOVERY_REQUIRED). `trade-offer-capacity-adoption-2b-r3` cerraba dos ejecuciones sin receipt; ahora lo persiste y además prueba el rechazo.
 - R3: 13 casos (57 en total); 9 fallan con el código de R2. Los otros 4 son el control EXECUTING y el positivo. El GREEN corrige además un dato del fixture de R3-04b.
 - R2: 22 casos (44 en total). En el commit RED fallan 20 de 21; el que ya pasaba es R2-03c. R2-01e se agregó con el GREEN.
@@ -55,6 +61,9 @@ DEPENDENCIAS
 - Composición triple R4: develop `ce36883` + #24 `cd57739` + #21 `548db17` + este PR en R4. Único conflicto adicional: `trade-runtime-repository.js` (se conservan `holdTransitionGuard` y el `write` de #24). Suite completa 2649: 2648 PASS, 0 FAIL, 1 SKIP.
 
 RISKS
+- Una discrepancia registrada no tiene salida automática, tampoco si la causó el dueño al usar su Item. Es la consecuencia de DEC-GMR-01; la revisión se trata en TRADE-GM-RECOVERY-01 (#45).
+- No se detecta un cambio hecho y repuesto sin ningún GM conectado ni pase entre ambos: no queda registro que lo contradiga.
+- Si no se puede guardar el registro de un rechazo, la discrepancia queda sólo en la memoria de ese GM hasta su próxima escritura.
 - Fencing local + recovery durable: sin CAS ni fencing de servidor. Una escritura ya enviada antes del relevo no se cancela.
 - Reservas y sesión se escriben en dos pasos. Un relevo justo entre ambos deja el estado de una caída: si cambiaba la cantidad ofertada, o al pasar de READY a EXECUTING, la regla G0 pone el Item en cuarentena (no se pierde ni duplica, pero requiere intervención). No se cambió esa regla.
 - Una sesión en RECOVERY_REQUIRED con un débito total pendiente no puede terminar sola: el ledger sólo autoriza ese borrado en COMMITTING (regla previa). Queda en revisión.
