@@ -483,6 +483,232 @@ test("H5-K4: toda escritura de sesiones, marcador y receipts cruza la frontera c
   assert.equal(events.filter(event => event.label === "tradeRuntime:settings.set" && event.phase === "start").length, 2);
 });
 
+// ------------------------------------------------- R2 · P1-H5-01 compensación
+const tradeReceipt = () => Object.values(persisted.receipts).find(entry => entry.command === "trade.commit");
+// Falla el débito total de B con efectos previos ya confirmados: créditos en
+// ambos Actors y débito parcial de A. Obliga a compensar tres escrituras.
+function failFirstDelete() {
+  const original = actorB.deleteEmbeddedDocuments;
+  let failed = false;
+  actorB.deleteEmbeddedDocuments = async (...args) => {
+    if (!failed) { failed = true; throw new Error("débito rechazado"); }
+    return original(...args);
+  };
+}
+let compensations = 0;
+const isCompensation = () => actorWrites.at(-1)?.rollback === true && ++compensations;
+for (const [name, arm] of [
+  ["al registrar la intención de compensar", () => {
+    onSet = () => { if (!relayed && tradeReceipt()?.checkpoints?.rollback) relayToB(); };
+  }],
+  ["tras restituir el origen", () => {
+    onActorWrite = () => { if (!relayed && isCompensation() === 1) relayToB(); };
+  }],
+  ["tras retirar el primer crédito", () => {
+    onActorWrite = () => { if (!relayed && isCompensation() === 2) relayToB(); };
+  }],
+  ["tras la última compensación", () => {
+    onActorWrite = () => { if (!relayed && isCompensation() === 3) relayToB(); };
+  }]
+]) {
+  test(`H5-R2-01: relevo ${name}: A interrumpe la compensación y B termina una sola vez`, async () => {
+    const session = await negotiateReadyForLastConfirm();
+    compensations = 0;
+    failFirstDelete();
+    arm();
+    assert.ok(STALE(await lastConfirm(session).then(() => null, value => value)));
+    assert.equal(relayed, true);
+    assert.deepEqual(actorWrites.filter(entry => entry.relayed), [], "ninguna compensación después del relevo");
+    assert.deepEqual(setsAfterRelayBy(gmA), []);
+    assert.equal(persisted.sessions[session.id].state, "EXECUTING");
+    assert.ok(tradeReceipt().prepared, "el recovery durable se conserva");
+
+    onSet = onActorWrite = null;
+    await as(gmB, () => B.reconcileTradeAuthority());
+    assertExactTransfer();
+    assert.deepEqual(persisted.sessions, {});
+    const writes = actorWrites.length;
+    await as(gmB, async () => { await B.reconcileTradeAuthority(); await B.recoverTradeTransactionsAuthoritative(); });
+    assert.equal(actorWrites.length, writes);
+  });
+}
+
+test("H5-R2-01b: relevo entre el receipt revertido y el cierre: B cierra sin efectos, nunca como completado", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  failFirstDelete();
+  onSet = () => { if (!relayed && tradeReceipt()?.failureSafety === "rolled-back") relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  assert.equal(relayed, true);
+  onSet = null;
+  const writes = actorWrites.length;
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assertNoTransfer();
+  assert.equal(actorWrites.length, writes);
+  assert.deepEqual(persisted.sessions, {});
+  assert.ok(Object.values(persisted.reservations).every(record => record.state === "ROLLED_BACK"));
+});
+
+test("H5-R2-01c: sin registro durable de la compensación no se compensa y el recovery puede terminar", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  failFirstDelete();
+  const set = game.settings.set;
+  game.settings.set = async (scope, key, value) => {
+    if (Object.values(value.receipts).some(entry => entry.checkpoints?.rollback)) throw new Error("setting no disponible");
+    return set.call(game.settings, scope, key, value);
+  };
+  try { await lastConfirm(session).catch(() => null); } finally { game.settings.set = set; }
+  assert.equal(actorWrites.some(entry => entry.rollback), false);
+  assert.equal(tradeReceipt().status, "recovery-required");
+});
+
+test("H5-R2-01d: un crédito confirmado que ya no está no se vuelve a crear", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  onActorWrite = kind => { if (!relayed && kind === "update") relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  onActorWrite = null;
+  const received = actorB.items.findIndex(item => item.name === "potion");
+  actorB.items.splice(received, 1); // el jugador consumió lo recibido
+  const writes = actorWrites.length;
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assert.equal(actorWrites.length, writes);
+  assert.equal(quantityOf(actorB, "potion"), 0);
+  assert.deepEqual(persisted.recovery.requiredTradeIds, [session.id]);
+  assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_STATE_AMBIGUOUS");
+});
+
+// ------------------------------------------------- R2 · P1-H5-02 reservas
+const recordOf = key => Object.values(persisted.reservations).find(record => record.evidence.participantKey === key);
+for (const [name, field, contradict] of [
+  ["sesión", "sessionId", record => { record.evidence.sessionId = "otra-sesion"; }],
+  ["operación", "executionId", record => { record.evidence.executionId = "otra-ejecucion"; }],
+  ["participante", "participantKey", record => { record.evidence.participantKey = "participantA"; }],
+  ["Actor", "actorUuid", record => { record.actorUuid = "Actor.ajeno"; }],
+  ["Item", "itemUuid", record => { record.itemUuid = "Actor.actor-b.Item.ajeno"; }],
+  ["cantidad", "quantity", record => { record.quantity = 5; }],
+  ["reserva ausente", "executionId", record => { delete persisted.reservations[record.operationId]; }],
+  ["reserva liberada", "state", record => { record.state = "RELEASED"; }],
+  ["reserva sobrante", "unexpectedReservation", record => {
+    const extra = { ...structuredClone(record), operationId: "trade:ajena", itemUuid: "Actor.actor-b.Item.otro" };
+    persisted.reservations[extra.operationId] = extra;
+  }]
+]) {
+  test(`H5-R2-02: contradicción de ${name}: sin efectos nuevos y con revisión trazable`, async () => {
+    const session = await negotiateReadyForLastConfirm();
+    onActorWrite = kind => { if (!relayed && kind === "create") relayToB(); };
+    await lastConfirm(session).catch(() => null);
+    onActorWrite = null;
+    contradict(recordOf("participantB"));
+    const writes = actorWrites.length;
+    await as(gmB, () => B.reconcileTradeAuthority());
+    assert.equal(actorWrites.length, writes, "ni créditos, ni débitos, ni compensaciones");
+    assert.ok(persisted.sessions[session.id], "la sesión se conserva");
+    assert.ok(tradeReceipt().prepared && tradeReceipt().status !== "completed");
+    assert.deepEqual(persisted.recovery.requiredTradeIds, [session.id]);
+    const review = persisted.recovery.reviews[session.id];
+    assert.equal(review.reasonCode, "TRADE_RESERVATION_MISMATCH");
+    assert.equal(review.detail.field, field);
+  });
+}
+
+test("H5-R2-02b: corregida la contradicción, el mismo Primary termina el intercambio una vez", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  onActorWrite = kind => { if (!relayed && kind === "create") relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  onActorWrite = null;
+  const executionId = recordOf("participantB").evidence.executionId;
+  recordOf("participantB").evidence.executionId = "otra-ejecucion";
+  await as(gmB, async () => {
+    await B.reconcileTradeAuthority();
+    assert.ok(persisted.recovery.reviews[session.id]);
+    recordOf("participantB").evidence.executionId = executionId;
+    await B.recoverTradeTransactionsAuthoritative();
+  });
+  assertExactTransfer();
+  assert.deepEqual(persisted.sessions, {});
+  assert.deepEqual(persisted.recovery.requiredTradeIds, []);
+  assert.deepEqual(persisted.recovery.reviews, {});
+});
+
+test("H5-R2-02c: la contradicción que aparece a mitad del recovery detiene el efecto siguiente sin compensar", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  onActorWrite = kind => { if (!relayed && kind === "create") relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  let writes = 0;
+  onActorWrite = () => { if (++writes === 1) recordOf("participantB").quantity = 5; };
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assert.equal(writes, 1);
+  assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_RESERVATION_MISMATCH");
+});
+
+// ------------------------------------------------- R2 · P1-H5-03 generación
+async function interruptedAfterFirstCredit() {
+  const session = await negotiateReadyForLastConfirm();
+  onActorWrite = kind => { if (!relayed && kind === "create") relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  onActorWrite = null;
+  return session;
+}
+async function withFailingSet(matches, run) {
+  const set = game.settings.set;
+  let failed = false;
+  game.settings.set = async (scope, key, value) => {
+    if (!failed && matches(value)) { failed = true; throw new Error("setting no disponible"); }
+    return set.call(game.settings, scope, key, value);
+  };
+  try { return await run(); } finally { game.settings.set = set; assert.equal(failed, true); }
+}
+
+test("H5-R2-03: si el marcador no se persiste, la misma época reintenta y no repite efectos", async () => {
+  await interruptedAfterFirstCredit();
+  await as(gmB, async () => {
+    const before = persisted.recovery.lastRunAt;
+    await withFailingSet(value => value.recovery.lastRunAt !== before, () => assert.rejects(B.reconcileTradeAuthority()));
+    assertExactTransfer();
+    assert.equal(persisted.recovery.lastRunAt, before);
+    const writes = actorWrites.length;
+    await B.reconcileTradeAuthority();
+    assert.equal(persisted.recovery.lastResult, "recovered");
+    assert.notEqual(persisted.recovery.lastRunAt, before);
+    assert.equal(actorWrites.length, writes);
+  });
+  assertExactTransfer();
+});
+
+test("H5-R2-03b: un fallo transitorio al cerrar la sesión se reintenta en la misma época", async () => {
+  const session = await interruptedAfterFirstCredit();
+  await as(gmB, async () => {
+    await withFailingSet(
+      value => tradeReceipt()?.status === "completed" && !value.sessions[session.id],
+      () => B.reconcileTradeAuthority()
+    );
+    assert.deepEqual(persisted.recovery.requiredTradeIds, [session.id]);
+    const writes = actorWrites.length;
+    await B.reconcileTradeAuthority();
+    assert.equal(actorWrites.length, writes);
+  });
+  assertExactTransfer();
+  assert.deepEqual(persisted.sessions, {});
+  assert.deepEqual(persisted.recovery.requiredTradeIds, []);
+});
+
+test("H5-R2-03c: reconciliaciones simultáneas comparten un pase; completado, no se repite en la época", async () => {
+  await interruptedAfterFirstCredit();
+  let markers = 0;
+  let last = persisted.recovery.lastRunAt;
+  onSet = value => { if (value.recovery.lastRunAt !== last) { last = value.recovery.lastRunAt; markers += 1; } };
+  const hold = gate();
+  onActorWrite = () => hold.promise;
+  await as(gmB, async () => {
+    const passes = [B.reconcileTradeAuthority(), B.reconcileTradeAuthority()];
+    for (let turn = 0; turn < 20; turn += 1) await tick();
+    hold.open();
+    await Promise.all(passes);
+    await B.reconcileTradeAuthority();
+  });
+  assert.equal(markers, 1);
+  assertExactTransfer();
+});
+
 // ---------------------------------------------------------------- guardrail
 const source = path => readFileSync(new URL(`../scripts/${path}`, import.meta.url), "utf8");
 function repositoryIsBounded(text) {
