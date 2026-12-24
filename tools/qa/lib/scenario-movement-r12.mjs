@@ -516,7 +516,11 @@ const balanceOf = s => {
 };
 const clientRows = snaps => Object.entries(snaps).map(([profile, s]) => ({
   profile, sourceX: s?.token?.sourceX ?? null, sourceY: s?.token?.sourceY ?? null, preparedX: s?.token?.preparedX ?? null,
-  preparedY: s?.token?.preparedY ?? null, movementSpent: ts(s)?.movementSpent ?? null, visibilityState: s?.visibilityState ?? null
+  preparedY: s?.token?.preparedY ?? null, movementSpent: ts(s)?.movementSpent ?? null, visibilityState: s?.visibilityState ?? null,
+  // R9 (A-P1-02a/b): identidad y contexto observados por cliente, para ligar gasto y posición al binding y a la configuración.
+  userId: s?.userId ?? null, isGM: s?.isGM ?? null, worldId: s?.worldId ?? null, primaryId: s?.primaryId ?? null,
+  sceneId: s?.scene?.id ?? null, actorId: s?.actor?.id ?? null, tokenId: s?.token?.id ?? null,
+  combatId: s?.combat?.id ?? null, combatantId: s?.combat?.combatantId ?? null
 }));
 const receiptsOf = s => s?.combat?.receipts ?? null;
 // R6 (R2.1 §4 R6-12a): una fuente de receipts ilegible nunca se normaliza a []; error tipado → BLOCKED.
@@ -744,7 +748,8 @@ async function moveStep(env, run, def, rec) {
       rec.after = { transactionId: d[0].transactionId, x: to.x, y: to.y, movementSpent: def.after.spent };
       run.ev.record("MOVE", { step: def.id, target: { profile: run.mover.profile, targetId: run.mover.targetId },
         value: { transactionId: d[0].transactionId, linked: linked.length, converged: Object.values(snaps).filter(s => s?.token?.sourceX === to.x && s?.token?.sourceY === to.y && ts(s)?.movementSpent === def.after.spent).length,
-          beforeDeadline: true, spentBefore: def.before.spent, spentAfter: def.after.spent, route: { from, to }, command: d[0].command, status: d[0].status } });
+          beforeDeadline: true, spentBefore: def.before.spent, spentAfter: def.after.spent, route: { from, to }, command: d[0].command, status: d[0].status,
+          clients: clientRows(snaps) } });
       return;
     }
     if (env.clock.now() >= deadline) break;
@@ -1071,9 +1076,10 @@ function computeObligations(ctl, scenario) {
 function finishReport(env, config, { ctl, metrics, scenario, extraChecks }) {
   const failureChecks = ctl.failure ? [{ ...check(ctl.failure.phase, "FAIL", { code: "NO_EVIDENCE", action: FAILURE_ACTION, evidence: { failure: ctl.failure } }), gates: [SCENARIO_ID] }] : [];
   const checks = [...(Array.isArray(ctl.base?.checks) ? ctl.base.checks : []), ...extraChecks, ...lockChecks(scenario), ...failureChecks];
-  // Verificador final (A.4): READY sólo si verifyRun recalcula todo el contenido obligatorio desde la evidencia.
+  // Verificador final (A.4): READY sólo si verifyRun recalcula todo el contenido obligatorio desde la evidencia
+  // y (R9) verifyGate1 liga esa evidencia a las identidades autorizadas de la configuración.
   let verification;
-  try { verification = verifyRun(scenario.evidence, { runId: scenario.runId }); } catch (error) { verification = { ready: false, causes: [{ step: null, code: "NO_EVIDENCE", cause: `verifyRun lanzó: ${errInfo(error).message}` }], invalidated: [], contents: {} }; }
+  try { verification = verifyGate1(scenario.evidence, { runId: scenario.runId, config }); } catch (error) { verification = { ready: false, causes: [{ step: null, code: "NO_EVIDENCE", cause: `verifyRun lanzó: ${errInfo(error).message}` }], invalidated: [], contents: {} }; }
   scenario.verification = verification;
   const invalidatedPass = [];
   for (const inv of verification.invalidated) {
@@ -1441,11 +1447,94 @@ export function verifyRun(evidence, { runId: expectedRunId = null } = {}) {
   }
   for (const inv of invalidated) { contents[inv.step.toLowerCase()] = false; causes.push({ step: inv.step, code: inv.code, cause: inv.cause }); }
   need("lock", one("LOCK_RELEASE", "LOCK")?.state === "RELEASED", "LOCK", "CLEANUP_UNCONFIRMED", "lock no RELEASED (sólo ENOENT acredita la liberación)");
-  verifyEquivalence(evidence, { cfg, moves, m3, cut, cl, res, f, expectedRunId }, (key, step, code, reason, cause) => {
+  const rejectEq = (key, step, code, reason, cause) => {
     contents[key] = false;
     causes.push({ step, code, reason, cause });
-  });
+  };
+  verifyEquivalence(evidence, { cfg, moves, m3, cut, cl, res, f, expectedRunId }, rejectEq);
+  contents.spendChain = verifyChain(evidence, { cfg, moves, res, f }, rejectEq);
   return { ready: causes.length === 0, causes, invalidated, contents };
+}
+
+// R9 (A-P1-02a, A-R8-03): coherencia por cliente de saldos, posiciones y receipts, ligada al binding de F.
+// Prueba positiva: gasto 0 (F) → 1 (M1) → 2 (M2) → 2 (V, M3 rechazado) en cada uno de los cinco clientes, cada fila con
+// el actor, token, escena, combate, combatiente, Primary y mundo del binding. F no puede contener transacciones del
+// escenario; V tiene exactamente los receipts de M1 y M2; en el residual la posición preparada coincide con la persistida.
+const BINDING_KEYS = ["userId", "targetId", "sceneId", "actorId", "tokenId", "combatId", "combatantId", "primaryId", "worldId"];
+const CONTEXT_KEYS = ["sceneId", "actorId", "tokenId", "combatId", "combatantId", "primaryId", "worldId"];
+function verifyChain(evidence, { cfg, moves, res, f }, reject) {
+  let ok = true;
+  const no = (key, step, code, reason, cause) => { ok = false; reject(key, step, code, reason, cause); };
+  const str = v => typeof v === "string" && v.length > 0;
+  const b = f?.binding ?? null;
+  if (!(b && BINDING_KEYS.every(k => str(b[k])) && Number.isInteger(b.round) && Number.isInteger(b.turn)))
+    no("fixture", "F", "BINDING_DRIFT", "BINDING_INCOMPLETE", `binding de F incompleto (${BINDING_KEYS.filter(k => !str(b?.[k])).join(", ") || "round/turn"})`);
+  const txs = [moves.M1?.transactionId, moves.M2?.transactionId].filter(str);
+  const fIds = Array.isArray(f?.ids) ? f.ids : [];
+  const hist = Array.isArray(res?.receipts?.historical) ? res.receipts.historical : null;
+  if (fIds.some(id => txs.includes(id)) || !hist || hist.some(id => txs.includes(id)) || hist.length !== fIds.length || !fIds.every(id => hist.includes(id)))
+    no("fixture", "F", "RECEIPT_MISMATCH", "F_BASELINE_HAS_SCENARIO_TX", "baseline de F con transacciones del escenario o distinta del histórico atribuido en el residual");
+  const vVal = evidence.find(e => e && e.kind === "V" && e.step === "V")?.value ?? null;
+  const steps = [["F", f?.clients, 0], ["M1", moves.M1?.clients, 1], ["M2", moves.M2?.clients, 2], ["V", vVal?.clients, cfg?.allowance], ["RESIDUAL", res?.clients, cfg?.allowance]];
+  for (const [step, rows, spent] of steps) {
+    const list = Array.isArray(rows) ? rows : [];
+    if (list.length !== PROFILE_COUNT || !list.every(r => r && r.movementSpent === spent))
+      no("spend", step, "BINDING_DRIFT", "SPEND_CHAIN_MISMATCH", `${step}: gasto por cliente distinto de ${spent} (cadena 0→1→2→2) o sin los cinco clientes`);
+    if (b && !list.every(r => r && CONTEXT_KEYS.every(k => r[k] === b[k])))
+      no("spend", step, "BINDING_DRIFT", "SPEND_CONTEXT_MISMATCH", `${step}: filas de cliente fuera del contexto del binding (actor, token, escena, combate, Primary o mundo)`);
+  }
+  const at = (rows, x) => Array.isArray(rows) && rows.length === PROFILE_COUNT && rows.every(r => r && r.sourceX === x && r.sourceY === cfg?.originY);
+  if (!(cfg && at(f?.clients, cfg.originX))) no("fixture", "F", "BINDING_DRIFT", "F_POSITION_MISMATCH", "F: algún cliente fuera del origen persistido");
+  const r1 = moves.M1?.route?.to;
+  if (moves.M1 && !(cfg && r1 && at(moves.M1.clients, r1.x))) no("m1", "M1", "BINDING_DRIFT", "MOVE_POSITION_MISMATCH", "M1: algún cliente fuera del destino persistido");
+  if (moves.M2 && !(cfg && at(moves.M2.clients, cfg.originX))) no("m2", "M2", "BINDING_DRIFT", "MOVE_POSITION_MISMATCH", "M2: algún cliente fuera del origen persistido");
+  if (!(cfg && at(vVal?.clients, cfg.originX))) no("v", "V", "BINDING_DRIFT", "V_POSITION_MISMATCH", "V: algún cliente fuera del origen persistido");
+  const vr = Array.isArray(vVal?.scenarioReceipts) ? vVal.scenarioReceipts : null;
+  const vIds = vr ? vr.map(x => x?.transactionId) : [];
+  if (!(vr && vr.length === 2 && new Set(vIds).size === 2 && txs.length === 2 && txs.every(id => vIds.includes(id)) && vr.every(x => x.command === "movement.commit" && x.status === "completed")))
+    no("v", "V", "RECEIPT_MISMATCH", "V_RECEIPTS_MISMATCH", "V: receipts del escenario distintos de exactamente M1 y M2 (únicos, movement.commit completed)");
+  const rr = Array.isArray(res?.clients) ? res.clients : [];
+  if (!(rr.length === PROFILE_COUNT && rr.every(r => r && Number.isInteger(r.preparedX) && Number.isInteger(r.preparedY) && r.preparedX === r.sourceX && r.preparedY === r.sourceY)))
+    no("residual", "RESIDUAL", "BINDING_DRIFT", "RESIDUAL_PREPARED_MISMATCH", "residual: posición preparada distinta de la persistida en algún cliente");
+  return ok;
+}
+
+// R9 (A-P1-02b): gate final de Gate 1. verifyRun comprueba la coherencia interna de la evidencia; este gate además
+// liga los cinco perfiles, el mover, el Primary, el mundo y la escena a las identidades AUTORIZADAS de la configuración
+// (externa a la evidencia). Un alias coherente en toda la evidencia pero ajeno a la configuración no es READY.
+export function verifyGate1(evidence, { runId = null, config = null } = {}) {
+  const v = verifyRun(evidence, { runId });
+  const causes = [...v.causes], contents = { ...v.contents };
+  const no = (step, code, reason, cause) => { contents.identity = false; causes.push({ step, code, reason, cause }); };
+  const profiles = Array.isArray(config?.profiles) ? config.profiles : null;
+  if (!profiles || profiles.length !== PROFILE_COUNT || !profiles.every(p => typeof p?.name === "string" && typeof p?.expectedUserId === "string" && ["gm", "player"].includes(p?.role)) ||
+    typeof config?.worldId !== "string" || typeof config?.expectedSceneId !== "string") {
+    no("RUN", "NO_EVIDENCE", "IDENTITIES_REQUIRED", "identidades autorizadas (configuración) ausentes: el gate no las infiere de la evidencia");
+    return { ready: false, causes, invalidated: v.invalidated, contents };
+  }
+  contents.identity = true;
+  const byName = new Map(profiles.map(p => [p.name, p]));
+  const rows = Array.isArray(evidence) ? evidence.filter(e => e && typeof e === "object") : [];
+  const f = rows.find(e => e.kind === "F_BASELINE" && e.step === "F")?.value ?? null;
+  const b = f?.binding ?? {};
+  const mover = profiles.find(isMover);
+  const gms = profiles.filter(p => p.role === "gm");
+  for (const e of rows) {
+    const list = Array.isArray(e.value?.clients) ? e.value.clients : null;
+    if (!list) continue;
+    const names = list.map(r => r?.profile);
+    const okSet = names.length === PROFILE_COUNT && new Set(names).size === PROFILE_COUNT && names.every(n => byName.has(n));
+    const okIds = list.every(r => byName.has(r?.profile) && r.userId === byName.get(r.profile).expectedUserId && r.isGM === (byName.get(r.profile).role === "gm"));
+    if (!okSet || !okIds) no(e.step ?? "RUN", "BINDING_DRIFT", "IDENTITY_NOT_AUTHORIZED", `${e.kind}${e.step ? `/${e.step}` : ""}: perfiles o usuarios distintos de los cinco autorizados en la configuración`);
+  }
+  if (!mover || b.userId !== mover.expectedUserId) no("F", "BINDING_DRIFT", "IDENTITY_NOT_AUTHORIZED", "binding.userId distinto del usuario autorizado del mover");
+  const primaryTarget = rows.find(e => e.kind === "F_BASELINE" && e.step === "F")?.target?.profile;
+  const primaryProfile = byName.get(primaryTarget);
+  if (!(primaryProfile && primaryProfile.role === "gm" && gms.some(g => g.expectedUserId === b.primaryId) && primaryProfile.expectedUserId === b.primaryId))
+    no("F", "PRIMARY_CHANGED", "PRIMARY_BINDING_MISMATCH", "binding.primaryId distinto del GM autorizado del perfil Primary de la corrida");
+  if (b.worldId !== config.worldId || b.sceneId !== config.expectedSceneId)
+    no("F", "BINDING_DRIFT", "IDENTITY_NOT_AUTHORIZED", "binding con mundo o escena distintos de los autorizados");
+  return { ready: causes.length === 0, causes, invalidated: v.invalidated, contents };
 }
 
 // R7 (A-P1-02): equivalencia de la evidencia, no sólo conteo de filas. Cruza identidades esperadas con observadas
