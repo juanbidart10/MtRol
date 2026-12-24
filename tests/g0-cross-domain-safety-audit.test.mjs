@@ -11,8 +11,8 @@ const participant = (suffix) => ({
 });
 
 test("P0 FIXED / REGRESSION GUARANTEE: Trade and ground cannot both claim the last unit", async () => {
-  const repository = new TradeRuntimeRepository();
-  const ledger = new SharedReservationLedger({ repository });
+  const repository = new TradeRuntimeRepository({ isolatedTestDouble: true });
+  const ledger = new SharedReservationLedger({ isolatedTestDouble: true, repository });
   let releaseTradeQuantityRead;
   const tradeQuantityRead = new Promise(resolve => { releaseTradeQuantityRead = resolve; });
   let tradeReachedQuantityRead;
