@@ -1160,7 +1160,9 @@ async function runScenario(env, ctx, cfg, scenario, scenarioCheck, extraCheck, c
     run.baselineIds = new Set(base.map(r => r.transactionId));
     rf.before = { receipts: movementReceipts(base, "F").length };
     run.ev.record("F_BASELINE", { step: "F", target: { profile: run.primary.profile, targetId: run.primary.targetId },
-      value: { ids: base.map(r => r.transactionId), unique: true, open: 0, bindingOk: true, binding: run.binding, clients: rf.clients } });
+      value: { ids: base.map(r => r.transactionId), unique: true, open: 0, bindingOk: true, binding: run.binding, clients: rf.clients,
+        // R11 (A-R9-P1-01): asignación efectiva perfil → target /game, tomada de la selección verificada 5/5 (no de las filas).
+        targets: run.clients.map(c => ({ profile: c.profile, targetId: c.targetId })) } });
     end();
 
     // B — about:blank propia en el perfil P1 verificado (Q3); /game de P1 → hidden observado.
@@ -1317,7 +1319,11 @@ async function cleanup(env, run, scenario, instruments) {
     r.blankTabPresent = null;
     while (true) {
       let present = null;
-      try { present = (await env.cdp.listTargets(run.blank.port)).some(x => x.id === run.blank.id); } catch { present = null; }
+      try {
+        const list = await env.cdp.listTargets(run.blank.port);
+        present = list.some(x => x.id === run.blank.id);
+        r.p1TargetIds = list.map(x => x?.id ?? null);
+      } catch { present = null; }
       if (present === false) { r.blankTabPresent = false; break; }
       if (env.clock.now() >= deadline) { r.blankTabPresent = present; r.blankTabError ??= present === null ? "sin lectura de targets" : "la pestaña sigue abierta"; break; }
       await env.clock.sleep(run.pollMs);
@@ -1330,7 +1336,8 @@ async function cleanup(env, run, scenario, instruments) {
   run.ev.record("CLEANUP", { step: "CLEANUP", phase: "CLEANUP", session: { id: instruments.vis?.name ?? null, contextId: instruments.ctxId },
     value: { binding: t.binding.state, bindingReasons: Array.isArray(t.binding.reasons) ? t.binding.reasons : [], stub: r.bindingStub, visOff: t.visOff === true, traceRestored: t.traceRestored === true,
       sessions: t.sessions.map(x => ({ name: x.name, profile: x.profile ?? null, targetId: x.targetId ?? null, kind: x.kind,
-        requestedAt: x.requestedAt ?? null, closedAt: x.closedAt ?? null, budgetMs: x.budgetMs ?? null })), blankAbsent: r.blankTabClosed === true, scope: CDP_SCOPE } });
+        requestedAt: x.requestedAt ?? null, closedAt: x.closedAt ?? null, budgetMs: x.budgetMs ?? null })), blankAbsent: r.blankTabClosed === true, scope: CDP_SCOPE,
+      p1TargetIds: r.blankTabClosed === true && Array.isArray(r.p1TargetIds) ? r.p1TargetIds : null } });
   const reader = run.primary ?? run.mover;
   if (reader && run.snapExpr) {
     // Procedencia: la lectura final pasa por la misma compuerta 5/5 que el resto de la corrida (si hubo vínculo).
@@ -1485,6 +1492,29 @@ function verifyChain(evidence, { cfg, moves, res, f }, reject) {
     primaryTargets.every(t => t && t.targetId !== b.targetId) && p1Sessions.length === 2 && p1Sessions.every(x => x.targetId === b.targetId);
   if (!moverOk) no("fixture", "F", "BINDING_DRIFT", "MOVER_TARGET_MISMATCH",
     "binding.targetId distinto del target efectivo de P1 (B_HIDDEN, M1–M3, VIS_CUTOFF, sesiones de traza y visibilidad) o igual al del Primary");
+  // R11 (A-R9-P1-01 residual): la coincidencia entre representaciones no basta (una sustitución coordinada las
+  // mantiene iguales). Se liga además a dos lecturas independientes de las filas verificadas:
+  //  (a) F.targets = asignación efectiva perfil → /game de la selección 5/5 (cinco perfiles y targets distintos);
+  //      el mover y el Primary deben ser exactamente su fila;
+  //  (b) CLEANUP.p1TargetIds = lista del navegador P1 que confirmó la ausencia de la about:blank: el /game del
+  //      mover sigue presente y la about:blank no.
+  // La about:blank propia queda separada explícitamente: id propio del perfil P1, nunca el mover ni ningún target de F.
+  const assigned = Array.isArray(f?.targets) ? f.targets : null;
+  const assignedOk = !!assigned && assigned.length === PROFILE_COUNT && assigned.every(x => x && str(x.profile) && str(x.targetId)) &&
+    new Set(assigned.map(x => x.profile)).size === PROFILE_COUNT && new Set(assigned.map(x => x.targetId)).size === PROFILE_COUNT;
+  const rowOf = profile => (assignedOk ? assigned.find(x => x.profile === profile) : null);
+  const primaryT = primaryTargets[0];
+  const listed = Array.isArray(clean?.p1TargetIds) ? clean.p1TargetIds : null;
+  if (!(assignedOk && b && rowOf(moverProfile)?.targetId === b.targetId && primaryT && rowOf(primaryT.profile)?.targetId === primaryT.targetId &&
+    listed && listed.includes(b.targetId)))
+    no("fixture", "F", "BINDING_DRIFT", "MOVER_TARGET_MISMATCH",
+      "target del mover no ligado a la asignación efectiva de F (selección 5/5) ni presente en el navegador P1 tras la limpieza");
+  const blankEv = evidence.find(e => e && e.kind === "B_BLANK" && e.step === "B") ?? null;
+  const blankId = blankEv?.value?.blankTargetId;
+  if (!(str(blankId) && blankEv.target?.profile === moverProfile && blankEv.target?.targetId === blankId && b && blankId !== b.targetId &&
+    (!assigned || !assigned.some(x => x?.targetId === blankId)) && listed && !listed.includes(blankId)))
+    no("blank", "B", "BACKGROUND_UNCONFIRMED", "BLANK_NOT_SEPARATED",
+      "about:blank no separada del mover: id igual al binding o a un target de F, de otro perfil, o presente tras la limpieza");
   const txs = [moves.M1?.transactionId, moves.M2?.transactionId].filter(str);
   const fIds = Array.isArray(f?.ids) ? f.ids : [];
   const hist = Array.isArray(res?.receipts?.historical) ? res.receipts.historical : null;
