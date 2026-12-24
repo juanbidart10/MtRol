@@ -156,11 +156,11 @@ export function assertCanonicalOffensiveConfiguration({ item, targetActor, defin
   const initial = validateCanonicalFormula(item?.system?.formula || item?.system?.formulaTirada, {
     label: "formula"
   });
-  const [damage, counterDamage] = [DAMAGE_VARIANTS.NORMAL, DAMAGE_VARIANTS.COUNTERATTACK].map(variant =>
-    validateCanonicalFormula(resolveDamageFormula(item, declaredMode, { variant, strictMode }).formula, {
-      allowWeapons: true,
-      label: variant === DAMAGE_VARIANTS.NORMAL ? "damageFormula" : "fórmula de daño en contraataque"
-    }));
+  const validateDamage = (formula, label) => validateCanonicalFormula(formula, { allowWeapons: true, label });
+  const damage = validateDamage(resolveDamageFormula(item, declaredMode, { strictMode }).formula, "damageFormula");
+  const counter = resolveDamageFormula(item, declaredMode, { variant: DAMAGE_VARIANTS.COUNTERATTACK, strictMode });
+  // Heredada es la misma fórmula: no hace falta validarla dos veces.
+  const counterDamage = counter.inherited ? damage : validateDamage(counter.formula, "fórmula de daño en contraataque");
   if (!initial.valid) throw new Error(`Configuración inválida de ${item?.name}: ${initial.errors.join(" ")}`);
   if (!damage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${damage.errors.join(" ")}`);
   if (!counterDamage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${counterDamage.errors.join(" ")}`);
