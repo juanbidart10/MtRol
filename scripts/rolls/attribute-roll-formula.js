@@ -1,14 +1,12 @@
 // =========================
 // MTROL - ATTRIBUTE ROLL FORMULA
 // =========================
-// FORGE-01 E3 parcial. Funciones puras para `@atributosTirada.<atributo>`:
+// FORGE-01 E3. Funciones puras para `@atributosTirada.<atributo>`:
 // - análisis de la fórmula (sólo sumandos positivos de primer nivel);
 // - expansión a un d10 etiquetado más el bonificador;
 // - identidad y valor de cada componente a partir de la traza del motor.
 //
-// Todavía no tiene consumidores: la autoridad sigue rechazando la referencia y
-// ninguna habilidad puede usarla hasta integrar E3. Este módulo no tira dados,
-// no escribe y no consulta pasivas.
+// Este módulo no tira dados, no escribe y no consulta pasivas.
 // =========================
 
 import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
@@ -131,6 +129,18 @@ export function parseAttributeRollFormula(formula) {
   return result();
 }
 
+// Número y no `@atributos.x`: el multiplicador legacy no debe alcanzarlo.
+function componentTerm(attribute, bonus) {
+  return `(1d${COMPONENT_FACES}[${COMPONENT_FLAVOR_PREFIX}attr:${attribute}] ${bonus < 0 ? "-" : "+"} ${Math.abs(bonus)})`;
+}
+
+/** Datos para que Roll resuelva la referencia donde no hay ajuste por componente. */
+export function buildAttributeRollData(attributes = {}) {
+  return Object.fromEntries(MTROL_EFFECT_ATTRIBUTE_KEYS
+    .filter(attribute => Number.isFinite(Number(attributes?.[attribute] ?? NaN)))
+    .map(attribute => [attribute, componentTerm(attribute, Number(attributes[attribute]))]));
+}
+
 /** Reemplaza cada referencia por `(1d10[mtrol:attr:x] + n)`. El resto queda byte a byte. */
 export function expandAttributeRollFormula(formula, attributes = {}) {
   const text = String(formula ?? "");
@@ -150,9 +160,7 @@ export function expandAttributeRollFormula(formula, attributes = {}) {
       });
     }
     const componentId = `attr:${attribute}`;
-    const operator = bonus < 0 ? "-" : "+";
-    // Número y no `@atributos.x`: el multiplicador legacy no debe alcanzarlo.
-    expanded += `${text.slice(cursor, start)}(1d${COMPONENT_FACES}[${COMPONENT_FLAVOR_PREFIX}${componentId}] ${operator} ${Math.abs(bonus)})`;
+    expanded += text.slice(cursor, start) + componentTerm(attribute, bonus);
     cursor = end;
     components.push(Object.freeze({ componentId, attribute, bonus }));
   }

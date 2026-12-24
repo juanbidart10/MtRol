@@ -1,4 +1,9 @@
 import {
+  expandAttributeRollFormula,
+  resolveAttributeComponents,
+  verifyAttributeComponents
+} from "../rolls/attribute-roll-formula.js";
+import {
   mtrolEvaluarDadosMtrol,
   mtrolCalcularTotalBaseSinCriticos
 } from "../rolls/dice-engine.js";
@@ -671,8 +676,12 @@ export function prepareDamageFormulaContext({
     metadata: { sourceItemUuid: damage.item?.uuid ?? damage.competenciaUuid ?? null }
   });
   const resolution = resolveEffects(context);
+  // La fórmula que se tira lleva cada dado de atributo etiquetado (§10.2).
+  const { formula: rollFormula, components } = expandAttributeRollFormula(effectiveFormula, actor?.system?.atributos);
   return {
     context,
+    rollFormula,
+    components,
     formulaData: resolution.formulaData,
     resolution,
     effectiveFormula,
@@ -688,23 +697,43 @@ async function rollDamage({
   actor,
   formula = "",
   flatValue = null,
-  rollData = {}
+  rollData = {},
+  components = []
 } = {}) {
   if (isValidFormula(formula)) {
-    return new Roll(
+    const roll = new Roll(
       formula,
       rollData
-    ).evaluate();
+    );
+    // La identidad de cada dado se comprueba antes de evaluar.
+    const identity = verifyAttributeComponents(roll, components);
+    return { roll: await roll.evaluate(), identity };
   }
 
   if (isValidFlatDamage(flatValue)) {
-    return new Roll(
+    return { roll: await new Roll(
       String(toNumber(flatValue)),
       rollData
-    ).evaluate();
+    ).evaluate(), identity: {} };
   }
 
   throw new Error("Formula de dano vacia o invalida.");
+}
+
+/** Ajuste de las pasivas sobre los dados de atributo. Uno ambiguo no se multiplica y se avisa. */
+function resolveDamageComponents({ formulaEffects, identity, evaluation, actor, transactionId }) {
+  const outcome = resolveAttributeComponents({
+    components: formulaEffects.components, identity, evaluation,
+    multipliers: formulaEffects.resolution.componentMultipliers
+  });
+  for (const { code, attribute } of outcome.diagnostics) {
+    logger.warn("DAMAGE", "attribute component not identified", { actorUuid: actor.uuid ?? null, transactionId, reasonCode: code, attribute });
+    ui.notifications?.warn?.(`${actor.name}: no se pudo identificar el dado de ${attribute}. El daño se aplica sin multiplicar ese atributo.`);
+  }
+  const adjusted = outcome.components.filter(component => component.adjustment !== 0)
+    .map(({ attribute, value, adjusted, adjustment }) => ({ attribute, value, adjusted, adjustment }));
+  if (adjusted.length) formulaEffects.breakdown.attributeAdjustments = adjusted;
+  return outcome.adjustment;
 }
 
 async function createDamageFumbleMessage(
@@ -784,6 +813,7 @@ async function executeCompetenciaDamage({
   const rollData = formulaEffects.formulaData;
 
   let damageRoll = null;
+  let identity = {};
   let localizationRoll = null;
 
   // La intención se guarda antes de tirar: una tirada interrumpida no se repite.
@@ -791,12 +821,13 @@ async function executeCompetenciaDamage({
   authority.assert();
 
   try {
-    [damageRoll, localizationRoll] =
+    [{ roll: damageRoll, identity }, localizationRoll] =
       await Promise.all([rollDamage({
         actor,
-        formula: formulaEffects.effectiveFormula,
+        formula: formulaEffects.rollFormula,
         flatValue,
-        rollData
+        rollData,
+        components: formulaEffects.components
       }), new Roll("1d10").evaluate()]);
   } catch (error) {
     logger.error("DAMAGE", "damage formula evaluation failed", {
@@ -836,7 +867,11 @@ async function executeCompetenciaDamage({
   const totalBeforeOrbPassives =
     totalBaseDanio +
     evaluacionDanio.totalExtra +
-    Number(evaluacionDanio.dharmaBonus ?? 0);
+    Number(evaluacionDanio.dharmaBonus ?? 0) +
+    resolveDamageComponents({
+      formulaEffects, identity, evaluation: evaluacionDanio, actor,
+      transactionId: damageContext.transactionId ?? null
+    });
 
   const sourceItem =
     damageContext.item ??
