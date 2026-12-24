@@ -1,0 +1,143 @@
+// Arrastrar una habilidad a una ficha: la copia conserva los datos de origen.
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const clone = value => structuredClone(value);
+let ids = 0;
+let dropped = null;
+globalThis.foundry = { utils: { deepClone: clone, randomID: () => `copy${String(++ids).padStart(12, "0")}` } };
+globalThis.game = { user: { id: "gm", isGM: true } };
+globalThis.Item = { implementation: { async fromDropData() { return dropped; } } };
+
+const { importDroppedItem } = await import("../scripts/sheets/actors/personaje-inventory-controller.js");
+
+const ABILITY = {
+  technicalId: "", nivel: 4, categoria: "combate", rol: "offensive", orbType: null, specialAbilityKey: "clave",
+  specialAbilityHandler: "orb-contextual", damageType: "magical", damageElement: "fire", spellTags: ["destructive"],
+  actionType: "attack", actionIdentity: "spell", capabilities: ["OFFENSIVE", "COUNTERATTACK"], useResolution: "by-use",
+  actionDomain: "MAGICAL", responseDomain: "PHYSICAL", allowedResponses: ["DEFENSE", "DODGE"],
+  counterattackDomainOverrides: ["PHYSICAL"], responseMode: null, responseCapability: "COUNTERATTACK",
+  executionModes: [
+    { modeId: "RECOVER_MP", label: "Recuperar MP", strategy: "recover-mp", resolutionResult: null, damageFormula: "", counterDamageFormula: "" },
+    { modeId: "FILO", label: "Filo", strategy: "narrative", resolutionResult: "damage", damageFormula: "2d6", counterDamageFormula: "0" }
+  ],
+  effect: "burn", requiresTarget: true, requiresOpposition: true, oppositionType: "dodge", defenseType: "parry",
+  effectDuration: 3, effectIntensity: 2, formula: "2d10 + @atributos.aura", formulaTirada: "1d20", danio: "2d8",
+  damageFormula: "2d8 + @atributos.fuerza", damageSourceAttribute: "aura", counterDamageFormula: "0",
+  counterDamageSourceAttribute: "fuerza", resolutionResult: "damage", atributo: "aura", equipadaCombate: false,
+  costeMP: 7, nivelHechizo: 3, competenciaAsociada: "magia", usaDanioLocalizado: true, ejecutaDanio: false,
+  damageResolution: "onOppositionWin", damageMode: "enabled", damageCostType: "basic", banner: "b.webp", elemento: "fuego",
+  rareza: "raro", cooldown: 2,
+  fx: { autocast: "a", proyectil: "p", target: "t", visual: "v", sonido: "s", duracion: 1200, escala: 2 },
+  tipo: "hechizo", descripcion: "<p>Quema</p>"
+};
+
+function makeItem({ uuid = "Item.source", type = "competencia", system = {}, ...rest } = {}) {
+  const source = { _id: "source", name: "Llamarada", type, img: "llama.webp", folder: "carpeta", sort: 9,
+    ownership: { default: 3 }, _stats: { systemVersion: "1.4.4" }, effects: [], flags: {},
+    system: type === "competencia" ? { ...clone(ABILITY), ...system } : system, ...rest };
+  return { id: source._id, uuid, name: source.name, type, toObject: () => clone(source), source };
+}
+
+function makeActor(items = []) {
+  const writes = [];
+  return { id: "pj", uuid: "Actor.pj", items, writes,
+    async createEmbeddedDocuments(kind, data, options = {}) {
+      writes.push({ kind, data: clone(data), options });
+      return data;
+    } };
+}
+
+async function drop(item, actor = makeActor(), options) {
+  dropped = item;
+  const result = await importDroppedItem(actor, { type: "Item", uuid: item?.uuid }, options);
+  return { actor, result, data: actor.writes[0]?.data[0], write: actor.writes[0] };
+}
+
+for (const [origin, uuid] of [["barra lateral", "Item.source"], ["compendio", "Compendium.mundo.habilidades.Item.source"],
+  ["ficha de otro personaje", "Actor.otro.Item.source"]]) {
+  test(`${origin}: la copia conserva todos los campos de la habilidad`, async () => {
+    const item = makeItem({ uuid });
+    const { data, actor, result } = await drop(item);
+    assert.deepEqual(data.system, ABILITY);
+    assert.deepEqual([data.name, data.type, data.img], ["Llamarada", "competencia", "llama.webp"]);
+    assert.equal(actor.writes.length, 1);
+    assert.equal(result.sourceName, "Llamarada");
+  });
+}
+
+test("no agrega campos de objeto a una habilidad", async () => {
+  const { data } = await drop(makeItem());
+  for (const field of ["tipoObjeto", "cantidad", "material", "peso", "equipable", "equipado", "slot", "defensa", "defensaBase", "valor"]) {
+    assert.equal(Object.hasOwn(data.system, field), false, field);
+  }
+});
+
+test("copia independiente: identidad propia, sin carpeta ni permisos del origen, y el origen no cambia", async () => {
+  const item = makeItem();
+  const before = clone(item.source);
+  const { data, write } = await drop(item);
+  assert.notEqual(data._id, "source");
+  assert.equal(write.options.keepId, true);
+  for (const field of ["folder", "ownership", "sort"]) assert.equal(Object.hasOwn(data, field), false, field);
+  data.system.fx.visual = "otro";
+  data.system.executionModes[1].damageFormula = "9";
+  assert.deepEqual(item.source, before);
+  const again = await drop(item);
+  assert.notEqual(again.data._id, data._id);
+  assert.deepEqual(again.data.system, ABILITY);
+});
+
+test("los efectos se conservan y los que nacen de la habilidad apuntan a la copia", async () => {
+  const effects = [
+    { _id: "e1", name: "Propio", origin: "Item.source", changes: [{ key: "a", value: "1" }] },
+    { _id: "e2", name: "Ajeno", origin: "Actor.x.Item.y", changes: [] }
+  ];
+  const { data } = await drop(makeItem({ effects }));
+  assert.equal(data.effects[0].origin, `Actor.pj.Item.${data._id}`);
+  assert.deepEqual(data.effects[0].changes, effects[0].changes);
+  assert.equal(data.effects[1].origin, "Actor.x.Item.y");
+});
+
+test("el estado de uso no se copia: ni el enfriamiento en curso ni su lugar en la barra de combate", async () => {
+  const { data } = await drop(makeItem({ system: { equipadaCombate: true },
+    flags: { mtrol: { cooldown: { combatId: "c", usedAtRound: 1, cooldownRounds: 2 }, nota: "x" }, otro: { dato: 1 } } }));
+  assert.equal(data.system.cooldown, 2, "el valor configurado sí");
+  assert.equal(data.system.equipadaCombate, false);
+  assert.deepEqual(data.flags, { mtrol: { nota: "x" }, otro: { dato: 1 } });
+});
+
+test("competencia canónica repetida: se rechaza con explicación y sin escribir", async () => {
+  const magia = makeItem({ system: { technicalId: "magia" } });
+  const actor = makeActor([{ type: "competencia", name: "Magia", system: { technicalId: "magia" } }]);
+  dropped = magia;
+  await assert.rejects(importDroppedItem(actor, {}), error => /ya tiene/.test(error.userMessage) && /Magia/.test(error.userMessage));
+  assert.equal(actor.writes.length, 0);
+  // Sin esa competencia, o con otra distinta, entra con su identificador.
+  const other = makeActor([{ type: "competencia", name: "Sigilo", system: { technicalId: "sigilo" } }]);
+  assert.equal((await drop(magia, other)).data.system.technicalId, "magia");
+  // Las habilidades sin identificador pueden repetirse.
+  const repeated = makeActor([{ type: "competencia", name: "Llamarada", system: { technicalId: "" } }]);
+  assert.equal((await drop(makeItem(), repeated)).actor.writes.length, 1);
+});
+
+test("un jugador no puede copiar una habilidad", async () => {
+  const actor = makeActor();
+  dropped = makeItem();
+  await assert.rejects(importDroppedItem(actor, {}, { user: { id: "p", isGM: false } }), /exclusiva para GM/);
+  assert.equal(actor.writes.length, 0);
+});
+
+test("equipamiento y otros Items: los datos creados no cambian", async () => {
+  const system = { tipoObjeto: "arma", cantidad: 3, material: "acero", peso: 2, equipable: true, equipado: true, slot: "manoDer",
+    defensa: 1, defensaBase: 2, danio: "1d8", valor: 10, descripcion: "x", ajeno: "se descarta" };
+  for (const type of ["objeto", "item"]) {
+    const { data, write } = await drop(makeItem({ type, system }));
+    const { ajeno, ...expected } = system;
+    assert.equal(data.type, "objeto");
+    assert.deepEqual(data.system, { ...expected, equipado: false });
+    assert.equal(data.folder, "carpeta");
+    assert.equal(data._id, "source");
+    assert.deepEqual(write.options, {});
+  }
+});
