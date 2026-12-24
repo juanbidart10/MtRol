@@ -116,6 +116,58 @@ test("un aviso del Primary más nuevo que la copia persistida local decide", asy
   assert.equal((await render(f, users.attacker, { content: stale })).launch, null);
 });
 
+/** Ninguna vista (DOM o jQuery, ganador o GM) ofrece LANZAR ni cambia nada. */
+async function assertHidden(f, content, label) {
+  const totals = f.totals();
+  for (const user of [users.attacker, users.gm]) for (const jquery of [false, true]) {
+    assert.equal((await render(f, user, { content, jquery })).launch, null, `${label} (${user.id}, ${jquery ? "jQuery" : "DOM"})`);
+  }
+  assert.deepEqual(f.totals(), totals);
+}
+
+test("el registro contradice al Combat que lo contiene o a su propia clave: sin botón", async t => {
+  const f = await openDamage(t);
+  const card = f.card();
+  const stored = combat.flags.mtrol.runtime.pendingActions[f.id];
+  reload();
+  for (const [field, value] of [["combatId", "other"], ["combatId", null], ["id", "other"]]) {
+    const original = stored[field];
+    stored[field] = value;
+    await assertHidden(f, card, `${field}=${value}`);
+    stored[field] = original;
+  }
+  assert.ok((await render(f, users.attacker, { content: card })).launch, "vuelve con la lectura coherente");
+});
+
+test("una copia local más nueva nunca revive un derecho que lo persistido niega", async t => {
+  const f = await openDamage(t);
+  const card = f.card();
+  const stored = combat.flags.mtrol.runtime.pendingActions[f.id];
+  reload();
+  const local = structuredClone(f.persisted());
+  local.updatedAt += 1000;
+  actions.receivePendingActionSync(local);
+  for (const status of ["cancelled", "rolling", "close-pending", "recovery-required"]) {
+    stored.damage.status = status;
+    await assertHidden(f, card, status);
+  }
+  stored.damage.status = "available";
+  assert.ok((await render(f, users.attacker, { content: card })).launch);
+});
+
+test("una copia local más nueva de otra operación o de otro Combat contradice el derecho: sin botón", async t => {
+  const f = await openDamage(t);
+  const card = f.card();
+  for (const alter of [copy => { copy.damage.transactionId = "otra-operacion"; }, copy => { copy.combatId = "other"; }]) {
+    reload();
+    const local = structuredClone(f.persisted());
+    local.updatedAt += 1000;
+    alter(local);
+    actions.receivePendingActionSync(local);
+    await assertHidden(f, card, "copia contradictoria");
+  }
+});
+
 test("un runtime ilegible no rompe el chat ni ofrece el botón", async t => {
   const f = await openDamage(t);
   const card = f.card();
