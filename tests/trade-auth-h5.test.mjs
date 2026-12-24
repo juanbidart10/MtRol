@@ -730,6 +730,150 @@ test("H5-R2-03c: reconciliaciones simultáneas comparten un pase; completado, no
   assertExactTransfer();
 });
 
+// ------------------------------------------------- R3 · P1-H5-04 cierre falso
+const outcomeOf = sessionId => Object.values(persisted.operationReceipts)
+  .map(entry => entry.result).filter(result => result?.id === sessionId).at(-1);
+const reservationStates = () => [...new Set(Object.values(persisted.reservations).map(record => record.state))];
+function assertClosedWithoutTransfer(session, writes) {
+  assert.equal(actorWrites.length, writes, "cerrar no escribe Items");
+  assertNoTransfer();
+  assert.deepEqual(persisted.sessions, {});
+  assert.equal(outcomeOf(session.id).state, "INVALID");
+  assert.deepEqual(reservationStates(), ["ROLLED_BACK"]);
+}
+// Deja un receipt terminal sin efectos y la sesión sin cerrar, ya relevada a B.
+async function endedReceipt(safety) {
+  const session = await negotiateReadyForLastConfirm();
+  if (safety === "rolled-back") failFirstDelete();
+  onSet = value => {
+    const receipt = Object.values(value.receipts).find(entry => entry.command === "trade.commit");
+    if (receipt?.failureSafety === safety && !relayed) relayToB();
+  };
+  const set = game.settings.set;
+  if (safety === "no-effects") {
+    let failed = false;
+    game.settings.set = async (scope, key, value) => {
+      if (!failed && Object.values(value.receipts).some(entry => entry.status === "applying")) {
+        failed = true;
+        throw new Error("setting no disponible");
+      }
+      return set.call(game.settings, scope, key, value);
+    };
+  }
+  try { await lastConfirm(session).catch(() => null); } finally { game.settings.set = set; }
+  onSet = null;
+  assert.equal(relayed, true);
+  assert.equal(tradeReceipt().status, "failed");
+  assert.equal(tradeReceipt().failureSafety, safety);
+  return session;
+}
+function sessionIn(state, session) {
+  if (state === "EXECUTING") return;
+  persisted.sessions[session.id].state = state;
+  persisted.sessions[session.id].recovery = { required: true, reasonCode: "TRADE_COMMIT_INTERRUPTED", updatedAt: 1 };
+  for (const record of Object.values(persisted.reservations)) record.state = state;
+}
+
+for (const state of ["EXECUTING", "RECOVERY_REQUIRED"]) {
+  for (const safety of ["rolled-back", "no-effects"]) {
+    test(`H5-R3-04: sesión ${state} con receipt ${safety}: cierra INVALID y nunca COMPLETED`, async () => {
+      const session = await endedReceipt(safety);
+      sessionIn(state, session);
+      const writes = actorWrites.length;
+      await as(gmB, () => B.reconcileTradeAuthority());
+      assertClosedWithoutTransfer(session, writes);
+      const closed = structuredClone(persisted);
+      // Idempotencia: ni otro pase ni otro relevo cambian el resultado.
+      await as(gmB, async () => { await B.reconcileTradeAuthority(); await B.recoverTradeTransactionsAuthoritative(); });
+      relayBackToA();
+      await A.reconcileTradeAuthority();
+      assertClosedWithoutTransfer(session, writes);
+      assert.deepEqual(persisted.receipts, closed.receipts);
+      assert.deepEqual(persisted.reservations, closed.reservations);
+    });
+  }
+
+  for (const [name, contradict] of [
+    ["un crédito que sigue en el destino", () => {
+      const entry = tradeReceipt().prepared.plan.entries[0];
+      const item = makeItem(actorB, { name: "potion", system: { cantidad: 3 } }, "sobrante");
+      item.flags = { mtrol: { tradeTransfer: { executionId: tradeReceipt().transactionId, entryKey: entry.entryKey } } };
+      actorB.items.push(item);
+    }],
+    ["un débito sin restituir", () => { actorA.items[0].system.cantidad = 7; }]
+  ]) {
+    test(`H5-R3-04b: sesión ${state}, receipt revertido y ${name}: revisión explícita, sin cierre`, async () => {
+      const session = await endedReceipt("rolled-back");
+      sessionIn(state, session);
+      contradict();
+      const writes = actorWrites.length;
+      await as(gmB, () => B.reconcileTradeAuthority());
+      assert.equal(actorWrites.length, writes);
+      assert.equal(persisted.sessions[session.id].state, state);
+      assert.equal(reservationStates().some(value => ["COMMITTED", "ROLLED_BACK"].includes(value)), false);
+      assert.deepEqual(persisted.recovery.requiredTradeIds, [session.id]);
+      assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_EVIDENCE_INSUFFICIENT");
+    });
+  }
+}
+
+test("H5-R3-04f: sin sintéticos: la sesión que A dejó en revisión por un fallo previo a los efectos se cierra al recargar", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  await withFailingSet(
+    value => Object.values(value.receipts).some(entry => entry.command === "trade.commit" && entry.status === "applying"),
+    () => lastConfirm(session).catch(() => null)
+  );
+  assert.equal(persisted.sessions[session.id].state, "RECOVERY_REQUIRED");
+  assert.equal(tradeReceipt().failureSafety, "no-effects");
+  const writes = actorWrites.length;
+  await A.recoverTradeTransactionsAuthoritative();
+  assertClosedWithoutTransfer(session, writes);
+});
+
+test("H5-R3-04c: RECOVERY_REQUIRED sin receipt de la ejecución queda en revisión", async () => {
+  const session = await endedReceipt("rolled-back");
+  sessionIn("RECOVERY_REQUIRED", session);
+  for (const [key, entry] of Object.entries(persisted.receipts)) if (entry.command === "trade.commit") delete persisted.receipts[key];
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assert.equal(persisted.sessions[session.id].state, "RECOVERY_REQUIRED");
+  assert.deepEqual(reservationStates(), ["RECOVERY_REQUIRED"]);
+  assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_EVIDENCE_INSUFFICIENT");
+});
+
+for (const state of ["EXECUTING", "RECOVERY_REQUIRED"]) {
+  test(`H5-R3-04d: control positivo: sesión ${state} con transferencia demostrada termina COMPLETED una vez`, async () => {
+    const session = await negotiateReadyForLastConfirm();
+    onSet = () => { if (!relayed && tradeReceipt()?.status === "completed") relayToB(); };
+    await lastConfirm(session).catch(() => null);
+    onSet = null;
+    sessionIn(state, session);
+    const writes = actorWrites.length;
+    await as(gmB, async () => { await B.reconcileTradeAuthority(); await B.recoverTradeTransactionsAuthoritative(); });
+    assert.equal(actorWrites.length, writes);
+    assertExactTransfer();
+    assert.equal(outcomeOf(session.id).state, "COMPLETED");
+    assert.deepEqual(reservationStates(), ["COMMITTED"]);
+  });
+}
+
+test("H5-R3-04e: el store rechaza completar con receipt fallido y fallar desde revisión sin evidencia", async () => {
+  const session = await endedReceipt("rolled-back");
+  sessionIn("RECOVERY_REQUIRED", session);
+  await as(gmB, async () => {
+    await B.initializeTradeAuthority();
+    const { executionId } = persisted.sessions[session.id].execution;
+    const order = { sessionId: session.id, authorityUserId: gmB.id, executionId };
+    await assert.rejects(B.tradeSessionStore.completeSession({ ...order, operationId: "falso" }),
+      error => error.reasonCode === "TRADE_EVIDENCE_INSUFFICIENT");
+    await assert.rejects(B.executeTradeSessionAuthoritative({ sessionId: session.id, executionId, revision: session.revision }));
+    tradeReceipt().failureSafety = null;
+    await assert.rejects(B.tradeSessionStore.failExecution({ ...order, reason: "x", operationId: "sin-evidencia" }),
+      error => error.reasonCode === "TRADE_EVIDENCE_INSUFFICIENT");
+  });
+  assert.equal(persisted.sessions[session.id].state, "RECOVERY_REQUIRED");
+  assert.deepEqual(reservationStates(), ["RECOVERY_REQUIRED"]);
+});
+
 // ---------------------------------------------------------------- guardrail
 const source = path => readFileSync(new URL(`../scripts/${path}`, import.meta.url), "utf8");
 function repositoryIsBounded(text) {
