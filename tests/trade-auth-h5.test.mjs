@@ -1306,9 +1306,10 @@ for (const [name, duplicate] of DUPLICATES) {
 }
 
 // Sin plan, la línea de base es la única lista de orígenes por comprobar.
-for (const [name, alter] of [
-  ["repite un origen", repeatFirst],
-  ["omite un origen", rows => rows.pop()]
+for (const [name, alter, field] of [
+  ["repite un origen", repeatFirst, "baseline.entries"],
+  ["omite un origen", rows => rows.pop(), "baseline.entries"],
+  ["perdió una cantidad", rows => { rows.find(row => row.itemId === "coin").quantity = null; }, "baseline.quantity"]
 ]) {
   for (const [ended, prepare] of [
     ["sin efectos y sin plan", session => session],
@@ -1330,7 +1331,7 @@ for (const [name, alter] of [
         await B.reconcileTradeAuthority();
       });
       assertUnderReview(session);
-      assert.equal(persisted.recovery.reviews[session.id].detail.field, "baseline.entries");
+      assert.equal(persisted.recovery.reviews[session.id].detail.field, field);
       assert.equal(actorWrites.length, writes);
     });
   }

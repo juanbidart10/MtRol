@@ -2,12 +2,16 @@
 
 ```
 TASK: TRADE-AUTH-01
-REVISION: R5
+REVISION: R6
 RIESGO: CRÍTICO (autoridad y persistencia)
 BASE_SHA: develop 1863e64
-HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; HEAD R4: e35f851; RED R5: 36452a2; GREEN R5: 5ce9ecd; HEAD R5: ver PR)
+HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; HEAD R4: e35f851; RED R5: 36452a2; GREEN R5: 5ce9ecd; HEAD R5: af8cb42; RED R6: 6e65397; GREEN R6: ver PR)
 STATUS: TRADE-AUTH-01_READY_FOR_QA (QA focalizada; no integrar antes)
 ```
+
+DELTA R6 (sobre af8cb42) · dictamen de Codex sobre R5
+- P1-H5-07, variante: con un origen repetido y otro omitido, el largo coincidía y nadie comprobaba el omitido. Ahora la oferta, la línea de base y el plan deben nombrar los mismos Items, uno a uno. Vale antes de cualquier salida (completada, sin efectos o reanudable) y también sin plan, donde la línea de base es la única lista de orígenes.
+- Misma causa, hallado al corregir: una línea de base sin plan que repite, omite u olvida la cantidad de un origen permitía cerrar; una cantidad inicial ilegible o menor que la ofrecida tampoco es válida. `findExecutionMismatch` rechaza entradas repetidas del plan aunque no haya línea de base.
 
 DELTA R5 (sobre e35f851) · dictamen de Codex sobre R4 y DEC-GMR-01
 - P1-H5-07: con plan durable, cada origen, Item y cantidad inicial del plan debe coincidir con `execution.sourceQuantities`. Una diferencia retiene la sesión, también si era reanudable o completada; no produce efectos. Un receipt fallido con plan y sin línea de base tampoco demuestra la reversión.
@@ -46,6 +50,7 @@ CAMBIOS NECESARIOS PARA LA RECUPERACIÓN (revisar con atención)
 - Antes, un relevo no disparaba el recovery Trade: sólo corría al recargar.
 
 TESTS
+- R6: 25 casos nuevos (161 en total); 19 fallan con el código de R5. Los otros 6 repiten la línea de base con plan, que R5 ya retenía.
 - R5: 23 casos nuevos (136 en total). Los 24 casos R4-06 y R4-06c exigían que el rechazo directo no escribiera nada; ahora exigen que sólo registre la revisión.
 - R4: 56 casos nuevos en `tests/trade-auth-h5.test.mjs` (113 en total): estado x receipt x identidad x plan x inventario x camino. En el RED fallan 52, dos de ellos de R3 (R3-04b EXECUTING exige ahora RECOVERY_REQUIRED). `trade-offer-capacity-adoption-2b-r3` cerraba dos ejecuciones sin receipt; ahora lo persiste y además prueba el rechazo.
 - R3: 13 casos (57 en total); 9 fallan con el código de R2. Los otros 4 son el control EXECUTING y el positivo. El GREEN corrige además un dato del fixture de R3-04b.

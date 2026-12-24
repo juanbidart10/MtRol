@@ -58,10 +58,12 @@ export function findExecutionMismatch(runtime, { sessionId, executionId, states 
       ["entries", expected.size, plan.entries?.length ?? 0]
     ]);
     if (header) return header;
+    const planned = new Set();
     for (const entry of plan.entries) {
       const operationId = `trade:${sessionId}:${entry.participantKey}:${entry.itemUuid}`;
       const wanted = expected.get(operationId);
-      if (!wanted) return mismatch("entries", null, operationId, operationId);
+      if (!wanted || planned.has(operationId)) return mismatch("entries", null, operationId, operationId);
+      planned.add(operationId);
       const different = firstDifference([
         ["actorUuid", wanted.actorUuid, entry.sourceActorUuid],
         ["itemId", wanted.itemId, entry.itemId],
@@ -128,22 +130,38 @@ function receiptIdentityMismatch(receipt, { sessionId, executionId, revision }) 
   ]);
 }
 
-// R5 (P1-H5-07): el plan y la línea de base que `beginExecution` guardó son dos
-// registros independientes de las mismas cantidades iniciales. Si difieren,
-// ninguno sirve para demostrar que se restituyó lo que había.
-function findBaselineMismatch(planned, baseline) {
-  if (planned.length !== baseline.length) return mismatch("baseline.entries", baseline.length, planned.length);
-  for (const entry of planned) {
-    const known = baseline.find(candidate => candidate.itemUuid === entry.itemUuid);
-    if (!known) return mismatch("baseline.entries", null, entry.itemUuid, entry.itemUuid);
-    const different = firstDifference([
-      ["baseline.actorUuid", known.actorUuid, entry.actorUuid],
-      ["baseline.itemId", known.itemId, entry.itemId],
-      ["baseline.quantity", known.quantity, entry.quantity]
-    ], entry.itemUuid);
+// R5 y R6 (P1-H5-07): la oferta, la línea de base que guardó `beginExecution` y
+// el plan nombran los mismos Items de origen, uno a uno. Si algo falta, sobra o
+// se repite, ninguno sirve para demostrar que se restituyó lo que había.
+function findOneToOneMismatch(known, listed, fields) {
+  if (listed.length !== known.length) return mismatch("baseline.entries", known.length, listed.length);
+  const seen = new Set();
+  for (const entry of listed) {
+    const expected = known.find(candidate => candidate.itemUuid === entry.itemUuid);
+    if (!expected || seen.has(entry.itemUuid)) {
+      return mismatch("baseline.entries", expected ? 1 : null, expected ? "repeated" : entry.itemUuid, entry.itemUuid);
+    }
+    seen.add(entry.itemUuid);
+    const different = firstDifference(
+      fields.map(field => [`baseline.${field}`, expected[field], entry[field]]), entry.itemUuid);
     if (different) return different;
   }
   return null;
+}
+
+function findSourcesMismatch(session, baseline, planned) {
+  const offered = Object.entries(session.participants ?? {}).flatMap(([key, { actorUuid }]) =>
+    (session.offers?.[key] ?? []).map(({ itemUuid, itemId, quantity }) => ({ actorUuid, itemUuid, itemId, quantity })));
+  const uncovered = findOneToOneMismatch(offered, baseline, ["actorUuid", "itemId"]);
+  if (uncovered) return uncovered;
+  // Nadie pudo ofrecer más de lo que tenía: una cantidad inicial menor o ilegible no es un dato.
+  const short = offered.find(({ itemUuid, quantity }) =>
+    !(Number(baseline.find(entry => entry.itemUuid === itemUuid).quantity) >= Number(quantity)));
+  if (short) {
+    const { quantity } = baseline.find(entry => entry.itemUuid === short.itemUuid);
+    return mismatch("baseline.quantity", short.quantity, quantity, short.itemUuid);
+  }
+  return planned ? findOneToOneMismatch(baseline, planned, ["actorUuid", "itemId", "quantity"]) : null;
 }
 
 // R5 (P1-H5-08): lo que el inventario contradijo una vez. Que después las
@@ -180,6 +198,13 @@ function durableEvidence(runtime, { sessionId, executionId }) {
   const { revision } = session;
   const baseline = session.execution?.sourceQuantities ?? null;
   const receipt = getReceiptFromRuntime(runtime, executionId);
+  const planned = receipt?.prepared?.plan?.entries?.map(entry => ({
+    actorUuid: entry.sourceActorUuid, itemUuid: entry.itemUuid, itemId: entry.itemId, quantity: entry.sourceQuantity
+  })) ?? null;
+  const contradiction =
+    (receipt && receiptIdentityMismatch(receipt, { sessionId, executionId, revision })) ||
+    (baseline && findSourcesMismatch(session, baseline, planned));
+  if (contradiction) return nothing(contradiction);
 
   // El receipt se crea antes que cualquier efecto. Que falte sólo es compatible
   // con una sesión que no llegó a revisión, y aun así lo confirman los Items.
@@ -188,17 +213,9 @@ function durableEvidence(runtime, { sessionId, executionId }) {
       ? { outcome: "withoutEffects", detail: null, expected: baseline, receipt }
       : nothing(mismatch("receipt", executionId, null));
   }
-  const identity = receiptIdentityMismatch(receipt, { sessionId, executionId, revision });
-  if (identity) return nothing(identity);
-
   const { status, failureSafety, result } = receipt;
   const plan = receipt.prepared?.plan ?? null;
   const effects = Object.keys(receipt.checkpoints ?? {}).length > 0;
-  const planned = plan?.entries?.map(entry => ({
-    actorUuid: entry.sourceActorUuid, itemUuid: entry.itemUuid, itemId: entry.itemId, quantity: entry.sourceQuantity
-  })) ?? null;
-  const contradiction = planned && baseline ? findBaselineMismatch(planned, baseline) : null;
-  if (contradiction) return nothing(contradiction);
 
   if (status === "completed") {
     const difference = firstDifference([
