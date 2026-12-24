@@ -1077,3 +1077,66 @@ Antecedentes de Dirección sobre ese alcance: 22/12 «dejar la guarda y cerrar e
 | A-R4-02 | `_assertDharmaIntent` en `entry`, `after-mode`, `before-declare` y `before-consume`, con identidad, OWNER, `actionKey`, intento vigente y preparación propia; sin sustituir H por N; limpieza solo del intento | T31k, T31l, T31m, T31n-1…9 | 3 |
 
 **Estado:** `DELTA_R2.5_READY_FOR_INCREMENTAL_QA`. Solo documental. Sin merges, sin `main`, sin release.
+
+## Delta R2.6 · A-R4-02 · segunda comprobación antes del despacho y declaración ya emitida (24/12)
+Fuente: QA preventiva de Codex sobre `4f50382`, publicada en PR #25 (comentario 8043169433). Estado: Q1 **P1**, Q2 **P1**, Q3 ampliación de la matriz. A-R4-01, A-R4-03 y A-R4-04 siguen **CLOSED** y no se reabren. Este delta **completa** R2.5: se conservan sus fronteras `entry`, `after-mode` y `before-declare`, la frontera `before-consume`, las seis verificaciones, el error `MTROL_DHARMA_INTENT_INVALID`, la limpieza solo de `K#I` y la regla de no sustituir H por N. Prevalece sobre R2.5 donde lo amplía. Los números de línea corresponden a develop `7e2d030`.
+
+### Q1 · Frontera `before-dispatch` (P1)
+En `_executeCompetenciaRoll` (`personaje-sheet.js`), el gasto se lee en `_getPreparedDharmaSpend(event)` (l. 2348). Después se espera `adjudicateLevelDifferenceModifier(...)` (l. 2350–2352). Una invalidación durante esa espera deja H leído y listo para despacharse. Se agrega la frontera **`before-dispatch`**:
+
+| Fase | Dónde | Regla |
+| --- | --- | --- |
+| `before-consume` (R2.5) | Inmediatamente antes de `_getPreparedDharmaSpend(event)` | Se conserva |
+| `before-dispatch` (nueva) | Después de la última espera (`adjudicateLevelDifferenceModifier`) y del chequeo de GM/MP, **inmediatamente antes del despacho efectivo de cada rama** | Sin `await` entre la comprobación y el despacho |
+
+La frontera se aplica en dos ramas:
+- **Rama de oposición** (`turnGuard.reactive || actionDefinition.requiresOpposition`): la comprobación va **antes** de leer o crear `attemptId` en `_mtrolOppositionAttempts`. Si falla, no queda ningún intento de ejecución nuevo ni obsoleto: no se escribe en el mapa y no se llama a `attachDefenseRollForActor` ni a `createPendingActionFromCompetencia`.
+- **Rama directa**: la comprobación va inmediatamente antes de `resolverCompetencia(...)`.
+
+Si `before-dispatch` falla:
+- se lanza `MTROL_DHARMA_INTENT_INVALID`;
+- el gasto leído se descarta (era solo una lectura: no hay débito);
+- se limpia solo `K#I` con `_updatePreparedDharmaState(actionKey#intentId, null)`, que no toca N;
+- no hay tirada, MP, Dharma, tarjeta, cooldown ni avance de turno.
+
+En `_onRollAtributo` (l. 1964–1969) no hay espera entre la lectura y el despacho, así que `before-consume` alcanza; `before-dispatch` coincide con ella y no se duplica.
+
+Las seis verificaciones (usuario, Actor original, OWNER, `actionKey`, intento vigente y no invalidado, preparación propia `K#I`) son las mismas en todas las fronteras.
+
+### Q2 · Declaración ya emitida: salida segura (P1)
+`declareOppositionResponseAuthoritative` (`action-engine.js` l. 1147–1252) persiste `responseDeclaration`. Una declaración distinta posterior falla con `RESPONSE_ALREADY_DECLARED`, y la misma declaración repetida (mismo ítem, capacidad y modo) no vuelve a persistirse. Si el intento se invalida **después** de declarar (T31n-5):
+
+1. **Se conserva la declaración.** El cliente nunca la borra ni la modifica.
+2. **Se detiene todo lo posterior:** tirada, MP, Dharma, cooldown y turno, con `MTROL_DHARMA_INTENT_INVALID` en `before-consume` o `before-dispatch`.
+3. **Se informa al usuario** con un aviso específico: «La respuesta quedó declarada. Volvé a ejecutarla desde el HUD o la hoja, o pedile al GM que resuelva la oposición». No se presenta como «sin efectos».
+4. **Relectura por id tras un ACK incierto.** Si `declareOppositionResponse` devolvió null, lanzó una excepción o la invalidación ocurrió con la respuesta en vuelo, el HUD no supone nada. Relee la oposición por `pendingActionId` (caché sincronizada por `receivePendingActionSync` o `requestPendingActionsForActor`) y decide el aviso según exista o no `responseDeclaration`.
+5. **Reanudación explícita autorizada.** La misma respuesta se vuelve a activar con un **intento nuevo** I2 (o con el botón nativo). Esa activación pasa todas las fronteras y vuelve a llamar a `declareOppositionResponse` con el mismo ítem, capacidad y modo. El motor la trata como ya existente y no la redeclara: cero persistencias nuevas de `responseDeclaration`. Después se despacha `attachDefenseRollForActor` una sola vez, con un único gasto de I2.
+6. **Si el usuario ya no puede responder** (perdió OWNER o el actor cambió), la oposición se resuelve solo por las vías nativas autorizadas que ya existen: el Primary GM con `decideResponseAttempt` o `clearPendingAction`, y la resolución normal de la oposición. El HUD no agrega una vía nueva.
+7. **Escalamiento.** Si la QA considera insuficientes las vías nativas del punto 6, el caso se eleva a Dirección antes de ampliar el alcance. Este delta no agrega rutas de motor.
+
+### Q3 · Matriz T31n (ampliación)
+Se conservan T31k–m y T31n-1…9, con ambos órdenes I1/I2 y el selector nativo N concurrente. Se agregan los siguientes casos, todos de diseño (sin runtime) y con los mismos espías:
+
+| Caso | Espera retenida | Invalidación | Esperado |
+| --- | --- | --- | --- |
+| T31n-10 | `adjudicateLevelDifferenceModifier` (después de leer el gasto) | Revocar OWNER | Falla en `before-dispatch`; sin `attemptId` nuevo; 0 tiradas, 0 MP, 0 Dharma; `K#I` ausente; N intacta |
+| T31n-11 | `adjudicateLevelDifferenceModifier` | A→B→A | Igual que T31n-10 |
+| T31n-12 | `prepareCompetenceModeIntent` | Revocar OWNER / A→B→A | Falla en `after-mode`; 0 declaraciones |
+| T31n-13 | `declareOppositionResponse` en vuelo, con ACK incierto | Invalidar durante la espera | Relectura por id; declaración conservada si existe; 0 tiradas, 0 MP, 0 Dharma, 0 cooldown, 0 turno; aviso específico |
+| T31n-14 | Reanudación tras T31n-5 | Intento nuevo I2 sobre la misma respuesta | 0 persistencias nuevas de `responseDeclaration`; 1 `attachDefenseRollForActor`; 1 gasto de I2; 0 gastos de I1 |
+| T31n-15 | Reanudación tras reconexión del cliente | Recarga y rearmado de I2 | Igual que T31n-14; sin reutilizar I1 |
+| T31n-16 | Usuario sin OWNER tras declarar | — | El HUD no reanuda; la oposición queda para las vías del GM (`decideResponseAttempt` o `clearPendingAction`); 0 efectos del HUD |
+| T31n-17 | Rerender del mismo Actor entre armado y ejecución | Ninguna | El intento sigue vigente; 1 ejecución y 1 gasto |
+| T31n-18 | Control de unicidad | Doble activación de I2 | 1 ejecución y 1 cobro: la segunda queda absorbida por el estado del intento (A-R3-02) |
+
+### Alcance (sin cambios)
+El alcance autorizado por Dirección sigue siendo `personaje-sheet.js` (fronteras, generación por clave, limpieza selectiva y aviso), `action-hud-actions.js`, `action-hud-controller.js` y los tests. Quedan fuera las reglas, las fórmulas, el selector nativo, `selectDharmaSpendForRoll`, `scripts/rolls/**`, `scripts/runtime/**` y el motor de combate (incluido `action-engine.js`, que solo se lee). F3D/F3E y Quemar Dharma desde el HUD siguen bloqueados hasta el PASS preventivo y un nuevo GO de ejecución.
+
+### Matriz de cierre R2.6
+| Id | Corrección | Contratos |
+| --- | --- | --- |
+| A-R4-02 Q1 | Frontera `before-dispatch` tras la última espera, en cada rama, antes de crear o leer `attemptId` | T31n-10, T31n-11 |
+| A-R4-02 Q2 | Declaración conservada, todo lo posterior detenido, aviso, relectura por id, reanudación idempotente con intento nuevo y vías nativas del GM | T31n-5, T31n-13…16 |
+| A-R4-02 Q3 | Matriz ampliada (todas las esperas, OWNER, A→B→A, reconexión, rerender, unicidad) | T31n-10…18 |
+
+**Estado:** `DELTA_R2.6_READY_FOR_PREVENTIVE_QA`. Solo documental. Sin código, merges, `main` ni release.
