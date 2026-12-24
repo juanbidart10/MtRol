@@ -106,12 +106,15 @@ export async function runActorResourceTransaction(
         origin: normalized.origin,
         ...normalized.metadata
       },
+      // FG-H12: scope opcional del llamador; sin él, contrato previo.
+      authority: transaction.authority ?? null,
       apply: async ({ checkpoint }) => {
         let mutationStarted = false;
         const beforeWrite = async () => {
           if (mutationStarted) return;
           mutationStarted = true;
           await checkpoint("resource-write-intent", { actorUuid: normalized.actorUuid });
+          transaction.authority?.assert();
         };
         let result;
         try { result = await operation(actor, { beforeWrite, checkpoint }); }

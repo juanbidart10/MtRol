@@ -32,7 +32,8 @@ import {
   escapeHTML,
   findPendingActionMessage,
   prepareResolutionChatRolls,
-  REACTION_MOVEMENT_ACTION
+  REACTION_MOVEMENT_ACTION,
+  RESPONSE_DECISION_ACTION
 } from "./pending-action-presentation.js";
 
 import {
@@ -52,18 +53,40 @@ import {
 
 import {
   aplicarConsumoMP,
+  calcularConsumoMP,
   validarConsumoMP
 } from "../combat/mp-engine.js";
 
 import {
   commandRegistry,
+  receiptStore,
   runtimeRepository,
   transactionCoordinator
 } from "../runtime/runtime-foundation.js";
 import { resolverCompetencia } from "../combat/competencia-engine.js";
 import { hasConsolidatedActivation, hasConsolidatedOpposition } from "./action-lifecycle-evidence.js";
 import { getReceiptFromRuntime } from "../runtime/receipt-store.js";
-import { authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
+import {
+  authoritativeWrite,
+  documentedException,
+  liveAuthorityScope,
+  resolveAuthorityScope
+} from "../runtime/authority-boundary.js";
+import {
+  applyResponseDecision,
+  assertAuthorizedResponse,
+  classifyResponseAttempt,
+  findLateEvidence,
+  getAuthorizedResponseAttempt,
+  getOpenResponseAttempt,
+  hasExternalCost,
+  markResponseReview,
+  openResponseAttempt,
+  ownsResponseAttempt,
+  reopenForLateEvidence,
+  RESPONSE_ACTIVATION_COMMAND,
+  responseAttemptError
+} from "./response-attempt.js";
 import { findSpecialAbilitySlotForItem, validateSpecialAbilityExecution } from "../combat/special-ability-service.js";
 
 import {
@@ -1068,6 +1091,7 @@ export async function declareOppositionResponseAuthoritative({
   if (!hasConsolidatedActivation(pendingAction, runtimeRepository.read(getRuntimeCombat(pendingAction?.combatId)))) {
     throw new Error("La activación requiere revisión del GM.");
   }
+  await assertResponseGate(pendingAction, { itemId: responseItemId, selectedCapability, mode });
   const guard = actor && responseItem ? getActionGuard(actor, responseItem) : null;
   if (responseItem) {
     const responseDefinition = getActionDefinitionFromItem(responseItem, { declaredMode: mode });
@@ -1253,6 +1277,93 @@ async function validateShieldDefense(actor, defenseItem) {
   };
 }
 
+function readPersistedPending(pending) {
+  return runtimeRepository.read(getRuntimeCombat(pending?.combatId))?.pendingActions?.[pending?.id] ?? null;
+}
+
+// Descarta también los campos que sólo existían en memoria: una operación
+// interrumpida no debe filtrarlos en la próxima persistencia.
+function reloadPendingAction(pending) {
+  const persisted = readPersistedPending(pending);
+  if (!persisted) return pending;
+  for (const key of Object.keys(pending)) if (!(key in persisted)) delete pending[key];
+  return Object.assign(pending, persisted);
+}
+
+function summarizeCost(cost) {
+  const fields = ["costoTotal", "costoBase", "costoBasico", "costoStack", "categoria", "mpAnterior", "mpNuevo"];
+  return Object.fromEntries(fields.map(field => [field, cost?.[field] ?? null]));
+}
+
+function isResponseInFlight(pending, runtime) {
+  const scope = { combat: getRuntimeCombat(pending.combatId) };
+  return attachingDefenseActions.has(pending.id) || Object.values(runtime?.receipts ?? {}).some(receipt =>
+    receipt?.command === RESPONSE_ACTIVATION_COMMAND && receipt.pendingActionId === pending.id &&
+    transactionCoordinator.isInFlight(scope, receipt.transactionId));
+}
+
+function isCostExternal(pending, runtime) {
+  const own = getRuntimeCombat(pending.combatId);
+  return hasExternalCost(pending, runtime, Array.from(game.combats?.values?.() ?? [])
+    .filter(combat => combat !== own).map(combat => runtimeRepository.read(combat)));
+}
+
+async function persistResponseReview(pending, { reason = "response-attempt-interrupted", authority = null } = {}) {
+  try {
+    const scope = authority ?? liveAuthorityScope();
+    await runtimeRepository.mutate(getRuntimeCombat(pending.combatId), draft => {
+      const target = draft.pendingActions[pending.id];
+      const options = { reason, currentUserId: game.user.id, externalCost: isCostExternal(target, draft) };
+      return reopenForLateEvidence(target, draft, options) ?? markResponseReview(target, draft, options);
+    }, scope.guarded);
+    reloadPendingAction(pending);
+    broadcastPendingAction(pending);
+    await updateResolutionMessage(pending, { authority: scope });
+  } catch (error) {
+    // Sin autoridad o sin conexión: el Primary siguiente clasifica al recuperar.
+    reloadPendingAction(pending);
+    logger.warn("RECOVERY", "response review not persisted", { pendingActionId: pending.id, error: error.message });
+  }
+}
+
+/** Rechaza una respuesta si ya hay otra abierta, ambigua o autorizada distinta. */
+async function assertResponseGate(pending, request, { exceptAttemptId = null, authority = null } = {}) {
+  const runtime = pending ? runtimeRepository.read(getRuntimeCombat(pending.combatId)) : null;
+  const persisted = runtime?.pendingActions?.[pending.id];
+  if (!persisted) return;
+  const open = getOpenResponseAttempt(persisted, runtime, { exceptAttemptId });
+  const late = !open && getAuthorizedResponseAttempt(persisted) && findLateEvidence(persisted, runtime);
+  if (open || late) {
+    if (!isResponseInFlight(persisted, runtime)) await persistResponseReview(pending, { authority });
+    throw responseAttemptError("Ya hay una respuesta a esta oposición en curso o en revisión del GM.", "RESPONSE_ATTEMPT_OPEN");
+  }
+  assertAuthorizedResponse(persisted, request);
+}
+
+function assertPendingActionCancellable(pendingActionId, requestingUserId) {
+  const pending = pendingActions.get(pendingActionId);
+  const runtime = pending ? runtimeRepository.read(getRuntimeCombat(pending.combatId)) : null;
+  const persisted = runtime?.pendingActions?.[pendingActionId];
+  if (!persisted) return;
+  const primaryDecides = isPrimaryActiveGM() && requestingUserId === game.user?.id;
+  if (getOpenResponseAttempt(persisted, runtime) || (getAuthorizedResponseAttempt(persisted) && !primaryDecides)) {
+    throw responseAttemptError("Hay una respuesta iniciada: sólo el Primary GM puede cerrar esta oposición.", "RESPONSE_ATTEMPT_OPEN");
+  }
+}
+
+// La tirada de una operación que perdió su lugar es evidencia, no un resultado:
+// queda en su propio recibo para que el GM la vea y nadie la repita.
+async function recordLateRoll(combat, transactionId, roll) {
+  try {
+    await documentedException("receipt:response-late-roll", () => receiptStore.update(combat, transactionId, receipt => {
+      if (!receipt.checkpoints?.["response-roll"]) receipt.lateEvidence = { roll, at: Date.now() };
+      return receipt;
+    }));
+  } catch (error) {
+    logger.warn("RECOVERY", "late response roll not persisted", { transactionId, error: error.message });
+  }
+}
+
 export async function attachDefenseRollAuthoritative(data = {}) {
   if (!isPrimaryActiveGM()) throw new Error("Sólo el Primary GM puede ejecutar una respuesta.");
   await ensurePendingActionCache();
@@ -1270,46 +1381,71 @@ export async function attachDefenseRollAuthoritative(data = {}) {
   if (previous && (previous.actorUuid !== responder.uuid || previous.itemId !== data.defenseItemId || previous.pendingActionId !== pending.id)) {
     throw new Error("La identidad de respuesta pertenece a otra ejecución.");
   }
+  const live = liveAuthorityScope();
+  if (previous?.status !== "completed") {
+    await assertResponseGate(pending, {
+      itemId: data.defenseItemId, selectedCapability: data.selectedCapability, mode: data.mode
+      // Sin su recibo, el mismo id ya no se reconoce como repetición: volvería a tirar.
+    }, { exceptAttemptId: previous ? transactionId : null, authority: live });
+  }
+  // Cada escritura de esta operación exige la autoridad con la que entró y, una
+  // vez abierto el intento, que el GM no lo haya cerrado.
+  let opened = false;
+  const authority = resolveAuthorityScope({ assertAuthority: () => {
+    live.assert();
+    if (opened && !ownsResponseAttempt(readPersistedPending(pending), transactionId)) {
+      throw responseAttemptError("El GM ya cerró este intento de respuesta.", "RESPONSE_ATTEMPT_CLOSED");
+    }
+  } });
   let touched = false;
+  let rolled = null;
   const result = await transactionCoordinator.execute(scope, {
-    transactionId, command: "opposition.response-activation", serializationKey: `response:${pending.id}`,
+    transactionId, command: RESPONSE_ACTIVATION_COMMAND, serializationKey: `response:${pending.id}`, authority,
     metadata: { actorUuid: pending.targetActorUuid, pendingActionId: pending.id, itemId: data.defenseItemId },
     apply: async ({ checkpoint }) => {
       try {
         const result = await applyDefenseRollAuthoritative({ ...data, pendingActionId: pending.id, transactionId,
-          checkpoint: async (name, value) => { touched = true; return checkpoint(name, value); } });
+          authority, checkpoint, onRoll: roll => { rolled = roll; },
+          openAttempt: async fields => {
+            touched = true;
+            try {
+              await runtimeRepository.mutate(scope.combat, draft =>
+                openResponseAttempt(draft, pending.id, { ...fields, attemptId: transactionId }), authority.guarded);
+            } catch (error) {
+              // Rechazado por el estado persistido: no hubo escritura.
+              if (["OPPOSITION_NOT_WAITING", "RESPONSE_ATTEMPT_OPEN"].includes(error.reasonCode)) touched = false;
+              throw error;
+            }
+            opened = true;
+            reloadPendingAction(pending);
+          } });
         return { pendingAction: serializePendingAction(result.pendingAction),
           resolutionResult: serializeResolutionResult(result.resolutionResult) };
       } catch (error) {
         if (!touched) error.transactionNoEffects = true;
-        else {
-          pending.status = "recovery-required";
-          pending.recoveryReason = error.message;
-          await persistPendingAction(pending);
-          broadcastPendingAction(pending);
-          await updateResolutionMessage(pending);
-        }
+        if (rolled) await recordLateRoll(scope.combat, transactionId, rolled);
         throw error;
       }
     }
   }).catch(async error => {
     const receipt = transactionCoordinator.get(scope, transactionId);
     if (receipt && !(receipt.status === "failed" && receipt.failureSafety === "no-effects")) {
-      pending.status = "recovery-required";
-      pending.recoveryReason = "response-activation-not-consolidated";
-      await persistPendingAction(pending);
-      broadcastPendingAction(pending);
-      await updateResolutionMessage(pending);
-    }
+      await persistResponseReview(pending, {
+        reason: touched ? error.message : "response-activation-not-consolidated", authority: live
+      });
+    } else reloadPendingAction(pending);
     throw error;
   });
-  if (result?.ok === false) throw new Error("El intento de respuesta anterior falló; revisá su recibo.");
+  if (result?.ok === false) {
+    throw responseAttemptError("Ese intento de respuesta ya está cerrado; volvé a responder si la oposición sigue en espera.",
+      result.reasonCode ?? "RESPONSE_ATTEMPT_CLOSED");
+  }
   if (!isPrimaryActiveGM()) throw new Error("La respuesta fue consolidada; recuperá con el Primary GM actual.");
   const latest = runtimeRepository.read(scope.combat)?.pendingActions?.[pending.id] ?? result.pendingAction;
   const current = receivePendingActionSync(latest);
   try {
     await createResolutionMessage(current, current.result);
-    await persistPendingAction(current);
+    await persistPendingAction(current, live.guarded);
   } catch (error) {
     logger.warn("RECOVERY", "response consolidated without presentation", { error: error.message });
   }
@@ -1327,6 +1463,9 @@ async function applyDefenseRollAuthoritative({
   executeRoll = false,
   dharmaSpend = null,
   checkpoint = async () => {},
+  openAttempt = async () => {},
+  onRoll = () => {},
+  authority = null,
   selectedCapability = null,
   mode = null,
   requestingUserId = game.user?.id,
@@ -1409,7 +1548,16 @@ async function applyDefenseRollAuthoritative({
     definition: responseDefinition
   });
 
-  const responseGuard = getActionGuard(actor, defenseItem);
+  const authorized = assertAuthorizedResponse(pendingAction, { itemId: defenseItem.id, selectedCapability, mode });
+  // Una tirada ya consolidada se conserva: ni Roll nuevo ni otro cierre de uso.
+  if (authorized?.durableRoll) {
+    defenderRoll = authorized.durableRoll;
+    executeRoll = false;
+  }
+  specialContext ??= authorized?.specialContext ?? null;
+  const currentGuard = getActionGuard(actor, defenseItem);
+  // El uso original pudo iniciar el cooldown que ahora impediría retomarlo.
+  const responseGuard = authorized?.useFinalized ? { ...currentGuard, allowed: true, reason: null } : currentGuard;
   if (declaredResponse && declaredResponse.itemId !== defenseItem.id) {
     throw new Error("La tirada no corresponde al Item de respuesta declarado.");
   }
@@ -1461,24 +1609,45 @@ async function applyDefenseRollAuthoritative({
   if (specialContext?.slot) validateSpecialAbilityExecution(actor, defenseItem, specialContext);
   else if (findSpecialAbilitySlotForItem(actor, defenseItem)?.locked) throw new Error("La habilidad especial está bloqueada.");
   // The caller cannot disable the canonical activation cost.
-  const consumoMP = validarConsumoMP(actor, defenseItem);
+  const paidCost = authorized?.paid
+    ? getReceiptFromRuntime(runtimeRepository.read(getRuntimeCombat(pendingAction.combatId)), authorized.costTransactionId)?.result
+    : null;
+  if (authorized?.paid && !paidCost?.exito) throw new Error("El débito autorizado no tiene un recibo válido.");
+  const consumoMP = paidCost ?? validarConsumoMP(actor, defenseItem);
   if (!consumoMP?.exito) throw new Error("No hay MP suficiente para responder la oposición.");
-  consumoMP.transactionId = `${transactionId}:mp`;
-  await checkpoint("response-write-intent", { costTransactionId: consumoMP.transactionId });
-  const responseCost = await aplicarConsumoMP(actor, consumoMP, { item: defenseItem });
+  consumoMP.transactionId = authorized?.paid ? authorized.costTransactionId : `${transactionId}:mp`;
+  await openAttempt({
+    itemId: defenseItem.id,
+    selectedCapability: eligibility.selectedCapability,
+    mode: eligibility.metadata.mode,
+    specialContext,
+    costTransactionId: consumoMP.transactionId,
+    durableRoll: executeRoll ? null : rollToData(defenderRoll),
+    executorUserId: game.user.id,
+    requestedByUserId: requestingUserId
+  });
+  await checkpoint("response-write-intent", {
+    costTransactionId: consumoMP.transactionId, cost: summarizeCost(consumoMP)
+  });
+  authority?.assert();
+  const responseCost = paidCost ?? await aplicarConsumoMP(actor, consumoMP, { item: defenseItem, authority });
   await checkpoint("response-cost", { costTransactionId: consumoMP.transactionId });
   if (!isPrimaryActiveGM()) throw new Error("Cambió el Primary GM; la respuesta requiere revisión.");
   if (executeRoll) {
     await checkpoint("response-roll-intent");
+    authority?.assert();
     const resolution = await resolverCompetencia({ actor, item: defenseItem,
       targetToken: { actor: initiatorActor }, paidConsumption: consumoMP,
       dharmaSpend, actionMode: declaredResponse?.mode ?? mode });
     defenderRoll = resolution?.resultadoCompetencia;
+    if (isValidRollData(defenderRoll)) onRoll(rollToData(defenderRoll));
   }
   if (!isValidRollData(defenderRoll)) throw new Error("No se pudo consolidar la tirada de respuesta.");
   await checkpoint("response-roll", { roll: rollToData(defenderRoll) });
   if (!isPrimaryActiveGM()) throw new Error("Cambió el Primary GM; la respuesta requiere revisión.");
-  await finalizeResolvedCompetenciaUse(actor, defenseItem, defenderRoll, { specialContext });
+  if (!authorized?.useFinalized) {
+    await finalizeResolvedCompetenciaUse(actor, defenseItem, defenderRoll, { specialContext });
+  }
   pendingAction.responseCostTransactionId = consumoMP.transactionId;
   pendingAction.responseActivationTransactionId = transactionId;
 
@@ -1559,9 +1728,9 @@ async function applyDefenseRollAuthoritative({
   pendingAction.updatedAt =
     Date.now();
 
-  await persistPendingAction(pendingAction);
+  await persistPendingAction(pendingAction, authority?.guarded);
   broadcastPendingAction(pendingAction);
-  await updateResolutionMessage(pendingAction);
+  await updateResolutionMessage(pendingAction, { authority });
 
   logger.info("OPPOSITION", "defense attached", {
     combatId: pendingAction.combatId,
@@ -1576,10 +1745,11 @@ async function applyDefenseRollAuthoritative({
   return await resolvePendingActionAuthoritative(
     pendingAction.id,
     {
-      requestingUserId, deferPresentation: true
+      requestingUserId, deferPresentation: true, authority
     }
   );
   } finally {
+    resolvingActions.delete(pendingAction.id);
     attachingDefenseActions.delete(pendingAction.id);
   }
 }
@@ -1773,12 +1943,37 @@ export async function attachDefenseRollForActor({
   );
 }
 
+async function completeOppositionTurn(pendingAction) {
+  const waitsForManualDamage = pendingAction.winnerResolutionResult === "damage" &&
+    pendingAction.damage?.available === true &&
+    pendingAction.damage?.mode === "enabled" &&
+    pendingAction.damage?.status === "available";
+  const waitsForReactionMovement =
+    pendingAction.reactionMovement?.status === "available";
+  if (!waitsForManualDamage && !waitsForReactionMovement) {
+    const sourceActor = pendingAction.sourceActorUuid
+      ? await fromUuid(pendingAction.sourceActorUuid)
+      : null;
+    if (sourceActor) {
+      try {
+        await completeResolvedTurnAction(sourceActor, {
+          resolutionId: pendingAction.id,
+          completionId: `opposition:${pendingAction.id}`
+        });
+      } catch (error) {
+        logger.error("TURN", "turn advance after opposition failed", { error });
+      }
+    }
+  }
+}
+
 export async function resolvePendingActionAuthoritative(
   pendingActionId,
   {
     requestingUserId = game.user?.id,
     transactionId = null,
-    deferPresentation = false
+    deferPresentation = false,
+    authority = null
   } = {}
 ) {
   if (!isPrimaryActiveGM()) {
@@ -1833,6 +2028,7 @@ export async function resolvePendingActionAuthoritative(
     if (!userCanControlActor(defenderActorForPermission, requestingUserId)) {
       throw new Error("El usuario no controla al actor defensor.");
     }
+    authority?.assert();
   } catch (error) {
     resolvingActions.delete(pendingActionId);
     throw error;
@@ -1963,7 +2159,7 @@ export async function resolvePendingActionAuthoritative(
     pendingAction.cancellationReason =
       error.message;
 
-    await persistPendingAction(pendingAction);
+    await persistPendingAction(pendingAction, authority?.guarded);
     broadcastPendingAction(pendingAction);
     await updateResolutionMessage(pendingAction);
 
@@ -1997,7 +2193,7 @@ export async function resolvePendingActionAuthoritative(
   pendingAction.updatedAt =
     pendingAction.resolvedAt;
 
-  await persistPendingAction(pendingAction);
+  await persistPendingAction(pendingAction, authority?.guarded);
   broadcastPendingAction(pendingAction);
 
   try {
@@ -2005,7 +2201,7 @@ export async function resolvePendingActionAuthoritative(
       pendingAction,
       result
     );
-    await persistPendingAction(pendingAction);
+    await persistPendingAction(pendingAction, authority?.guarded);
   } catch (error) {
     logger.error("OPPOSITION", "resolved action presentation failed", { error });
   }
@@ -2020,31 +2216,11 @@ export async function resolvePendingActionAuthoritative(
     reason: result.reason
   });
 
-  const waitsForManualDamage = pendingAction.winnerResolutionResult === "damage" &&
-    pendingAction.damage?.available === true &&
-    pendingAction.damage?.mode === "enabled" &&
-    pendingAction.damage?.status === "available";
-  const waitsForReactionMovement =
-    pendingAction.reactionMovement?.status === "available";
-  if (!waitsForManualDamage && !waitsForReactionMovement) {
-    const sourceActor = pendingAction.sourceActorUuid
-      ? await fromUuid(pendingAction.sourceActorUuid)
-      : null;
-    if (sourceActor) {
-      try {
-        await completeResolvedTurnAction(sourceActor, {
-          resolutionId: pendingAction.id,
-          completionId: `opposition:${pendingAction.id}`
-        });
-      } catch (error) {
-        logger.error("TURN", "turn advance after opposition failed", { error });
-      }
-    }
-  }
+  await completeOppositionTurn(pendingAction);
 
   resolvingActions.delete(pendingActionId);
 
-  await persistPendingAction(pendingAction);
+  await persistPendingAction(pendingAction, authority?.guarded);
 
   return {
     pendingAction,
@@ -2118,6 +2294,107 @@ export async function requestPendingActionsForActor(
     .filter(Boolean);
 }
 
+/**
+ * FG-H12 — Decisión del Primary GM sobre una respuesta interrumpida. La primera
+ * decisión persistida gana; repetirla devuelve la misma sin nuevos efectos.
+ */
+export async function decideResponseAttemptAuthoritative(pendingActionId, {
+  decision,
+  mpDecision = null,
+  costTransactionId = null,
+  generation = null,
+  previousAuthorityStopped = false,
+  reason = null,
+  requestingUserId = game.user?.id
+} = {}) {
+  if (!isPrimaryActiveGM() || requestingUserId !== game.user?.id) {
+    throw responseAttemptError("Sólo el Primary GM puede decidir sobre una respuesta interrumpida.", "NOT_PRIMARY_GM");
+  }
+  const authority = liveAuthorityScope();
+  await ensurePendingActionCache();
+  const pending = pendingActions.get(pendingActionId);
+  if (!pending) throw responseAttemptError("No existe la oposición.", "NO_PENDING_ACTION");
+  const combat = getRuntimeCombat(pending.combatId);
+  const responder = pending.targetActorUuid ? await fromUuid(pending.targetActorUuid) : null;
+  const decide = draft => {
+    const target = draft.pendingActions[pendingActionId];
+    const attempt = getOpenResponseAttempt(target, draft);
+    const item = responder?.items?.get?.(attempt?.itemId) ?? null;
+    return applyResponseDecision(draft, pendingActionId, {
+      decision, mpDecision, costTransactionId, generation, previousAuthorityStopped, reason, userId: game.user.id,
+      inFlight: isResponseInFlight(target, draft),
+      externalCost: isCostExternal(target, draft),
+      fallbackCost: item ? summarizeCost(calcularConsumoMP(responder, item)) : null
+    });
+  };
+  // Una repetición se responde desde lo persistido, sin volver a escribir.
+  const preview = decide(runtimeRepository.read(combat));
+  const applied = preview.replayed ? preview
+    : (await runtimeRepository.mutate(combat, decide, authority.guarded)).value;
+  reloadPendingAction(pending);
+
+  if (!applied.replayed) {
+    broadcastPendingAction(pending);
+    await updateResolutionMessage(pending, { authority });
+    logger.info("RECOVERY", "interrupted response decided", {
+      combatId: pending.combatId, pendingActionId, decision, outcome: applied.decision.outcome,
+      classification: applied.decision.classification, generation: applied.decision.generation
+    });
+  }
+  if (pending.status === "cancelled") {
+    const source = pending.sourceActorUuid ? await fromUuid(pending.sourceActorUuid) : null;
+    if (source) await closeDecidedTurn(() => completeResolvedTurnAction(source, {
+      resolutionId: pending.id, completionId: `opposition-cancelled:${pending.id}`
+    }));
+  } else if (applied.decision.outcome === "confirmed") {
+    await closeDecidedTurn(() => completeOppositionTurn(pending));
+  }
+  const attempt = getAuthorizedResponseAttempt(pending);
+  if (attempt?.durableRoll && pending.status === "waiting-defense") {
+    await attachDefenseRollAuthoritative({
+      pendingActionId, defenderActorUuid: pending.targetActorUuid, defenseItemId: attempt.itemId,
+      defenderRoll: attempt.durableRoll, specialContext: attempt.specialContext,
+      selectedCapability: attempt.selectedCapability, mode: attempt.mode,
+      requestingUserId: game.user.id, transactionId: `opposition.response-resume:${pendingActionId}:g${attempt.generation}`
+    });
+  }
+  return { decision: applied.decision, replayed: applied.replayed, pendingAction: serializePendingAction(pending) };
+}
+
+// La decisión ya es durable: un turno que no se pudo cerrar no la deshace.
+async function closeDecidedTurn(close) {
+  try { await close(); }
+  catch (error) { logger.warn("TURN", "turn not advanced after response decision", { error: error.message }); }
+}
+
+export async function decideResponseAttempt(pendingActionId, options = {}) {
+  if (!isPrimaryActiveGM()) {
+    throw responseAttemptError("Sólo el Primary GM puede decidir sobre una respuesta interrumpida.", "NOT_PRIMARY_GM");
+  }
+  return dispatchLocalOppositionCommand(
+    "opposition.response-decision",
+    createOperationId("opposition.response-decision", `${pendingActionId}:g${options.generation ?? "current"}`),
+    { ...options, pendingActionId, combatId: pendingActions.get(pendingActionId)?.combatId ?? game.combat?.id ?? null }
+  );
+}
+
+async function onResponseDecisionClick(event) {
+  event.preventDefault?.();
+  const button = event.currentTarget;
+  const { pendingActionId, decision, mpDecision, costTransactionId, generation, previousStopped } = button.dataset;
+  button.disabled = true;
+  try {
+    await decideResponseAttempt(pendingActionId, {
+      decision, mpDecision: mpDecision || null, costTransactionId: costTransactionId || null, generation: Number(generation),
+      previousAuthorityStopped: previousStopped === "true"
+    });
+  } catch (error) {
+    ui.notifications.warn(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 export async function clearPendingActionAuthoritative(
   pendingActionId,
   {
@@ -2148,6 +2425,7 @@ export async function clearPendingActionAuthoritative(
   if (pendingAction.status === "resolving") {
     throw new Error("No se puede cancelar una acción que está resolviéndose.");
   }
+  assertPendingActionCancellable(pendingActionId, requestingUserId);
 
   pendingAction.status =
     "cancelled";
@@ -2163,7 +2441,15 @@ export async function clearPendingActionAuthoritative(
 
   pendingAction.cancelTransactionId = transactionId ??
     createOperationId("opposition.cancel", pendingAction.id);
-  await persistPendingAction(pendingAction);
+  try {
+    // Dentro de la cola: una respuesta pudo abrirse mientras se cancelaba.
+    await persistPendingAction(pendingAction, {
+      writeGuard: () => assertPendingActionCancellable(pendingActionId, requestingUserId)
+    });
+  } catch (error) {
+    reloadPendingAction(pendingAction);
+    throw error;
+  }
   broadcastPendingAction(pendingAction);
   await updateResolutionMessage(pendingAction);
 
@@ -2344,6 +2630,15 @@ export function registerOppositionChatHandler() {
       button.addEventListener("click", onReactionMovementClick);
     });
   });
+  Hooks.on("renderChatMessage", (_message, html) => {
+    const selector = `[data-action="${RESPONSE_DECISION_ACTION}"]`;
+    const buttons = html?.querySelectorAll?.(selector) ?? html?.find?.(selector)?.toArray?.() ?? [];
+    Array.from(buttons).forEach(button => {
+      button.removeEventListener("click", onResponseDecisionClick);
+      if (isPrimaryActiveGM()) button.addEventListener("click", onResponseDecisionClick);
+      else button.remove();
+    });
+  });
 }
 
 export function listPendingActions() {
@@ -2517,6 +2812,7 @@ export function installMtrolActionsApi() {
     getReactionMovementForActor,
     completeReactionMovement,
     completeReactionMovementAuthoritative: completeReactionMovementAuthoritativeFacade,
+    decideResponseAttempt,
     clearPendingAction,
     clearPendingActionAuthoritative: clearPendingActionAuthoritativeFacade,
     listPendingActions,
@@ -2555,10 +2851,13 @@ configureActionDamageDependencies({
 });
 
 configureOppositionActionOperations({
+  assertPendingActionCancellable,
+  assertResponseGate: (pendingActionId, request) => assertResponseGate(getPendingAction(pendingActionId), request),
   attachDefenseRollAuthoritative,
   clearPendingActionAuthoritative,
   completeReactionMovementAuthoritative,
   createPendingActionAuthoritative,
+  decideResponseAttemptAuthoritative,
   declareOppositionResponseAuthoritative,
   getPendingAction,
   requestPendingActionsForActor,
