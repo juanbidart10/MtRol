@@ -74,6 +74,7 @@ export class TradeRuntimeRepository {
     this.maxRetries = Math.max(0, Math.trunc(Number(maxRetries) || 0));
     this.fallback = createDefaultTradeRuntime();
     this.queue = Promise.resolve();
+    this.transitionGuards = new Set();
     this.target = Object.freeze({ id: "trade-runtime", uuid: "World.mtrol.tradeRuntime" });
   }
 
@@ -99,6 +100,14 @@ export class TradeRuntimeRepository {
     return this.read();
   }
 
+  // R4 (P1-H5-06): condición de dominio vigente hasta la escritura efectiva.
+  // `guard(current, next)` es síncrona, corre en toda escritura (también las del
+  // ledger, que comparte repositorio) y lanza para impedirla. Devuelve la baja.
+  holdTransitionGuard(guard) {
+    this.transitionGuards.add(guard);
+    return () => this.transitionGuards.delete(guard);
+  }
+
   // TRADE-AUTH-01: con `writeGuard`/`authority` la escritura cruza
   // `persistAtBoundary`. Desde la lectura hasta `game.settings.set` todo es
   // síncrono: ningún `await` separa la comprobación de revisión, la guarda y la
@@ -117,6 +126,7 @@ export class TradeRuntimeRepository {
     }
     const next = normalizeTradeRuntime(nextRuntime);
     next.revision = current.revision + 1;
+    for (const guard of this.transitionGuards) guard(current, next);
     const payload = clone(next);
     return persistAtBoundary({ writeGuard, authority }, "tradeRuntime:settings.set", async () => {
       if (globalThis.game?.settings?.set) {

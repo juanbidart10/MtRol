@@ -1,6 +1,7 @@
 // TRADE-AUTH-01 R2 (P1-H5-02): una ejecución interrumpida sólo continúa si el
 // plan, la sesión durable y las reservas canónicas describen lo mismo. Puro: no
 // escribe ni corrige; la contradicción queda como está para revisión.
+import { getItemQuantity } from "../items/item-invariants.js";
 import { getReceiptFromRuntime } from "../runtime/receipt-store.js";
 
 export const TRADE_RESERVATION_MISMATCH = "TRADE_RESERVATION_MISMATCH";
@@ -12,20 +13,8 @@ export const EXECUTION_RESERVATION_STATES = Object.freeze({
   withoutEffects: Object.freeze(["COMMITTING", "RECOVERY_REQUIRED", "ROLLED_BACK"])
 });
 
-// P1-H5-04: qué demuestra el receipt durable de la ejecución. `succeeded` y
-// `withoutEffects` son evidencia positiva; cualquier otro caso no prueba nada.
 export const TRADE_EVIDENCE_INSUFFICIENT = "TRADE_EVIDENCE_INSUFFICIENT";
-
-export function executionEvidence(runtime, { sessionId, executionId, revision = null }) {
-  const receipt = getReceiptFromRuntime(runtime, executionId);
-  const { status, failureSafety, result } = receipt ?? {};
-  return {
-    exists: Boolean(receipt),
-    succeeded: status === "completed" && result?.ok === true && result.sessionId === sessionId &&
-      result.executionId === executionId && (revision === null || result.revision === revision),
-    withoutEffects: status === "failed" && ["rolled-back", "no-effects"].includes(failureSafety)
-  };
-}
+const TRADE_COMMAND = "trade.commit";
 
 export function insufficientEvidence(message, detail = null) {
   return Object.assign(new Error(message), { reasonCode: TRADE_EVIDENCE_INSUFFICIENT, detail });
@@ -118,4 +107,98 @@ export function assertExecutionCorrespondence(runtime, options) {
   error.reasonCode = TRADE_RESERVATION_MISMATCH;
   error.detail = detail;
   throw error;
+}
+
+// R4 (P1-H5-05/06): frontera terminal. Única definición de qué demuestra lo
+// durable sobre una ejecución; la usan el recovery y el store, y se vuelve a
+// evaluar en cada escritura que cierra la sesión o sus reservas.
+
+// Estar bajo la clave de la ejecución no identifica al receipt: su contenido
+// debe nombrar esa ejecución, sesión y revisión. Sin plan ni metadatos sólo la
+// forma canónica del executionId nombra sesión y revisión.
+function receiptIdentityMismatch(receipt, { sessionId, executionId, revision }) {
+  const plan = receipt.prepared?.plan ?? null;
+  const canonical = executionId === `trade:${sessionId}:${revision}`;
+  return firstDifference([
+    ["receipt.transactionId", executionId, receipt.transactionId],
+    ["receipt.command", TRADE_COMMAND, receipt.command],
+    ["receipt.sessionId", sessionId, receipt.sessionId ?? plan?.sessionId ?? (canonical ? sessionId : null)],
+    ["receipt.revision", revision, receipt.revision ?? plan?.revision ?? (canonical ? revision : null)],
+    ...(receipt.result ? [["result.transactionId", executionId, receipt.result.transactionId]] : [])
+  ]);
+}
+
+// outcome: "succeeded" | "withoutEffects" | "resumable" | null (no demuestra
+// nada). `expected` son las cantidades que cada Item de origen debe conservar
+// para dar por demostrado que no quedó ningún efecto.
+export function terminalEvidence(runtime, { sessionId, executionId }) {
+  const nothing = detail => ({ outcome: null, detail, expected: null, receipt: null });
+  const session = runtime?.sessions?.[sessionId];
+  if (!session) return nothing(mismatch("sessionId", sessionId, null));
+  const { revision } = session;
+  const baseline = session.execution?.sourceQuantities ?? null;
+  const receipt = getReceiptFromRuntime(runtime, executionId);
+
+  // El receipt se crea antes que cualquier efecto. Que falte sólo es compatible
+  // con una sesión que no llegó a revisión, y aun así lo confirman los Items.
+  if (!receipt) {
+    return session.state === "EXECUTING" && baseline
+      ? { outcome: "withoutEffects", detail: null, expected: baseline, receipt }
+      : nothing(mismatch("receipt", executionId, null));
+  }
+  const identity = receiptIdentityMismatch(receipt, { sessionId, executionId, revision });
+  if (identity) return nothing(identity);
+
+  const { status, failureSafety, result } = receipt;
+  const plan = receipt.prepared?.plan ?? null;
+  const effects = Object.keys(receipt.checkpoints ?? {}).length > 0;
+  const planned = plan?.entries?.map(entry => ({
+    actorUuid: entry.sourceActorUuid, itemUuid: entry.itemUuid, itemId: entry.itemId, quantity: entry.sourceQuantity
+  })) ?? null;
+
+  if (status === "completed") {
+    const difference = firstDifference([
+      ["result.ok", true, result?.ok],
+      ["result.sessionId", sessionId, result?.sessionId],
+      ["result.executionId", executionId, result?.executionId],
+      ["result.revision", revision, result?.revision]
+    ]) ?? (plan ? null : mismatch("plan", executionId, null));
+    return difference ? nothing(difference) : { outcome: "succeeded", detail: null, expected: null, receipt };
+  }
+  if (status === "failed") {
+    // Sólo se revierte lo que tuvo plan; su ausencia es pérdida de evidencia.
+    if (failureSafety === "rolled-back" && planned) {
+      return { outcome: "withoutEffects", detail: null, expected: planned, receipt };
+    }
+    if (failureSafety === "no-effects" && !effects && (planned ?? baseline)) {
+      return { outcome: "withoutEffects", detail: null, expected: planned ?? baseline, receipt };
+    }
+    return nothing(mismatch(planned ? "failureSafety" : "plan", "no-effects|rolled-back", failureSafety));
+  }
+  if (plan) return { outcome: "resumable", detail: null, expected: null, receipt };
+  // Interrumpida antes de preparar: el plan se persiste antes de aplicar.
+  if (["processing", "prepared"].includes(status) && !effects && baseline && session.state === "EXECUTING") {
+    return { outcome: "withoutEffects", detail: null, expected: baseline, receipt };
+  }
+  return nothing(mismatch("plan", executionId, status));
+}
+
+// Relee los Items vivos: null, o el primer efecto que sigue presente.
+export function findResidualEffect({ session, executionId, expected, receipt, actors }) {
+  const credited = new Set(Object.entries(receipt?.checkpoints ?? {})
+    .filter(([name]) => name.startsWith("credit:")).map(([, checkpoint]) => checkpoint?.itemId).filter(Boolean));
+  for (const { actorUuid } of Object.values(session.participants ?? {})) {
+    const actor = actors.get(actorUuid);
+    if (!actor) return mismatch("actor", actorUuid, null);
+    const credit = Array.from(actor.items ?? []).find(item =>
+      item.flags?.mtrol?.tradeTransfer?.executionId === executionId || credited.has(item.id));
+    if (credit) return mismatch("credit", null, credit.uuid ?? credit.id);
+  }
+  for (const source of expected) {
+    const item = Array.from(actors.get(source.actorUuid)?.items ?? []).find(candidate =>
+      candidate.uuid === source.itemUuid || (source.itemId && candidate.id === source.itemId));
+    const quantity = item ? getItemQuantity(item) : 0;
+    if (!(quantity >= source.quantity)) return mismatch("debit", source.quantity, quantity, source.itemUuid);
+  }
+  return null;
 }

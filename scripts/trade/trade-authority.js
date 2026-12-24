@@ -35,8 +35,8 @@ import {
 import {
   assertExecutionCorrespondence,
   EXECUTION_RESERVATION_STATES,
-  executionEvidence,
   insufficientEvidence,
+  terminalEvidence,
   TRADE_EVIDENCE_INSUFFICIENT,
   TRADE_RESERVATION_MISMATCH
 } from "./trade-execution-correspondence.js";
@@ -522,7 +522,6 @@ export async function executeTradeSessionAuthoritative(payload = {}, { authority
       throw new Error("El executionId ya fue utilizado con otro payload.");
     }
     if (["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) {
-      assertTransferSucceeded(session, executionId);
       const completed = await tradeSessionStore.completeSession({
         sessionId: session.id,
         authorityUserId: scope.context.authorityUserId,
@@ -574,14 +573,18 @@ export async function executeTradeSessionAuthoritative(payload = {}, { authority
   }
 }
 
-// Completar exige evidencia positiva: el receipt durable de esta ejecución, de
-// esta sesión y revisión, terminado con éxito.
-function assertTransferSucceeded(session, executionId) {
-  const evidence = executionEvidence(tradeRuntimeRepository.read(), {
-    sessionId: session.id, executionId, revision: session.revision
-  });
-  if (!evidence.succeeded) {
-    throw insufficientEvidence("El receipt no demuestra que el intercambio se haya transferido.");
+async function failProvenExecution(session, executionId, scope, error) {
+  try {
+    return await tradeSessionStore.failExecution({
+      sessionId: session.id,
+      authorityUserId: scope.context.authorityUserId,
+      executionId,
+      reason: `execution-rolled-back:${error.cause?.message ?? error.message}`,
+      operationId: `fail-${executionId}`
+    }, { authority: scope });
+  } catch (rejection) {
+    if (!REVIEW_REASONS.includes(rejection.reasonCode)) throw rejection;
+    return null;
   }
 }
 
@@ -602,7 +605,11 @@ async function runTradeExecution({ session, plan, executionId, revision, scope }
   } catch (error) {
     // Sin primacía no hay cierre local: la ejecución queda para el Primary vigente.
     if (isAuthorityLoss(error)) throw error;
-    if (error.transactionRolledBack !== true) {
+    // Revertida en memoria no alcanza: si lo durable no lo demuestra, a revisión.
+    const invalid = error.transactionRolledBack === true
+      ? await failProvenExecution(session, executionId, scope, error)
+      : null;
+    if (!invalid) {
       const recoveryRequired = await tradeSessionStore.markRecoveryRequired({
         sessionId: session.id,
         authorityUserId: scope.context.authorityUserId,
@@ -619,15 +626,6 @@ async function runTradeExecution({ session, plan, executionId, revision, scope }
       });
       throw error;
     }
-    const invalid = await tradeSessionStore.failExecution({
-      sessionId: session.id,
-      authorityUserId: scope.context.authorityUserId,
-      executionId,
-      reason: error.rollbackSucceeded
-        ? `execution-rolled-back:${error.cause?.message ?? error.message}`
-        : `execution-rollback-incomplete:${error.cause?.message ?? error.message}`,
-      operationId: `fail-${executionId}`
-    }, { authority: scope });
     tradeMovementLocks.releaseSession(invalid.id);
     publishTradeSession(invalid, { reason: "execution-failed" });
     auditEvent(invalid, "rollback", {
@@ -644,7 +642,6 @@ async function runTradeExecution({ session, plan, executionId, revision, scope }
     throw error;
   }
 
-  assertTransferSucceeded(session, executionId);
   const completed = await tradeSessionStore.completeSession({
     sessionId: session.id,
     authorityUserId: scope.context.authorityUserId,
@@ -692,26 +689,21 @@ function assertReservations(session, executionId, states) {
   assertExecutionCorrespondence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId, states });
 }
 
+// Lo durable decide el camino; la evidencia terminal la exige el store.
 async function recoverSession(session, executionId, scope) {
-  const { inProgress, applied, withoutEffects } = EXECUTION_RESERVATION_STATES;
-  const evidence = executionEvidence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId });
-  if (evidence.withoutEffects) {
-    assertReservations(session, executionId, withoutEffects);
-    await tradeTransferCoordinator.assertNoEffectsRemain(executionId);
-    return closeWithoutEffects(session, executionId, scope, "execution-rolled-back");
+  const { inProgress, applied } = EXECUTION_RESERVATION_STATES;
+  const { outcome, detail, receipt: durable } =
+    terminalEvidence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId });
+  if (outcome === "withoutEffects") {
+    return closeWithoutEffects(session, executionId, scope,
+      durable?.status === "failed" ? "execution-rolled-back" : "execution-interrupted-before-effects");
   }
-  if (!tradeTransferCoordinator.hasStarted(executionId)) {
-    if (session.state !== "EXECUTING") {
-      throw insufficientEvidence("La sesión en revisión no tiene un plan durable que permita terminarla o cerrarla.");
-    }
-    assertReservations(session, executionId, withoutEffects);
-    return closeWithoutEffects(session, executionId, scope, "execution-interrupted-before-effects");
+  if (!outcome) {
+    throw insufficientEvidence("Lo durable no demuestra cómo terminó el intercambio.", detail);
   }
-  assertReservations(session, executionId,
-    tradeTransferCoordinator.getReceipt(executionId)?.ok ? applied : inProgress);
+  assertReservations(session, executionId, outcome === "succeeded" || durable.result?.ok ? applied : inProgress);
   const receipt = await recoverInterruptedExecution(executionId, scope);
   assertReservations(session, executionId, applied);
-  assertTransferSucceeded(session, executionId);
   const completed = await tradeSessionStore.completeSession({
     sessionId: session.id,
     authorityUserId: scope.context.authorityUserId,
@@ -721,6 +713,26 @@ async function recoverSession(session, executionId, scope) {
   tradeMovementLocks.releaseSession(completed.id);
   publishTradeSession(completed, { reason: "execution-recovered" });
   await persistTerminalAudit(completed, { executionResult: receipt });
+}
+
+// Sin evidencia de cómo terminó, la sesión no sigue EXECUTING: queda retenida
+// con su capacidad hasta que alguien la revise.
+async function holdForReview(session, executionId, scope) {
+  if (session.state !== "EXECUTING") return;
+  try {
+    const held = await tradeSessionStore.markRecoveryRequired({
+      sessionId: session.id,
+      authorityUserId: scope.context.authorityUserId,
+      reasonCode: TRADE_EVIDENCE_INSUFFICIENT,
+      operationId: `review-${executionId}`
+    }, { authority: scope });
+    publishTradeSession(held, { reason: "execution-recovery-required" });
+  } catch (error) {
+    // Reservas incompatibles con la transición: se conserva todo como está.
+    logger.warn("RECOVERY", "trade session kept as is for review", {
+      tradeId: session.id, transactionId: executionId, reasonCode: error.reasonCode ?? null, error: error.message
+    });
+  }
 }
 
 // Los pases de una misma época no se solapan: el segundo se une al que está en
@@ -762,6 +774,8 @@ async function runRecoveryPass(scope) {
       if (!scope.holds()) return { recovered, required, authorityLost: true };
       const reasonCode = error.reasonCode ?? error.cause?.reasonCode ?? "TRADE_RECOVERY_REQUIRED";
       required.push(session.id);
+      if (reasonCode === TRADE_EVIDENCE_INSUFFICIENT) await holdForReview(session, executionId, scope);
+      if (!scope.holds()) return { recovered, required, authorityLost: true };
       if (REVIEW_REASONS.includes(reasonCode)) {
         reviews[session.id] = { executionId, reasonCode, detail: error.detail ?? null, at: Date.now() };
       } else retryable = true;

@@ -2,12 +2,19 @@
 
 ```
 TASK: TRADE-AUTH-01
-REVISION: R3
+REVISION: R4
 RIESGO: CRÍTICO (autoridad y persistencia)
 BASE_SHA: develop 1863e64
-HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; GREEN R3: commit siguiente)
+HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; GREEN R4: commit siguiente)
 STATUS: TRADE-AUTH-01_READY_FOR_QA (QA focalizada; no integrar antes)
 ```
+
+DELTA R4 (sobre 1b85c2a) · frontera terminal única
+- `terminalEvidence` (puro, en `trade-execution-correspondence.js`) es la única definición de qué demuestra lo durable: `succeeded`, `withoutEffects`, `resumable` o nada. La usan el recovery y el store. Reemplaza `executionEvidence`, `hasStarted`, `assertNoEffectsRemain` y `assertTransferSucceeded`.
+- P1-H5-05: el receipt debe nombrar su ejecución, command, sesión y revisión. `rolled-back` exige plan durable. `no-effects` no admite checkpoints. La falta de plan ya no prueba ausencia de efectos: se contrasta con `execution.sourceQuantities`, cantidades de origen que `beginExecution` guarda antes de cualquier efecto. El receipt lleva `sessionId` y `revision` desde que se crea.
+- P1-H5-06: `completeSession` y `failExecution` exigen la evidencia al entrar y la mantienen hasta la escritura efectiva. `TradeRuntimeRepository.holdTransitionGuard` la reevalúa, de forma síncrona, en la escritura que cambia las reservas y en la que cierra la sesión. El recovery, el camino vivo y las llamadas directas pasan por ahí. `reconcileAuthority` ya no termina ejecuciones pendientes.
+- Resultados: COMPLETED + COMMITTED, INVALID + ROLLED_BACK, o RECOVERY_REQUIRED con `recovery.reviews`. Una sesión EXECUTING sin evidencia suficiente pasa ahora a RECOVERY_REQUIRED. Una contradicción de reservas (P1-H5-02) conserva su comportamiento.
+- Revertido en vivo sin que el receipt lo registre: revisión, no INVALID.
 
 DELTA R3 (sobre 626f845)
 - P1-H5-04: el receipt durable decide el cierre en EXECUTING y en RECOVERY_REQUIRED (`executionEvidence`). `completeSession` exige éxito demostrado para esa sesión, ejecución y revisión, y el store rechaza completar si existe un receipt sin éxito.
@@ -34,7 +41,8 @@ CAMBIOS NECESARIOS PARA LA RECUPERACIÓN (revisar con atención)
 - Antes, un relevo no disparaba el recovery Trade: sólo corría al recargar.
 
 TESTS
-- R3: 13 casos nuevos en `tests/trade-auth-h5.test.mjs` (57 en total); 9 fallan con el código de R2. Los otros 4 son el control EXECUTING y el positivo. El GREEN corrige además un dato del fixture de R3-04b.
+- R4: 56 casos nuevos en `tests/trade-auth-h5.test.mjs` (113 en total): estado x receipt x identidad x plan x inventario x camino. En el RED fallan 52, dos de ellos de R3 (R3-04b EXECUTING exige ahora RECOVERY_REQUIRED). `trade-offer-capacity-adoption-2b-r3` cerraba dos ejecuciones sin receipt; ahora lo persiste y además prueba el rechazo.
+- R3: 13 casos (57 en total); 9 fallan con el código de R2. Los otros 4 son el control EXECUTING y el positivo. El GREEN corrige además un dato del fixture de R3-04b.
 - R2: 22 casos (44 en total). En el commit RED fallan 20 de 21; el que ya pasaba es R2-03c. R2-01e se agregó con el GREEN.
 - R1: 22 casos. Contra el código de develop fallan 18; pasan R2, T3b, T5 y K1.
 - Tests existentes tocados: `phase6-architecture-guardrails` (clasifica `liveExecutionScopes`) y `trade-socket-phase2` (la aserción de `receiptTarget` ahora exige el scope durable ligado a la autoridad del comando).
@@ -44,11 +52,14 @@ DEPENDENCIAS
 - #21: conflicto textual en `trade-transfer-service.js`. Resolución: se conservan identidad, fidelidad y restitución probada de #21; se agregan `authority` en cada compensación, el checkpoint `rollback` y `beforeEffect`. `mutations` y el rechazo del crédito v2 ausente usan `confirmed(...)`.
 - Composición triple R2, local y sin integrar: develop `ce36883` + #24 `9f2fa59` + #21 `548db17` + este PR + delta P2-INT-01. Suite completa 2580: 2579 PASS, 0 FAIL, 1 SKIP. Con scope, los marcadores legados de #24 quedan inertes y su inventario exacto no cambia.
 - Composición triple R3: la misma resolución, con #24 `cd57739` y este PR en R3. Resultado en la entrega del PR.
+- Composición triple R4: develop `ce36883` + #24 `cd57739` + #21 `548db17` + este PR en R4. Único conflicto adicional: `trade-runtime-repository.js` (se conservan `holdTransitionGuard` y el `write` de #24). Suite completa 2649: 2648 PASS, 0 FAIL, 1 SKIP.
 
 RISKS
 - Fencing local + recovery durable: sin CAS ni fencing de servidor. Una escritura ya enviada antes del relevo no se cancela.
 - Reservas y sesión se escriben en dos pasos. Un relevo justo entre ambos deja el estado de una caída: si cambiaba la cantidad ofertada, o al pasar de READY a EXECUTING, la regla G0 pone el Item en cuarentena (no se pierde ni duplica, pero requiere intervención). No se cambió esa regla.
 - Una sesión en RECOVERY_REQUIRED con un débito total pendiente no puede terminar sola: el ledger sólo autoriza ese borrado en COMMITTING (regla previa). Queda en revisión.
+- La evidencia es conservadora: si el dueño cambió por su cuenta el Item antes de que el recovery libere la capacidad, la sesión queda en revisión. Lo mismo ocurre con una ejecución iniciada por una versión anterior sin `sourceQuantities` y sin plan. No hay todavía una acción de GM para resolver una revisión.
+- Reservas y sesión siguen siendo dos escrituras. Liberada la capacidad, el cierre de la sesión ya no relee los Items, porque su dueño puede usarlos. Si hay una caída justo entre ambas, el próximo pase sí los relee.
 - Runtime Foundry pendiente: U1–U6 con dos GM. U4 incluye ahora el cierre posterior al rollback con la sesión en revisión: el GM relevado no compensa y el vigente cierra INVALID, reservas ROLLED_BACK e inventario inicial, nunca COMPLETED; repetir la reconexión no cambia nada.
 
 NEXT: QA focalizada de Codex sobre el HEAD del PR.

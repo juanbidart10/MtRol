@@ -1,6 +1,12 @@
 import { AuthorityBoundaryError } from "../core/authority-service.js";
 import { AuthorityScope, liveAuthorityScope } from "../runtime/authority-boundary.js";
-import { executionEvidence, insufficientEvidence } from "./trade-execution-correspondence.js";
+import {
+  assertExecutionCorrespondence,
+  EXECUTION_RESERVATION_STATES,
+  findResidualEffect,
+  insufficientEvidence,
+  terminalEvidence
+} from "./trade-execution-correspondence.js";
 
 export const TRADE_SESSION_STATES = Object.freeze({
   REQUESTED: "REQUESTED",
@@ -25,6 +31,12 @@ const ACTIVE_STATES = new Set([
   TRADE_SESSION_STATES.READY,
   TRADE_SESSION_STATES.EXECUTING,
   TRADE_SESSION_STATES.PAUSED,
+  TRADE_SESSION_STATES.RECOVERY_REQUIRED
+]);
+
+// Sólo salen de estos estados con evidencia terminal demostrada.
+const EXECUTION_STATES = Object.freeze([
+  TRADE_SESSION_STATES.EXECUTING,
   TRADE_SESSION_STATES.RECOVERY_REQUIRED
 ]);
 
@@ -242,6 +254,7 @@ export class TradeSessionStore {
     now = defaultNow,
     resolveRealQuantity = null,
     resolveOfferItem = null,
+    resolveActor = actorUuid => globalThis.fromUuid?.(actorUuid) ?? null,
     onSessionCreated = null,
     repository = null,
     reservationLedger = null,
@@ -251,6 +264,7 @@ export class TradeSessionStore {
     this.now = now;
     this.resolveRealQuantity = resolveRealQuantity;
     this.resolveOfferItem = resolveOfferItem;
+    this.resolveActor = resolveActor;
     this.onSessionCreated = onSessionCreated;
     this.repository = repository;
     this.reservationLedger = reservationLedger;
@@ -265,6 +279,8 @@ export class TradeSessionStore {
     this.sourceAuthority = { gmUserId: null, epoch: null };
     this.ownAuthority = null;
     this.mutationQueue = Promise.resolve();
+    // Baja de la guarda terminal de la orden en curso; la cola admite una.
+    this.releaseTerminalProof = null;
   }
 
   hydrateRuntime(runtime = {}) {
@@ -787,6 +803,7 @@ export class TradeSessionStore {
       });
       if (!bothCurrent) throw new Error("Ambos participantes deben confirmar la revisión vigente.");
 
+      const sourceQuantities = await this.#readSourceQuantities(session);
       await this.#transitionCanonicalCapacity(session, "COMMITTING", operationId, {
         executionId: normalizeRequiredString(executionId, "executionId")
       }, scope);
@@ -797,6 +814,7 @@ export class TradeSessionStore {
         revision: session.revision,
         status: TRADE_SESSION_STATES.EXECUTING,
         startedAt: session.updatedAt,
+        sourceQuantities,
         completedAt: null,
         failedAt: null,
         failureReason: null
@@ -819,11 +837,7 @@ export class TradeSessionStore {
       if (session.execution?.executionId !== String(executionId ?? "")) {
         throw new Error("El executionId no corresponde a la ejecución activa.");
       }
-      // Un receipt que no terminó con éxito nunca confirma reservas.
-      const evidence = this.#executionEvidence(session, executionId);
-      if (evidence?.exists && !evidence.succeeded) {
-        throw insufficientEvidence("El receipt no demuestra que el intercambio se haya transferido.");
-      }
+      await this.#holdTerminalProof(session, "succeeded");
       await this.#transitionCanonicalCapacity(session, "COMMITTED", operationId, {
         executionId: String(executionId)
       }, scope);
@@ -848,11 +862,7 @@ export class TradeSessionStore {
       if (session.execution?.executionId !== String(executionId ?? "")) {
         throw new Error("El executionId no corresponde a la ejecución activa.");
       }
-      // Desde revisión sólo se cierra con un receipt terminal sin efectos.
-      if (session.state === TRADE_SESSION_STATES.RECOVERY_REQUIRED &&
-          !this.#executionEvidence(session, executionId)?.withoutEffects) {
-        throw insufficientEvidence("Falta evidencia de que el intercambio no dejó efectos.");
-      }
+      await this.#holdTerminalProof(session, "withoutEffects");
       await this.#transitionCanonicalCapacity(session, "ROLLED_BACK", operationId, {
         executionId: String(executionId), reason: String(reason ?? "execution-failed")
       }, scope);
@@ -974,6 +984,8 @@ export class TradeSessionStore {
     const invalidated = [];
     for (const session of this.sessions.values()) {
       if (!ACTIVE_STATES.has(session.state)) continue;
+      // Una ejecución pendiente sólo termina por la frontera terminal.
+      if (this.repository && EXECUTION_STATES.includes(session.state)) continue;
       this.#finishSession(session, TRADE_SESSION_STATES.INVALID, reason);
       invalidated.push(session.toObject());
     }
@@ -1069,6 +1081,9 @@ export class TradeSessionStore {
       } catch (error) {
         this.hydrateRuntime(before);
         throw error;
+      } finally {
+        this.releaseTerminalProof?.();
+        this.releaseTerminalProof = null;
       }
     });
   }
@@ -1084,10 +1099,64 @@ export class TradeSessionStore {
     return participant;
   }
 
-  #executionEvidence(session, executionId) {
-    if (!this.repository) return null;
-    return executionEvidence(this.repository.read(), {
-      sessionId: session.id, executionId: String(executionId), revision: session.revision
+  // Cantidades de origen antes de cualquier efecto: demuestran que no los hubo
+  // cuando la ejecución se interrumpe antes de guardar su plan.
+  async #readSourceQuantities(session) {
+    if (!this.repository || typeof this.resolveRealQuantity !== "function") return null;
+    const quantities = [];
+    for (const { actorUuid, itemUuid, itemId } of session.reservations) {
+      quantities.push({
+        actorUuid, itemUuid, itemId,
+        quantity: Number(await this.resolveRealQuantity({ actorUuid, itemUuid, itemId }))
+      });
+    }
+    return quantities;
+  }
+
+  // R4 (P1-H5-05/06): frontera terminal única. Exige la evidencia ahora y la
+  // mantiene hasta la escritura efectiva de las reservas y de la sesión, sea
+  // cual sea quien llame. Los Items se releen al liberar la capacidad; una vez
+  // liberada, sus dueños pueden cambiarlos. `#runIdempotent` da la baja.
+  // Sin repositorio no hay registro durable que demostrar: store en memoria.
+  async #holdTerminalProof(session, outcome) {
+    if (!this.repository) {
+      if (outcome === "withoutEffects" && session.state === TRADE_SESSION_STATES.RECOVERY_REQUIRED) {
+        throw insufficientEvidence("Falta evidencia de que el intercambio no dejó efectos.");
+      }
+      return;
+    }
+    const { id: sessionId, execution: { executionId } } = session;
+    const succeeded = outcome === "succeeded";
+    const targetState = succeeded ? "COMMITTED" : "ROLLED_BACK";
+    const states = succeeded ? EXECUTION_RESERVATION_STATES.applied : EXECUTION_RESERVATION_STATES.withoutEffects;
+    const actors = new Map();
+    if (!succeeded) {
+      for (const { actorUuid } of Object.values(session.participants)) {
+        actors.set(actorUuid, await this.resolveActor(actorUuid));
+      }
+    }
+    const prove = (runtime, { items }) => {
+      const evidence = terminalEvidence(runtime, { sessionId, executionId });
+      if (evidence.outcome !== outcome) {
+        throw insufficientEvidence(succeeded
+          ? "El receipt no demuestra que el intercambio se haya transferido."
+          : "Falta evidencia de que el intercambio no dejó efectos.", evidence.detail);
+      }
+      assertExecutionCorrespondence(runtime, { sessionId, executionId, states });
+      const residual = succeeded || !items ? null : findResidualEffect({ session, executionId, actors, ...evidence });
+      if (residual) throw insufficientEvidence("El inventario contradice que el intercambio se haya revertido.", residual);
+    };
+    prove(this.repository.read(), { items: true });
+
+    let released = false;
+    this.releaseTerminalProof = this.repository.holdTransitionGuard((current, next) => {
+      const releases = Object.values(next.reservations).some(record =>
+        record.domain === "trade" && record.evidence?.sessionId === sessionId &&
+        record.state === targetState && current.reservations[record.operationId]?.state !== targetState);
+      const closes = Boolean(current.sessions[sessionId]) && !next.sessions[sessionId];
+      if (!releases && !closes) return;
+      prove(current, { items: !released });
+      released ||= releases;
     });
   }
 
