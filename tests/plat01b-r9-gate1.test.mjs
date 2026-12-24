@@ -94,3 +94,18 @@ test("R9-12 [N] contexto ajeno: combatId de los clientes de M1 distinto del bind
   for (const r of rowsOf(e, "MOVE", "M1")) r.combatId = "COMBAT999999999";
   rejected(gate(e), "SPEND_CONTEXT_MISMATCH");
 });
+
+// ---------- R10 (Dirección, PR #12 comentario 8042113623): A-R9-P1-01 ----------
+// binding.targetId del mover debe ser el target efectivo de P1 en B_HIDDEN, M1–M3, VIS_CUTOFF e instrumentación.
+test("R10-01 [R] binding.targetId del mover sustituido por el target del Primary → no READY (MOVER_TARGET_MISMATCH)", async () => {
+  const e = await base();
+  const f = find(e, "F_BASELINE", "F");
+  f.value.binding.targetId = f.target.targetId;
+  rejected(gate(e), "MOVER_TARGET_MISMATCH");
+});
+
+test("R10-02 [R] binding.targetId del mover = alien → no READY (MOVER_TARGET_MISMATCH)", async () => {
+  const e = await base();
+  find(e, "F_BASELINE", "F").value.binding.targetId = "alien";
+  rejected(gate(e), "MOVER_TARGET_MISMATCH");
+});
