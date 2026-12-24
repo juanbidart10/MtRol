@@ -21,7 +21,11 @@ import {
 
 import {
   mtrolCreateRollMessage,
-  mtrolPrepareChatRolls
+  mtrolPrepareChatRolls,
+  mtrolRestoreRoll,
+  mtrolRestoreRolls,
+  mtrolSerializeRoll,
+  mtrolSerializeRolls
 } from "../rolls/chat-rolls.js";
 
 import {
@@ -29,7 +33,8 @@ import {
   requestPrimaryGM,
   SOCKET_TIMEOUT_REASON_CODE
 } from "../core/socket-requests.js";
-import { transactionCoordinator } from "../runtime/runtime-foundation.js";
+import { runtimeRepository, transactionCoordinator } from "../runtime/runtime-foundation.js";
+import { encodeReceiptKey } from "../runtime/receipt-store.js";
 import {
   authoritativeWrite,
   isAuthorityLoss,
@@ -52,6 +57,10 @@ import {
   getCombatantForActor,
   getTurnContext
 } from "../combat/turn-system.js";
+import { MTROL_TURN_ADVANCE_FLAG } from "../combat/turn-state.js";
+import { readCombatantFlag, writeCombatantFlag } from "../combat/turn-state-repository.js";
+import { isTurnAdvanceInFlight } from "../combat/turn-advance-service.js";
+import { convergeDeathState } from "../states/death-engine.js";
 import { logger } from "../utils/logger.js";
 
 import { createEffectContext } from "../effects/effect-context.js";
@@ -70,6 +79,22 @@ import {
   MTROL_BODY_ROLL_TABLE,
   MTROL_BODY_SLOT_LABELS
 } from "../constants/body-slots.js";
+
+import {
+  buildDamageExecution,
+  classifyDamageOrigin,
+  classifyDamageTurn,
+  DAMAGE_EXECUTION_VERSION,
+  DAMAGE_OPERATION_ORIGIN,
+  DamageExecutionScope,
+  damageOperationIdOf,
+  ensureDamageExecutionRegistry,
+  isUsableDamageRoll,
+  needsDamageExecutionRegistry,
+  reviewDamageReceipt,
+  turnSignatureOf
+} from "./damage-execution.js";
+import { closeCost, costEvidence, hasReceiptEntry } from "./response-attempt.js";
 
 const RESOLVED_DAMAGE_ACTION =
   "mtrol-resolved-damage";
@@ -120,9 +145,7 @@ export function configureResolvedDamageDiceOptions(options = null) {
 }
 
 export function getDamageOperationId(pendingAction) {
-  if (!pendingAction?.id) return null;
-  return pendingAction.damage?.transactionId ??
-    `damage:${pendingAction.id}:${pendingAction.damage?.id ?? "1"}`;
+  return damageOperationIdOf(pendingAction);
 }
 
 function damageOperationError(message, reasonCode, extra = {}) {
@@ -247,10 +270,10 @@ function validateUserCanExecuteDamage(actor, userId) {
   throw new Error("No tenes permisos para ejecutar este dano.");
 }
 
-// R7: con `authority` (cierre MP) cada publicación es una frontera efectiva:
-// persistencia del PendingAction (validada también dentro de la cola del runtime),
-// difusión y tarjeta. Una pérdida de autoridad no se traga: detiene el cierre.
-// Sin `authority`: contrato previo (ejecución de daño, fuera del alcance R7).
+// R7: cada publicación es una frontera efectiva: persistencia del PendingAction
+// (validada también dentro de la cola del runtime), difusión y tarjeta. Una
+// pérdida de autoridad no se traga: detiene la operación.
+// FORGE-01 E1: la ejecución y la reconciliación también exigen `authority`.
 async function publishPendingDamageState(pendingAction, { authority = null } = {}) {
   if (pendingAction.damage?.id) {
     const others = Array.from(pendingAction.damageEntitlements ?? [])
@@ -263,20 +286,21 @@ async function publishPendingDamageState(pendingAction, { authority = null } = {
       Number(pendingAction.updatedAt ?? 0) + 1
     );
 
-  if (authority) {
-    await authoritativeWrite(authority, "pendingAction:runtime",
-      () => actions().persistPendingActionRuntime(pendingAction, { authority }));
-    await authoritativeWrite(authority, "pendingAction:broadcast",
-      () => actions().broadcastPendingAction(pendingAction));
-  } else {
-    await actions().persistPendingActionRuntime(pendingAction);
-    actions().broadcastPendingAction(pendingAction);
+  await authoritativeWrite(authority, "pendingAction:runtime",
+    () => actions().persistPendingActionRuntime(pendingAction, { authority }));
+  if (authority instanceof DamageExecutionScope) {
+    authority.expect(pendingAction.damage.status, {
+      transactionId: pendingAction.damage.transactionId ?? null,
+      executorUserId: pendingAction.damage.executorUserId ?? null
+    });
   }
+  await authoritativeWrite(authority, "pendingAction:broadcast",
+    () => actions().broadcastPendingAction(pendingAction));
 
   try {
-    await actions().updateResolutionMessage(pendingAction, authority ? { authority } : undefined);
+    await actions().updateResolutionMessage(pendingAction, { authority });
   } catch (error) {
-    if (authority && isAuthorityLoss(error)) throw error;
+    if (isAuthorityLoss(error)) throw error;
     logger.warn("DAMAGE", "resolved damage presentation update failed", {
       pendingActionId: pendingAction.id,
       transactionId: pendingAction.damage?.transactionId ?? null,
@@ -285,6 +309,305 @@ async function publishPendingDamageState(pendingAction, { authority = null } = {
       error: error.message
     });
   }
+}
+
+// ---- FORGE-01 E1: autoridad y evidencia de la ejecución (contrato §7.6) ----
+
+function damageCombat(pendingAction) {
+  return runtimeRepository.resolveCombat(pendingAction?.combatId ?? null);
+}
+
+// Lectura directa del estado persistido: se consulta antes de cada escritura.
+function readPersistedDamage(pendingAction) {
+  const combat = damageCombat(pendingAction);
+  const runtime = combat?.flags?.mtrol?.runtime ?? combat?.getFlag?.("mtrol", "runtime") ?? null;
+  return runtime?.pendingActions?.[pendingAction.id]?.damage ?? null;
+}
+
+function openDamageScope(pendingAction, base) {
+  const { damage, id, combatId } = pendingAction;
+  return new DamageExecutionScope(base, {
+    readDamage: () => readPersistedDamage({ id, combatId }),
+    expected: damage.status,
+    transactionId: damage.transactionId ?? null,
+    executorUserId: damage.executorUserId ?? null
+  });
+}
+
+/** Guarda `execution` sin difundir ni tocar la tarjeta: es evidencia, no estado visible. */
+async function persistDamageExecution(pendingAction, damage, authority) {
+  pendingAction.damage = damage;
+  await authoritativeWrite(authority, "pendingAction:damage-execution",
+    () => actions().persistPendingActionRuntime(pendingAction, { authority }));
+}
+
+async function ensureExecutionRegistry(pendingAction, authority) {
+  const combat = damageCombat(pendingAction);
+  if (!combat || !needsDamageExecutionRegistry(runtimeRepository.read(combat))) return;
+  await authoritativeWrite(authority, "runtime:damage-execution-registry",
+    () => runtimeRepository.mutate(combat, ensureDamageExecutionRegistry, { ...authority.guarded, authority }));
+}
+
+/** Turno que corresponde cerrar, fijado antes de cualquier efecto. */
+function captureDamageTurn(pendingAction) {
+  const context = getTurnContext(damageCombat(pendingAction));
+  const target = {
+    combatId: context.combatId,
+    round: context.round,
+    turn: context.turn,
+    combatantId: context.combatant?.id ?? null
+  };
+  return {
+    applicable: Boolean(context.combat && context.actor && context.actor.uuid === pendingAction.sourceActorUuid),
+    ...target,
+    signature: turnSignatureOf(target),
+    completionId: `damage:${pendingAction.id}`
+  };
+}
+
+function damageDiceOptions(authority) {
+  const options = resolvedDamageDiceOptions ?? {};
+  const wait = options.sleep ?? defaultReconcileSleep;
+  return {
+    ...options,
+    // La cadena crítica conserva sus pausas; al terminar cada una se revalida,
+    // justo antes de tirar el dado siguiente.
+    sleep: async ms => {
+      await wait(ms);
+      authority.assert();
+    }
+  };
+}
+
+function listCombatants(combat) {
+  const source = combat?.combatants ?? combat?.turns ?? [];
+  return Array.from(source.values?.() ?? source);
+}
+
+function reviewDamageTurn(pendingAction) {
+  const turn = pendingAction.damage?.execution?.turn ?? null;
+  const combat = turn?.combatId ? game.combats?.get?.(turn.combatId) ?? damageCombat(pendingAction) : damageCombat(pendingAction);
+  const combatant = listCombatants(combat).find(entry => entry?.id === turn?.combatantId) ?? null;
+  const context = getTurnContext(combat);
+  return {
+    combat,
+    combatant,
+    ...classifyDamageTurn({
+      turn,
+      mark: combatant ? readCombatantFlag(combatant, MTROL_TURN_ADVANCE_FLAG) : null,
+      currentSignature: context.combat
+        ? turnSignatureOf({ ...context, combatantId: context.combatant?.id ?? null }) : null
+    })
+  };
+}
+
+async function markDamageTurn(pendingAction, turnClose, authority) {
+  const { damage } = pendingAction;
+  damage.execution = {
+    ...damage.execution,
+    turnClose: { reason: null, decision: null, decidedByUserId: null, decidedAt: null, at: Date.now(), ...turnClose }
+  };
+  if (turnClose.state === "review") {
+    logger.warn("TURN", "turn advance after damage requires GM review", {
+      transactionId: damage.transactionId ?? null,
+      pendingActionId: pendingAction.id,
+      reasonCode: "DAMAGE_TURN_REVIEW",
+      reason: turnClose.reason
+    });
+  }
+  await publishPendingDamageState(pendingAction, { authority });
+}
+
+/**
+ * Cierra el turno de un daño ya completado: como mucho un avance. Ante un avance
+ * incierto no se vuelve a enviar; queda para que lo confirme el GM. Un fallo acá
+ * no cambia el daño.
+ */
+async function closeDamageTurn(pendingAction, { authority }) {
+  try {
+    if (pendingAction.damage?.execution?.turnClose) return;
+    const review = reviewDamageTurn(pendingAction);
+    if (review.action === "review") {
+      // Otro cierre de este cliente está avanzando ese mismo turno.
+      if (isTurnAdvanceInFlight(pendingAction.damage.execution?.turn?.signature)) return;
+      await markDamageTurn(pendingAction, { state: "review", reason: review.reason }, authority);
+      return;
+    }
+    if (review.action !== "advance") return;
+    const turnActor = await fromUuid(pendingAction.sourceActorUuid);
+    let outcome;
+    try {
+      outcome = await authoritativeWrite(authority, "turn:complete-resolved-action", () => completeResolvedTurnAction(turnActor, {
+        resolutionId: pendingAction.id,
+        completionId: `damage:${pendingAction.id}`
+      }, { authority, combat: review.combat, keepMarkIfSent: true }));
+    } catch (error) {
+      if (authority.holds() && reviewDamageTurn(pendingAction).action === "review") {
+        await markDamageTurn(pendingAction, { state: "review", reason: "turn-advance-unconfirmed" }, authority);
+      }
+      throw error;
+    }
+    // Queda movimiento u otra resolución: ese flujo cierra el turno.
+    if (outcome?.pending) await markDamageTurn(pendingAction, { state: "deferred", reason: outcome.reason ?? "other-resolutions-pending" }, authority);
+  } catch (turnError) {
+    logger.error("TURN", "turn advance after resolved damage failed", {
+      transactionId: pendingAction.damage?.transactionId ?? null,
+      pendingActionId: pendingAction.id,
+      actorUuid: pendingAction.sourceActorUuid ?? null,
+      reasonCode: turnError.reasonCode ?? "TURN_ADVANCE_FAILED",
+      error: turnError.message
+    });
+    if (isAuthorityLoss(turnError) || !authority.holds()) restoreDamageView(pendingAction);
+  }
+}
+
+function restoreDamageView(pendingAction) {
+  actions().restorePendingActionFromRuntime?.(pendingAction.id, pendingAction.combatId ?? null);
+}
+
+const TURN_DECISIONS = Object.freeze(["advanced", "not-advanced"]);
+
+/**
+ * El Primary GM confirma si el turno avanzó. No reabre el daño ni avanza por su
+ * cuenta: si no avanzó, libera la marca y el turno se cierra a mano.
+ */
+export async function resolveDamageTurnReviewAuthoritative(pendingActionId, {
+  decision,
+  requestingUserId = game.user?.id,
+  authority: inheritedAuthority = null
+} = {}) {
+  if (!TURN_DECISIONS.includes(decision)) {
+    throw damageOperationError("Decisión inválida: usar \"advanced\" o \"not-advanced\".", "DAMAGE_TURN_DECISION_INVALID");
+  }
+  if (!isPrimaryActiveGM() || game.users?.get?.(requestingUserId)?.isGM !== true) {
+    throw damageOperationError("Sólo el GM puede confirmar el avance del turno.", "NOT_PRIMARY_GM");
+  }
+  const pendingAction = actions().getPendingAction(pendingActionId);
+  const turnClose = pendingAction?.damage?.execution?.turnClose ?? null;
+  if (!["review", "decided"].includes(turnClose?.state)) {
+    throw damageOperationError("El turno de este daño no está en revisión.", "DAMAGE_TURN_NOT_IN_REVIEW");
+  }
+  if (turnClose.decision && turnClose.decision !== decision) {
+    throw damageOperationError("Ya hay otra decisión registrada para este turno.", "DAMAGE_TURN_DECISION_CONFLICT");
+  }
+  const authority = openDamageScope(pendingAction, inheritedAuthority ?? liveAuthorityScope());
+  try {
+    if (!turnClose.decision) {
+      await markDamageTurn(pendingAction, {
+        ...turnClose, state: "decided", decision, decidedByUserId: requestingUserId, decidedAt: Date.now()
+      }, authority);
+    }
+    // La decisión se guarda primero: repetirla termina de aplicar la marca.
+    const { combatant, action, reason } = reviewDamageTurn(pendingAction);
+    if (action === "review" && reason !== "turn-target-missing") {
+      const { signature, completionId } = pendingAction.damage.execution.turn;
+      await authoritativeWrite(authority, "turnAdvance:gm-decision", () => writeCombatantFlag(combatant, MTROL_TURN_ADVANCE_FLAG,
+        decision === "advanced" ? { signature, status: "complete", reason: "gm-decision", completionId, advancedAt: Date.now() } : null));
+    }
+    return pendingAction;
+  } catch (error) {
+    if (isAuthorityLoss(error) || !authority.holds()) restoreDamageView(pendingAction);
+    throw error;
+  }
+}
+
+/**
+ * Evidencia del débito de una ejecución nueva. La intención es
+ * `additionalCostTransactionId`: con ella y sin recibo legible, es ambiguo.
+ */
+function readDamageCost(pendingAction, actor) {
+  const transactionId = pendingAction.damage?.additionalCostTransactionId ?? null;
+  if (!transactionId) return { state: "none", issue: null };
+  let readError = null;
+  for (const scope of damageReceiptScopes(pendingAction, actor)) {
+    try {
+      const { store, target } = transactionCoordinator.resolveStore(scope);
+      const { repository, target: owner } = store.resolve(target);
+      const runtime = repository.read(owner);
+      if (hasReceiptEntry(runtime, transactionId)) {
+        return costEvidence(runtime, transactionId, pendingAction.damage.sourceActorUuid);
+      }
+    } catch (error) {
+      readError ??= error;
+    }
+  }
+  return readError ? { state: "unreadable", issue: "unreadable" } : { state: "ambiguous", issue: "missing" };
+}
+
+/** Todo lo que consta de la operación. Sólo lee. */
+async function collectDamageEvidence(pendingAction) {
+  const { damage } = pendingAction;
+  const [source, target] = await Promise.all([damage.sourceActorUuid, damage.targetActorUuid]
+    .map(uuid => uuid ? fromUuid(uuid) : null));
+  const roll = isUsableDamageRoll(damage.execution?.roll) ? damage.execution.roll : null;
+  const receipt = readDamageApplyReceipt(pendingAction, target, damage.transactionId);
+  const review = reviewDamageReceipt(receipt, { transactionId: damage.transactionId, targetActorUuid: damage.targetActorUuid });
+  const destinyDue = roll ? roll.dharma > 0 || roll.karma > 0 : null;
+  const destinyReceipt = destinyDue && source
+    ? readDamageApplyReceipt(pendingAction, source, `${damage.transactionId}:destiny`) : null;
+  const destiny = destinyDue === null ? "unknown" : !destinyDue ? "not-applicable"
+    : destinyReceipt?.command === "resource.destiny-adjust" && destinyReceipt.status === "completed" &&
+      destinyReceipt.actorUuid === source.uuid ? "applied" : destinyReceipt ? "unconfirmed" : "not-started";
+  const cost = readDamageCost(pendingAction, source);
+  return {
+    source, target, roll, receipt, review, cost,
+    summary: {
+      mp: cost.state,
+      mpIssue: cost.issue ?? null,
+      roll: roll ? "durable" : damage.execution?.rollIntentAt ? "unconfirmed" : "not-started",
+      total: roll?.total ?? null,
+      fumble: roll?.fumble ?? null,
+      steps: { destiny, ...review.steps }
+    }
+  };
+}
+
+function findDamageMessage(transactionId) {
+  const messages = game.messages?.contents ?? (game.messages?.[Symbol.iterator] ? Array.from(game.messages) : []);
+  return messages.find(message => message.flags?.mtrol?.damageTransactionId === transactionId) ?? null;
+}
+
+// Rehace el mensaje final desde la tirada persistida: nunca tira ni anima dados.
+async function rebuildDamageMessage(pendingAction, { source, target, roll, review }, authority) {
+  const { damage } = pendingAction;
+  if (findDamageMessage(damage.transactionId)) return;
+  try {
+    const damageRoll = mtrolRestoreRoll(roll.damageRoll);
+    const localizationRoll = mtrolRestoreRoll(roll.localizationRoll);
+    if (!source || !damageRoll) throw new Error("La tirada guardada no se puede mostrar.");
+    const evaluacionDanio = {
+      extraRolls: mtrolRestoreRolls(roll.extraRolls), detalles: roll.details, totalExtra: roll.extra, motivo: roll.reason
+    };
+    const context = { ...damageCardContext(damage), breakdown: roll.breakdown, authority, rebuilt: true };
+    if (roll.fumble) {
+      await createDamageFumbleMessage(source, damageRoll, evaluacionDanio, localizationRoll, context);
+      return;
+    }
+    await crearCombatCard({
+      actor: source, targetActor: target, damageRoll, evaluacionDanio, authority,
+      resultadoDanio: { ...review.domain, localizacionRoll: localizationRoll },
+      costoTotal: roll.costoTotal, totalBaseDanio: roll.base, totalFinalDanio: roll.total,
+      cardContext: context, flags: damageMessageFlags(damage.transactionId, true)
+    });
+  } catch (error) {
+    if (isAuthorityLoss(error) || !authority.holds()) throw error;
+    logger.warn("DAMAGE", "damage presentation rebuild failed", {
+      transactionId: damage.transactionId, pendingActionId: pendingAction.id,
+      reasonCode: "PRESENTATION_CREATE_FAILED", error: error.message
+    });
+  }
+}
+
+function damageCardContext(damage) {
+  const { execution: _execution, recoveryEvidence: _evidence, ...context } = damage;
+  return context;
+}
+
+function damageMessageFlags(transactionId, rebuilt = false) {
+  return {
+    ...(transactionId ? { mtrol: { damageTransactionId: transactionId } } : {}),
+    ...(rebuilt ? { "dice-so-nice": { skip: true } } : {})
+  };
 }
 
 function resolveDamageCombatId(actor, damage = {}) {
@@ -402,6 +725,7 @@ async function createDamageFumbleMessage(
 
   await mtrolCreateRollMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
+    flags: damageMessageFlags(damageContext.transactionId, damageContext.rebuilt),
     rolls: chatRolls.rolls,
     mtrolCard: {
       family: "damage",
@@ -421,10 +745,14 @@ async function createDamageFumbleMessage(
         <p>${foundry.utils.escapeHTML(evaluacionDanio.motivo)}</p>
 
         <p>Daño inicial: <strong>0</strong>.</p>
-        <p>Localización: <strong>${damageContext.locationLabel ?? "determinada sin consecuencias"}</strong>.</p>
+        <p>Localización: <strong>${damageLocationLabel(localizationRoll)}</strong>.</p>
       </div>
     `
-  });
+  }, { mtrolAuthority: damageContext.authority ?? null });
+}
+
+function damageLocationLabel(localizationRoll) {
+  return MTROL_BODY_SLOT_LABELS[MTROL_BODY_ROLL_TABLE[Number(localizationRoll?.total ?? 0)]] ?? "No determinada";
 }
 
 async function executeCompetenciaDamage({
@@ -435,7 +763,9 @@ async function executeCompetenciaDamage({
   flatValue = null,
   costoTotal = 0,
   damageContext = {},
-  progress = { effectsStarted: false }
+  progress = { effectsStarted: false },
+  authority,
+  recordExecution
 } = {}) {
   if (!actor) {
     throw new Error("No hay actor atacante para ejecutar dano.");
@@ -451,6 +781,10 @@ async function executeCompetenciaDamage({
 
   let damageRoll = null;
   let localizationRoll = null;
+
+  // La intención se guarda antes de tirar: una tirada interrumpida no se repite.
+  await recordExecution({ rollIntentAt: Date.now() });
+  authority.assert();
 
   try {
     [damageRoll, localizationRoll] =
@@ -480,7 +814,7 @@ async function executeCompetenciaDamage({
     evaluacionDanio =
       await mtrolEvaluarDadosMtrol(
         damageRoll,
-        resolvedDamageDiceOptions ?? {}
+        damageDiceOptions(authority)
       );
   } catch (error) {
     if (error?.mtrolEvaluationPartial === true) progress.effectsStarted = true;
@@ -488,14 +822,60 @@ async function executeCompetenciaDamage({
   }
   progress.effectsStarted = true;
 
+  // El total es cálculo puro: se resuelve antes de Dharma/Karma sólo para poder
+  // guardar la tirada completa antes de cualquier efecto.
+  const totalBaseDanio =
+    evaluacionDanio.pifia ? 0 : mtrolCalcularTotalBaseSinCriticos(
+      damageRoll
+    );
+
+  const totalBeforeOrbPassives =
+    totalBaseDanio +
+    evaluacionDanio.totalExtra +
+    Number(evaluacionDanio.dharmaBonus ?? 0);
+
+  const sourceItem =
+    damageContext.item ??
+    actor.items?.get?.(damageContext.competenciaId) ??
+    null;
+
+  const orbPassiveDamage = evaluacionDanio.pifia ? null :
+    applyOrbDamagePassives({
+      damage: totalBeforeOrbPassives,
+      sourceActor: actor,
+      targetActor,
+      sourceItem
+    });
+
+  const totalFinalDanio =
+    orbPassiveDamage?.damage ?? 0;
+
+  await recordExecution({ roll: {
+    total: totalFinalDanio,
+    base: totalBaseDanio,
+    extra: Number(evaluacionDanio.totalExtra ?? 0),
+    fumble: evaluacionDanio.pifia === true,
+    reason: evaluacionDanio.motivo ?? null,
+    details: [...(evaluacionDanio.detalles ?? [])],
+    dharma: Number(evaluacionDanio.cantidadDharma ?? 0),
+    karma: Number(evaluacionDanio.cantidadKarma ?? 0),
+    location: Number(localizationRoll.total ?? 0),
+    costoTotal,
+    breakdown: formulaEffects.breakdown,
+    damageRoll: mtrolSerializeRoll(damageRoll),
+    extraRolls: mtrolSerializeRolls(evaluacionDanio.extraRolls ?? []),
+    localizationRoll: mtrolSerializeRoll(localizationRoll)
+  } });
+
   // Id hijo estable: un replay nunca vuelve a sumar Dharma/Karma.
   await mtrolAplicarDharmaKarma(
     actor,
     evaluacionDanio.cantidadDharma,
     evaluacionDanio.cantidadKarma,
-    damageContext.transactionId
-      ? { transactionId: `${damageContext.transactionId}:destiny` }
-      : undefined
+    {
+      ...(damageContext.transactionId ? { transactionId: `${damageContext.transactionId}:destiny` } : {}),
+      authority
+    }
   );
 
   if (evaluacionDanio.pifia) {
@@ -504,12 +884,7 @@ async function executeCompetenciaDamage({
       damageRoll,
       evaluacionDanio,
       localizationRoll,
-      {
-        ...damageContext,
-        locationLabel: MTROL_BODY_SLOT_LABELS[
-          MTROL_BODY_ROLL_TABLE[Number(localizationRoll.total ?? 0)]
-        ] ?? "No determinada"
-      }
+      { ...damageContext, authority }
     );
 
     return {
@@ -526,32 +901,6 @@ async function executeCompetenciaDamage({
     };
   }
 
-  const totalBaseDanio =
-    mtrolCalcularTotalBaseSinCriticos(
-      damageRoll
-    );
-
-  const totalBeforeOrbPassives =
-    totalBaseDanio +
-    evaluacionDanio.totalExtra +
-    Number(evaluacionDanio.dharmaBonus ?? 0);
-
-  const sourceItem =
-    damageContext.item ??
-    actor.items?.get?.(damageContext.competenciaId) ??
-    null;
-
-  const orbPassiveDamage =
-    applyOrbDamagePassives({
-      damage: totalBeforeOrbPassives,
-      sourceActor: actor,
-      targetActor,
-      sourceItem
-    });
-
-  const totalFinalDanio =
-    orbPassiveDamage.damage;
-
   const resultadoDanio =
     await aplicarDanioLocalizado({
       actor,
@@ -567,7 +916,9 @@ async function executeCompetenciaDamage({
       damageSourceAttribute: formulaEffects.context.damageSourceAttribute,
       localizacionRoll: localizationRoll,
       transactionId: damageContext.transactionId ?? null,
-      cardContext: damageContext
+      cardContext: damageContext,
+      authority,
+      execution: { version: DAMAGE_EXECUTION_VERSION }
     });
 
   if (!resultadoDanio) {
@@ -590,9 +941,12 @@ async function executeCompetenciaDamage({
       cardContext: {
         ...damageContext,
         breakdown: formulaEffects.breakdown
-      }
+      },
+      flags: damageMessageFlags(damageContext.transactionId),
+      authority
     });
   } catch (error) {
+    if (isAuthorityLoss(error) || !authority.holds()) throw error;
     logger.warn("DAMAGE", "damage presentation creation failed", {
       actorUuid: actor?.uuid ?? null,
       targetActorUuid: targetActor?.uuid ?? null,
@@ -748,9 +1102,9 @@ function resolveDamageMpTransactionId(pendingAction, actor) {
   throw new Error("Se agotaron los intentos de consumo MP de esta resolución de daño.");
 }
 
-async function applyDamageResolutionMp(pendingAction, actor, costReceipt) {
+async function applyDamageResolutionMp(pendingAction, actor, costReceipt, authority) {
   try {
-    return await aplicarConsumoMP(actor, costReceipt);
+    return await aplicarConsumoMP(actor, costReceipt, { authority });
   } catch (error) {
     const id = costReceipt.transactionId;
     const located = locateDamageReceipt(pendingAction, actor, id);
@@ -764,7 +1118,7 @@ async function applyDamageResolutionMp(pendingAction, actor, costReceipt) {
     }
     if (evidence === MP_RECEIPT_EVIDENCE.CONFIRMED) {
       // Mismo id: el coordinador completa el recibo sin volver a aplicar.
-      try { return await aplicarConsumoMP(actor, costReceipt); } catch (reconcileError) {
+      try { return await aplicarConsumoMP(actor, costReceipt, { authority }); } catch (reconcileError) {
         error = reconcileError;
         evidence = MP_RECEIPT_EVIDENCE.AMBIGUOUS;
       }
@@ -855,6 +1209,8 @@ async function resolveMpReceiptRecord(located, transactionId, {
       decidedAt: decidedAt ?? now,
       resolvedByUserId,
       resolvedAt: now,
+      ...(origin === "mp-cost" ? { mp: applied ? "debited" : "not-debited" } : {}),
+      checkpointNames: Object.keys(receipt.checkpoints ?? {}),
       previousStatus: receipt.status,
       evidence,
       evidenceCheckpoints: Object.keys(receipt.checkpoints ?? {}).sort(),
@@ -868,6 +1224,7 @@ async function resolveMpReceiptRecord(located, transactionId, {
       receipt.error = null;
       receipt.result = {
         ...(receipt.checkpoints?.["resource-applied"] ?? {}),
+        ...(origin === "mp-cost" ? { exito: true } : {}),
         actorUuid, transactionId, origin, replayed: false, administrativeResolution: source
       };
     } else {
@@ -882,6 +1239,23 @@ async function resolveMpReceiptRecord(located, transactionId, {
     }
     return receipt;
   }, authority?.guarded ?? {}));
+}
+
+// Registra la decisión del GM sobre un débito sin recibo legible, igual que en las
+// respuestas (FG-H12): conserva lo que decía y no escribe MP.
+async function adjudicateUnreadableCost(pendingAction, entry, { applied, actor, actorUuid, userId, authority }) {
+  const scopes = damageReceiptScopes(pendingAction, actor).map(scope => {
+    const { store, target } = transactionCoordinator.resolveStore(scope);
+    return store.resolve(target);
+  });
+  const holder = scopes.find(({ repository, target }) => hasReceiptEntry(repository.read(target), entry.transactionId)) ?? scopes[0];
+  await authoritativeWrite(authority, "receipt:mp-adjudication", () => holder.repository.mutate(holder.target, draft => {
+    closeCost(draft, { transactionId: entry.transactionId, ...entry.unreadableCost }, {
+      mp: applied ? "debited" : "not-debited", byDecision: true, userId, now: Date.now(),
+      pendingActionId: pendingAction.id, actorUuid,
+      fallbackCost: null
+    });
+  }, { ...authority.guarded, authority }));
 }
 
 // Resuelve los recibos MP de la operación (`:mp`, `:mp:<n>` y sus `:refund`).
@@ -909,6 +1283,14 @@ async function resolveDamageMpDependency(pendingAction, { closure, requestingUse
       entries.push({ kind, attemptId: id, transactionId, origin, located,
         evidence: classifyMpCloseEvidence(located, transactionId) });
     }
+  }
+  // FORGE-01 E1: el débito que pidió la ejecución se valida por su contenido. Si
+  // su recibo falta, es nulo o se contradice, no prueba nada: decide el GM.
+  const own = damage.execution
+    ? entries.find(entry => entry.kind === "cost" && entry.transactionId === damage.additionalCostTransactionId) : null;
+  if (own && [MP_RECEIPT_EVIDENCE.ABSENT, MP_RECEIPT_EVIDENCE.NO_EFFECTS, MP_RECEIPT_EVIDENCE.APPLIED, MP_RECEIPT_EVIDENCE.CONFIRMED].includes(own.evidence)) {
+    const cost = readDamageCost(pendingAction, actor);
+    if (cost.state === "ambiguous") Object.assign(own, { evidence: MP_RECEIPT_EVIDENCE.AMBIGUOUS, unreadableCost: cost });
   }
   const summary = () => entries
     .filter(entry => entry.evidence !== MP_RECEIPT_EVIDENCE.ABSENT || entry.transactionId === damage.additionalCostTransactionId)
@@ -951,7 +1333,10 @@ async function resolveDamageMpDependency(pendingAction, { closure, requestingUse
     const applied = entry.kind === "cost"
       ? closure.decision === "debited"
       : closure.decision === "not-debited";
-    await resolveMpReceiptRecord(entry.located, entry.transactionId, {
+    if (entry.unreadableCost) await adjudicateUnreadableCost(pendingAction, entry, {
+      applied, actor, actorUuid, userId: closure.decidedByUserId, authority
+    });
+    else await resolveMpReceiptRecord(entry.located, entry.transactionId, {
       applied, source: "gm-decision", decision: closure.decision,
       decidedByUserId: closure.decidedByUserId, decidedAt: closure.decidedAt,
       resolvedByUserId: requestingUserId, evidence: entry.reconcileError ? "reconcile-failed" : "write-intent-without-result",
@@ -1012,10 +1397,136 @@ function describeDamageOperation(pendingAction, extra = {}) {
 }
 
 // Una operación "rolling" sin ejecución local viva: la autoridad que la
-// ejecutaba se perdió (cambio de Primary, recarga del GM). Sólo se completa
-// con evidencia durable (recibo damage.apply completado); si no, queda
-// recovery-required y nunca se repite automáticamente.
-async function reconcileOrphanedDamageOperation(pendingAction) {
+// ejecutaba se perdió (cambio de Primary, recarga del GM). Se completa sólo con
+// evidencia durable; si no, queda recovery-required y nunca se repite. Los
+// efectos ya enviados se leen, jamás se vuelven a aplicar.
+async function reconcileOrphanedDamageOperation(pendingAction, { authority: inheritedAuthority = null } = {}) {
+  const base = inheritedAuthority ?? liveAuthorityScope();
+  restoreDamageView(pendingAction);
+  if (pendingAction.damage?.status !== "rolling") return describeDamageOperation(pendingAction);
+  const authority = openDamageScope(pendingAction, base);
+  try {
+    await ensureExecutionRegistry(pendingAction, authority);
+    const origin = classifyDamageOrigin(pendingAction, runtimeRepository.read(damageCombat(pendingAction)));
+    return origin === DAMAGE_OPERATION_ORIGIN.LEGACY
+      ? await reconcileLegacyDamageOperation(pendingAction, authority)
+      : await reconcileDamageExecution(pendingAction, origin, authority);
+  } catch (error) {
+    if (isAuthorityLoss(error) || !authority.holds()) restoreDamageView(pendingAction);
+    throw error;
+  }
+}
+
+// Con `execution`, el Primary anterior ya no puede seguir escribiendo aunque
+// continúe conectado: la clasificación no necesita esperarlo.
+async function reconcileDamageExecution(pendingAction, origin, authority) {
+  const evidence = await collectDamageEvidence(pendingAction);
+  const { damage } = pendingAction;
+  // Re-leer tras el await: otra consulta pudo reconciliar en paralelo.
+  if (damage.status !== "rolling" || ownInFlightDamage(pendingAction.id)) return describeDamageOperation(pendingAction);
+  const { roll, review, summary } = evidence;
+  // El estado de muerte depende sólo del HP persistido: se recalcula una vez.
+  if (["applied", "unconfirmed"].includes(review.steps.hp) && evidence.target) {
+    await convergeDeathState(evidence.target).catch(error => logger.warn("DEATH", "death state could not be recalculated", {
+      transactionId: damage.transactionId, error: error.message
+    }));
+  }
+  const fumbleDone = roll?.fumble === true && !evidence.receipt &&
+    ["applied", "not-applicable"].includes(summary.steps.destiny);
+  const damageDone = roll?.fumble === false && review.complete && Number(review.domain.danioOriginal) === roll.total;
+  if (origin === DAMAGE_OPERATION_ORIGIN.FENCED && (fumbleDone || damageDone)) {
+    await rebuildDamageMessage(pendingAction, evidence, authority);
+    completeDamageEntitlement(damage, {
+      success: !fumbleDone, fumble: fumbleDone,
+      totalBaseDanio: roll.base, totalFinalDanio: roll.total,
+      resultadoDanio: fumbleDone ? null : review.domain
+    });
+    await publishPendingDamageState(pendingAction, { authority });
+    await closeDamageTurn(pendingAction, { authority });
+    logReconciledDamage(pendingAction);
+    return describeDamageOperation(pendingAction);
+  }
+  const reason = origin === DAMAGE_OPERATION_ORIGIN.DAMAGED ? "damage-execution-evidence-damaged"
+    : evidence.receipt ? review.reason ?? "damage-evidence-contradictory"
+      : recoveryReasonWithoutReceipt(summary.mp === "none" ? MP_RECEIPT_EVIDENCE.ABSENT
+        : { debited: MP_RECEIPT_EVIDENCE.APPLIED, "not-debited": MP_RECEIPT_EVIDENCE.NO_EFFECTS }[summary.mp] ?? summary.mp);
+  return requireDamageReview(pendingAction, reason, authority, summary);
+}
+
+function completeDamageEntitlement(damage, result) {
+  damage.status = "rolled";
+  damage.rolled = true;
+  damage.rolledAt = Date.now();
+  damage.total = result.totalFinalDanio;
+  damage.fumble = result.fumble === true;
+  damage.reconciledAt = damage.rolledAt;
+  damage.reconciledByUserId = game.user?.id ?? null;
+  damage.operationResult = serializeResolvedDamageResult(result);
+}
+
+function logReconciledDamage(pendingAction) {
+  logger.info("DAMAGE", "orphaned damage operation reconciled from durable receipt", {
+    transactionId: pendingAction.damage.transactionId ?? null,
+    pendingActionId: pendingAction.id,
+    reasonCode: DAMAGE_OPERATION_REASON_CODES.RECONCILED
+  });
+}
+
+function recoveryReasonWithoutReceipt(mpEvidence) {
+  return [MP_RECEIPT_EVIDENCE.ABSENT, MP_RECEIPT_EVIDENCE.NO_EFFECTS].includes(mpEvidence)
+    ? "damage-authority-lost-before-damage-receipt"
+    : mpEvidence === MP_RECEIPT_EVIDENCE.UNREADABLE
+      ? "damage-authority-lost-mp-receipt-unreadable"
+      : mpEvidence === MP_RECEIPT_EVIDENCE.AMBIGUOUS
+        ? "damage-authority-lost-mp-debit-ambiguous"
+        : "damage-authority-lost-after-mp-debit";
+}
+
+async function requireDamageReview(pendingAction, reason, authority, evidence = null) {
+  const { damage } = pendingAction;
+  damage.status = "recovery-required";
+  damage.recoveryReason = reason;
+  damage.recoveryEvidence = evidence;
+  damage.error = "Resultado del daño desconocido: la autoridad que lo ejecutaba se perdió.";
+  await publishPendingDamageState(pendingAction, { authority });
+  logger.warn("RECOVERY", "orphaned damage operation requires GM review", {
+    transactionId: damage.transactionId ?? null,
+    pendingActionId: pendingAction.id,
+    status: "recovery-required",
+    reasonCode: DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED,
+    recoveryReason: damage.recoveryReason
+  });
+  return describeDamageOperation(pendingAction);
+}
+
+/**
+ * Pase del Primary vigente: reconcilia las ejecuciones huérfanas y termina de
+ * cerrar los turnos de daños ya completados. Las anteriores a E1 se reconcilian
+ * sólo cuando alguien las consulta, como hasta ahora.
+ */
+export async function recoverDamageExecutions(authority = null, { combats = [] } = {}) {
+  const base = authority ?? liveAuthorityScope();
+  const recovered = [];
+  for (const combat of combats) {
+    const runtime = runtimeRepository.read(combat);
+    for (const { id } of Object.values(runtime?.pendingActions ?? {})) {
+      const pendingAction = id ? actions().getPendingAction(id) : null;
+      const status = pendingAction?.damage?.status;
+      if (!["rolling", "rolled"].includes(status) || ownInFlightDamage(id)) continue;
+      if (classifyDamageOrigin(pendingAction, runtime) === DAMAGE_OPERATION_ORIGIN.LEGACY) continue;
+      if (status === "rolling") await reconcileOrphanedDamageOperation(pendingAction, { authority: base });
+      else if (pendingAction.damage.execution) {
+        await closeDamageTurn(pendingAction, { authority: openDamageScope(pendingAction, base) });
+      }
+      recovered.push(id);
+    }
+  }
+  return { recovered };
+}
+
+// Operación iniciada antes de E1: regla anterior, con el recibo completado y sus
+// efectos posteriores como única prueba.
+async function reconcileLegacyDamageOperation(pendingAction, authority) {
   const damage = pendingAction.damage;
   const executorId = damage.executorUserId ?? null;
   const executor = executorId ? game.users?.get?.(executorId) ?? null : null;
@@ -1044,31 +1555,22 @@ async function reconcileOrphanedDamageOperation(pendingAction) {
   // que todos los efectos mecánicos ocurrieron (MP → dados → Dharma/Karma →
   // damage.apply → after-damage); cualquier otro estado es ambiguo.
   if (receipt?.status === "completed" && receiptDomain?.afterDamageEffects) {
-    const domain = receiptDomain;
-    const total = Number(domain?.danioOriginal ?? 0);
-    damage.status = "rolled";
-    damage.rolled = true;
-    damage.rolledAt = Date.now();
-    damage.total = total;
-    damage.fumble = false;
-    damage.reconciledAt = damage.rolledAt;
-    damage.reconciledByUserId = game.user?.id ?? null;
-    damage.operationResult = serializeResolvedDamageResult({
+    completeDamageEntitlement(damage, {
       success: true,
       fumble: false,
-      totalFinalDanio: total,
-      resultadoDanio: domain
+      totalFinalDanio: Number(receiptDomain.danioOriginal ?? 0),
+      resultadoDanio: receiptDomain
     });
-    await publishPendingDamageState(pendingAction);
+    await publishPendingDamageState(pendingAction, { authority });
     try {
       const turnActor = pendingAction.sourceActorUuid
         ? await fromUuid(pendingAction.sourceActorUuid)
         : null;
       if (turnActor) {
-        await completeResolvedTurnAction(turnActor, {
+        await authoritativeWrite(authority, "turn:complete-resolved-action", () => completeResolvedTurnAction(turnActor, {
           resolutionId: pendingAction.id,
           completionId: `damage:${pendingAction.id}`
-        });
+        }, { authority, combat: damageCombat(pendingAction) }));
       }
     } catch (turnError) {
       logger.error("TURN", "turn advance after reconciled damage failed", {
@@ -1078,36 +1580,15 @@ async function reconcileOrphanedDamageOperation(pendingAction) {
         error: turnError.message
       });
     }
-    logger.info("DAMAGE", "orphaned damage operation reconciled from durable receipt", {
-      transactionId: damage.transactionId ?? null,
-      pendingActionId: pendingAction.id,
-      reasonCode: DAMAGE_OPERATION_REASON_CODES.RECONCILED
-    });
+    logReconciledDamage(pendingAction);
     return describeDamageOperation(pendingAction);
   }
 
-  damage.status = "recovery-required";
-  damage.recoveryReason = !receipt
-    ? [MP_RECEIPT_EVIDENCE.ABSENT, MP_RECEIPT_EVIDENCE.NO_EFFECTS].includes(mpEvidence)
-      ? "damage-authority-lost-before-damage-receipt"
-      : mpEvidence === MP_RECEIPT_EVIDENCE.UNREADABLE
-        ? "damage-authority-lost-mp-receipt-unreadable"
-        : mpEvidence === MP_RECEIPT_EVIDENCE.AMBIGUOUS
-          ? "damage-authority-lost-mp-debit-ambiguous"
-          : "damage-authority-lost-after-mp-debit"
+  return requireDamageReview(pendingAction, !receipt
+    ? recoveryReasonWithoutReceipt(mpEvidence)
     : receipt.status === "completed"
       ? "after-damage-effects-unconfirmed"
-      : `damage-receipt-${receipt.status}`;
-  damage.error = "Resultado del daño desconocido: la autoridad que lo ejecutaba se perdió.";
-  await publishPendingDamageState(pendingAction);
-  logger.warn("RECOVERY", "orphaned damage operation requires GM review", {
-    transactionId: damage.transactionId ?? null,
-    pendingActionId: pendingAction.id,
-    status: "recovery-required",
-    reasonCode: DAMAGE_OPERATION_REASON_CODES.RECOVERY_REQUIRED,
-    recoveryReason: damage.recoveryReason
-  });
-  return describeDamageOperation(pendingAction);
+      : `damage-receipt-${receipt.status}`, authority);
 }
 
 /**
@@ -1231,13 +1712,15 @@ export async function executeResolvedDamageAuthoritative(
   assertCanExecuteResolvedDamage(pendingAction);
   actions().assertActivationConsolidated(pendingAction);
 
+  // E1: un único alcance por operación, desde acá hasta la última escritura.
+  const authority = openDamageScope(pendingAction, liveAuthorityScope());
   const entry = {
     operationId: getDamageOperationId(pendingAction),
     executorUserId: game.user?.id ?? null,
     promise: null
   };
   executingResolvedDamageActions.set(pendingActionId, entry);
-  entry.promise = runResolvedDamageOperation(pendingAction, { requestingUserId });
+  entry.promise = Promise.resolve().then(() => runResolvedDamageOperation(pendingAction, { requestingUserId, authority }));
 
   try {
     return await entry.promise;
@@ -1248,11 +1731,18 @@ export async function executeResolvedDamageAuthoritative(
   }
 }
 
-async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
+async function runResolvedDamageOperation(pendingAction, { requestingUserId, authority }) {
   const pendingActionId = pendingAction.id;
   const damage =
     pendingAction.damage;
   const progress = { effectsStarted: false };
+  const executorUserId = game.user?.id ?? null;
+  let result = null;
+  const publish = () => {
+    // Una sincronización pudo reemplazar el objeto en memoria.
+    pendingAction.damage = damage;
+    return publishPendingDamageState(pendingAction, { authority });
+  };
 
   try {
     const actor =
@@ -1300,8 +1790,13 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
       throw new Error("No hay MP suficiente para ejecutar la resolución de daño.");
     }
 
+    await ensureExecutionRegistry(pendingAction, authority);
+
     damage.status =
       "rolling";
+
+    damage.execution =
+      buildDamageExecution({ turn: captureDamageTurn(pendingAction) });
 
     damage.transactionId ??= `damage:${pendingAction.id}:${damage.id ?? "1"}`;
 
@@ -1317,7 +1812,7 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
     // Autoridad que ejecuta: permite a un nuevo Primary distinguir una
     // operación huérfana de una que la autoridad anterior aún procesa.
     damage.executorUserId =
-      game.user?.id ?? null;
+      executorUserId;
 
     damage.operationStartedAt =
       Date.now();
@@ -1328,16 +1823,18 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
       additionalCostReceipt.transactionId = resolveDamageMpTransactionId(pendingAction, actor);
       damage.additionalCostTransactionId = additionalCostReceipt.transactionId;
       damage.additionalCostApplied = false;
+    } else if (damage.additionalCostTransactionId) {
+      damage.additionalCostTransactionId = null;
     }
 
-    await publishPendingDamageState(pendingAction);
+    await publish();
 
     if (additionalCostReceipt.costoTotal > 0) {
-      await applyDamageResolutionMp(pendingAction, actor, additionalCostReceipt);
+      await applyDamageResolutionMp(pendingAction, actor, additionalCostReceipt, authority);
       damage.additionalCostApplied = true;
     }
 
-    const result =
+    result =
       await executeCompetenciaDamage({
         actor,
         targetActor,
@@ -1345,14 +1842,17 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
         formula: damage.formula,
         flatValue: damage.flatValue,
         costoTotal: damage.costoTotal + additionalCostReceipt.costoTotal,
-        damageContext: damage
-          ? {
-              ...damage,
-              combatId: pendingAction.combatId ?? null,
-              item: sourceItem
-            }
-          : damage,
-        progress
+        damageContext: {
+          ...damageCardContext(damage),
+          combatId: pendingAction.combatId ?? null,
+          item: sourceItem
+        },
+        progress,
+        authority,
+        recordExecution: patch => {
+          damage.execution = { ...damage.execution, ...patch };
+          return persistDamageExecution(pendingAction, damage, authority);
+        }
       });
 
     damage.status =
@@ -1373,28 +1873,34 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
     damage.operationResult =
       serializeResolvedDamageResult(result);
 
-    await publishPendingDamageState(pendingAction);
-
-    try {
-      const turnActor = pendingAction.sourceActorUuid
-        ? await fromUuid(pendingAction.sourceActorUuid)
-        : actor;
-      await completeResolvedTurnAction(turnActor, {
-        resolutionId: pendingAction.id,
-        completionId: `damage:${pendingAction.id}`
-      });
-    } catch (turnError) {
-      logger.error("TURN", "turn advance after resolved damage failed", {
-        transactionId: damage.transactionId ?? null,
-        pendingActionId,
-        actorUuid: damage.sourceActorUuid ?? null,
-        reasonCode: turnError.reasonCode ?? "TURN_ADVANCE_FAILED",
-        error: turnError.message
-      });
-    }
+    await publish();
+    await closeDamageTurn(pendingAction, { authority });
 
     return result;
   } catch (error) {
+    // Reembolsar, devolver el derecho o marcar revisión son decisiones del
+    // Primary vigente. Relevado, este cliente no escribe nada más.
+    const standing = authority.settle({ transactionId: damage.transactionId ?? null, executorUserId });
+    if (standing === null) {
+      restoreDamageView(pendingAction);
+      throw error;
+    }
+    if (standing === "rolled" && result) {
+      // El resultado quedó guardado; sólo falló su confirmación o presentación.
+      logger.warn("DAMAGE", "resolved damage persisted despite publish failure", {
+        transactionId: damage.transactionId, pendingActionId, error: error.message
+      });
+      restoreDamageView(pendingAction);
+      await closeDamageTurn(pendingAction, { authority });
+      return result;
+    }
+    if (standing === "rolling" && damage.status === "rolled") {
+      // Todo se aplicó y no se pudo guardar el derecho: se completa desde los
+      // recibos en la próxima consulta, sin pasar por revisión.
+      restoreDamageView(pendingAction);
+      throw error;
+    }
+    pendingAction.damage = damage;
     if (damage.status === "rolling" && damage.additionalCostApplied === true &&
         damage.rolled !== true && !progress.effectsStarted) {
       // Débito confirmado y fallo antes de efectos: reembolso idempotente
@@ -1405,7 +1911,7 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
           : null;
         const refunded = await reembolsarCostoResolucionMP(costActor, {
           transactionId: damage.additionalCostTransactionId
-        });
+        }, { authority });
         if (!refunded) throw new Error("No se pudo reembolsar el MP de la resolución.");
         damage.additionalCostApplied = false;
         damage.additionalCostTransactionId = null;
@@ -1423,6 +1929,7 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
       damage.status = "recovery-required";
       damage.rolled = false;
       damage.error = error.message;
+      damage.recoveryEvidence = (await collectDamageEvidence(pendingAction)).summary;
       damage.recoveryReason = progress.effectsStarted
         ? error?.mtrolEvaluationPartial === true
           ? "critical-chain-partially-emitted"
@@ -1440,8 +1947,9 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
         error: error.message
       });
       try {
-        await publishPendingDamageState(pendingAction);
+        await publish();
       } catch (publishError) {
+        if (!authority.holds()) restoreDamageView(pendingAction);
         logger.error("RECOVERY", "damage recovery state could not be persisted", {
           transactionId: damage.transactionId ?? null,
           pendingActionId,
@@ -1460,10 +1968,17 @@ async function runResolvedDamageOperation(pendingAction, { requestingUserId }) {
 
       damage.error =
         error.message;
+
+      if (damage.execution) damage.execution = buildDamageExecution({ turn: damage.execution.turn });
     }
 
     if (damage.status === "available") {
-      await publishPendingDamageState(pendingAction);
+      try {
+        await publish();
+      } catch (publishError) {
+        if (!authority.holds()) restoreDamageView(pendingAction);
+        throw publishError;
+      }
     }
 
     throw error;
@@ -1753,7 +2268,7 @@ async function completeCancelledDamageTurn(pendingAction, { authority = null } =
     await authoritativeWrite(authority, "turn:complete-resolved-action", () => completeResolvedTurnAction(turnActor, {
       resolutionId: pendingAction.id,
       completionId: `damage-cancelled:${pendingAction.id}`
-    }));
+    }, { authority, keepMarkIfSent: true }));
   }
 }
 

@@ -102,7 +102,7 @@ export const combat = {
 globalThis.game = {
   user: users.gm, users: new Collection(Object.values(users)), socket: { on() {}, emit() {} }, dice3d: null,
   combat, combats: new Map([[combat.id, combat]]), modules: new Map(), mtrol: {},
-  messages: { get: id => state.messages.find(message => message.id === id) ?? null }
+  messages: { get contents() { return state.messages; }, get: id => state.messages.find(message => message.id === id) ?? null }
 };
 globalThis.ui = { notifications: { warn() {}, info() {}, error() {} } };
 globalThis.Hooks = { on(name, fn) { state.hooks.set(name, [...(state.hooks.get(name) ?? []), fn]); } };

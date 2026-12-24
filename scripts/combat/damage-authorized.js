@@ -21,6 +21,8 @@ import {
 } from "../actors/actor-resource-service.js";
 
 import { transactionCoordinator } from "../runtime/runtime-foundation.js";
+import { authoritativeWrite, isAuthorityLoss } from "../runtime/authority-boundary.js";
+import { applicableDamageSteps } from "../actions/damage-execution.js";
 import { logger } from "../utils/logger.js";
 import { getCombatantForActor, getTurnContext } from "./turn-system.js";
 import { createEffectContext } from "../effects/effect-context.js";
@@ -415,7 +417,8 @@ export async function applyAfterDamageEffects({
   targetActor = null,
   damageApplied = 0,
   damageSourceAttribute = null,
-  parentTransactionId
+  parentTransactionId,
+  authority = null
 } = {}) {
   const resolved = resolveAfterDamageEffects({
     sourceActor,
@@ -443,7 +446,8 @@ export async function applyAfterDamageEffects({
         {
           transactionId,
           origin: "passive-effect",
-          parentTransactionId
+          parentTransactionId,
+          authority
         }
       );
       operations.push(Object.freeze({
@@ -456,6 +460,8 @@ export async function applyAfterDamageEffects({
         replayed: receipt.replayed === true
       }));
     } catch (error) {
+      // Un Primary relevado no sigue con el próximo recurso.
+      if (authority && (isAuthorityLoss(error) || !authority.holds())) throw error;
       const diagnostic = Object.freeze({
         code: "AFTER_DAMAGE_RESOURCE_FAILED",
         passiveId: intent.passiveId,
@@ -479,13 +485,19 @@ export async function applyAfterDamageEffects({
   });
 }
 
-/** CANONICAL: única ruta autoritativa de mutación de daño. */
+/**
+ * CANONICAL: única ruta autoritativa de mutación de daño. Con `authority` cada
+ * escritura revalida su frontera; con `execution` además deja constancia de cada
+ * paso y sólo se reconcilia con esa constancia (FORGE-01 E1).
+ */
 export async function aplicarDanioCanonicoAutorizado({
   attackerActor = null,
   targetActor = null,
   targetTokenDocument = null,
   payload = {},
-  transactionId = payload?.transactionId ?? null
+  transactionId = payload?.transactionId ?? null,
+  authority = null,
+  execution = null
 } = {}) {
   if (!game.user?.isGM) throw new Error("Solo el Primary GM puede aplicar daño.");
   if (!targetActor) throw new Error("No se encontró el Actor objetivo.");
@@ -495,11 +507,14 @@ export async function aplicarDanioCanonicoAutorizado({
     : null;
   const rootId = String(transactionId || createDamageTransactionId("damage"));
   const scope = game.combat ? { combat: game.combat, actor: targetActor } : { actor: targetActor };
+  const boundary = (label, write) => authority ? authoritativeWrite(authority, label, write) : write();
 
   const damageReceipt = await transactionCoordinator.execute(scope, {
     transactionId: rootId,
     command: "damage.apply",
+    authority,
     metadata: {
+      ...(execution ? { executionVersion: execution.version } : {}),
       sourceActorUuid: attackerActor?.uuid ?? null,
       targetActorUuid: targetActor.uuid,
       sourceItemUuid: payload?.sourceItemUuid ?? null,
@@ -549,30 +564,41 @@ export async function aplicarDanioCanonicoAutorizado({
     apply: async ({ prepared, checkpoint }) => {
       let destroyedItemUuid = null;
       const armor = prepared.armorItemId ? targetActor.items?.get?.(prepared.armorItemId) : null;
-      if (armor && prepared.durabilityBefore > 0) {
+      const steps = applicableDamageSteps(prepared);
+      const evidence = { armor: null, hp: null };
+      if (!armor && steps.armor && execution) {
+        evidence.armor = { armorItemUuid: prepared.armorItemUuid, skipped: "missing" };
+        await checkpoint("armor-applied", evidence.armor);
+      }
+      if (armor && steps.armor) {
+        if (execution) await checkpoint("armor-write-intent", { armorItemUuid: prepared.armorItemUuid });
         if (prepared.durabilityAfter <= 0) {
           await destroyEquippedItem({
             actor: targetActor,
             item: armor,
             slot: prepared.localization.slot,
             reason: "damage canonical",
-            createChatMessage: false
+            createChatMessage: false,
+            boundary
           });
           destroyedItemUuid = prepared.armorItemUuid;
         } else {
-          await armor.update({ "system.defensa": prepared.durabilityAfter });
+          await boundary("item:durability", () => armor.update({ "system.defensa": prepared.durabilityAfter }));
         }
-        await checkpoint("armor-applied", {
+        evidence.armor = {
           armorItemUuid: prepared.armorItemUuid,
           durabilityAfter: prepared.durabilityAfter,
           destroyedItemUuid
-        });
+        };
+        await checkpoint("armor-applied", evidence.armor);
       }
-      if (prepared.hpDamage > 0) {
-        await targetActor.update({
+      if (steps.hp) {
+        if (execution) await checkpoint("hp-write-intent", { hpAfter: prepared.hpAfter });
+        await boundary("actor:hp", () => targetActor.update({
           "system.vitales.hp.value": prepared.hpAfter
-        }, getDeathUpdateOptions(targetTokenDocument));
-        await checkpoint("hp-applied", { hpAfter: prepared.hpAfter });
+        }, getDeathUpdateOptions(targetTokenDocument)));
+        evidence.hp = { hpAfter: prepared.hpAfter };
+        await checkpoint("hp-applied", evidence.hp);
       }
       const result = {
         numeroLocalizacion: prepared.localization.roll,
@@ -589,7 +615,9 @@ export async function aplicarDanioCanonicoAutorizado({
         itemDestruido: Boolean(destroyedItemUuid),
         destroyedItemUuid,
         hpAnterior: prepared.hpBefore,
-        hpNuevo: prepared.hpAfter
+        hpNuevo: prepared.hpAfter,
+        // Los checkpoints se descartan al compactar el recibo; esto los resume.
+        ...(execution ? { execution: { version: execution.version, ...evidence } } : {})
       };
       logger.info("DAMAGE", "damage transaction completed", {
         transactionId: rootId,
@@ -602,11 +630,16 @@ export async function aplicarDanioCanonicoAutorizado({
     reconcile: async receipt => {
       const prepared = receipt.prepared;
       if (!prepared) return { resolved: false };
+      const applied = receipt.checkpoints ?? {};
+      const steps = applicableDamageSteps(prepared);
+      // Que el valor coincida no prueba que lo haya escrito esta operación.
+      if (receipt.executionVersion != null &&
+          ((steps.armor && !applied["armor-applied"]) || (steps.hp && !applied["hp-applied"]))) return { resolved: false };
       const hpNow = Number(targetActor.system?.vitales?.hp?.value ?? 0);
       const armorNow = prepared.armorItemId ? targetActor.items?.get?.(prepared.armorItemId) : null;
-      const armorApplied = prepared.durabilityBefore <= 0 ||
+      const armorApplied = receipt.executionVersion != null || prepared.durabilityBefore <= 0 ||
         (prepared.durabilityAfter <= 0 ? !armorNow : Number(armorNow?.system?.defensa) === prepared.durabilityAfter);
-      const hpApplied = prepared.hpDamage <= 0 || hpNow === prepared.hpAfter;
+      const hpApplied = receipt.executionVersion != null || prepared.hpDamage <= 0 || hpNow === prepared.hpAfter;
       if (!armorApplied || !hpApplied) return { resolved: false };
       return { resolved: true, result: receipt.result ?? commandResult(rootId, {
         numeroLocalizacion: prepared.localization.roll,
@@ -623,7 +656,12 @@ export async function aplicarDanioCanonicoAutorizado({
         itemDestruido: prepared.durabilityAfter <= 0 && prepared.durabilityBefore > 0,
         destroyedItemUuid: prepared.durabilityAfter <= 0 ? prepared.armorItemUuid : null,
         hpAnterior: prepared.hpBefore,
-        hpNuevo: prepared.hpAfter
+        hpNuevo: prepared.hpAfter,
+        ...(receipt.executionVersion != null ? { execution: {
+          version: receipt.executionVersion,
+          armor: steps.armor ? applied["armor-applied"] : null,
+          hp: steps.hp ? applied["hp-applied"] : null
+        } } : {})
       }) };
     }
   });
@@ -639,7 +677,8 @@ export async function aplicarDanioCanonicoAutorizado({
     targetActor,
     damageApplied,
     damageSourceAttribute,
-    parentTransactionId: rootId
+    parentTransactionId: rootId,
+    authority
   });
 
   const enrichedReceipt = damageReceipt?.result
@@ -667,7 +706,7 @@ export async function aplicarDanioCanonicoAutorizado({
         damageSourceAttribute,
         afterDamageEffects
       }
-    }));
+    }), authority ? { ...authority.guarded, authority } : {});
   }
 
   return enrichedReceipt;

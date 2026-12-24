@@ -13,14 +13,6 @@ const WRAPPERS = /authoritativeWrite\(|documentedException\(|\bboundary\(|presen
 const CLASSIFICATIONS = new Set(["Autoritativa protegida", "Operación ordinaria legítima", "Excepción documentada"]);
 
 const ALLOWLIST = [
-  { file: "scripts/actions/action-damage-engine.js", fn: "publishPendingDamageState",
-    match: "await actions().persistPendingActionRuntime(pendingAction);", guard: "} else {",
-    classification: "Operación ordinaria legítima",
-    reason: "Rama sin authority: ejecución de daño (R3-R6, fuera del alcance R7). El cierre MP siempre pasa authority." },
-  { file: "scripts/actions/action-damage-engine.js", fn: "publishPendingDamageState",
-    match: "actions().broadcastPendingAction(pendingAction);", guard: "} else {",
-    classification: "Operación ordinaria legítima",
-    reason: "Rama sin authority: difusión de la ejecución de daño (fuera del alcance R7)." },
   { file: "scripts/actions/action-engine.js", fn: "applyResolutionMessageUpdate",
     match: "const write = () => message.update(", guard: "",
     classification: "Autoritativa protegida",
@@ -38,7 +30,12 @@ const ALLOWLIST = [
 const SCOPED_FUNCTIONS = {
   "scripts/actions/action-damage-engine.js": [
     "publishPendingDamageState", "reconcileMpReceipt", "resolveMpReceiptRecord", "resolveDamageMpDependency",
-    "cancelResolvedDamageAuthoritative", "completeCancelledDamageTurn", "closeRecoveryRequiredDamage"
+    "cancelResolvedDamageAuthoritative", "completeCancelledDamageTurn", "closeRecoveryRequiredDamage",
+    // FORGE-01 E1: ejecución y recuperación del daño.
+    "persistDamageExecution", "ensureExecutionRegistry", "markDamageTurn", "closeDamageTurn",
+    "resolveDamageTurnReviewAuthoritative", "rebuildDamageMessage", "createDamageFumbleMessage", "executeCompetenciaDamage",
+    "applyDamageResolutionMp", "adjudicateUnreadableCost", "reconcileOrphanedDamageOperation", "reconcileDamageExecution",
+    "reconcileLegacyDamageOperation", "requireDamageReview", "recoverDamageExecutions", "runResolvedDamageOperation"
   ],
   "scripts/actions/action-engine.js": [
     "persistPendingActionRuntime", "updateResolutionMessage", "applyResolutionMessageUpdate", "completeReactionMovementAuthoritative"
@@ -48,7 +45,7 @@ const SCOPED_FUNCTIONS = {
 };
 
 // Llamadas internas del cierre que deben recibir el scope.
-const SCOPE_PROPAGATION = /\b(publishPendingDamageState|resolveDamageMpDependency|reconcileMpReceipt|resolveMpReceiptRecord|closeRecoveryRequiredDamage|completeCancelledDamageTurn|updateResolutionMessage|applyResolutionMessageUpdate|mtrolCreateRollMessage)\(/g;
+const SCOPE_PROPAGATION = /\b(publishPendingDamageState|resolveDamageMpDependency|reconcileMpReceipt|resolveMpReceiptRecord|closeRecoveryRequiredDamage|completeCancelledDamageTurn|persistDamageExecution|ensureExecutionRegistry|markDamageTurn|closeDamageTurn|requireDamageReview|executeCompetenciaDamage|updateResolutionMessage|applyResolutionMessageUpdate|mtrolCreateRollMessage)\(/g;
 
 function functionBody(source, name) {
   const start = source.search(new RegExp(`(async\\s+)?function\\s+${name}\\s*\\(`));
@@ -156,6 +153,9 @@ const MUTATIONS = [
   ["recibo MP sin frontera", "scripts/actions/action-damage-engine.js",
     /return authoritativeWrite\(authority, "receipt:mp-resolution", \(\) => store\.update\(/,
     "return (() => store.update(", "raw-write"],
+  ["evidencia de ejecución sin frontera", "scripts/actions/action-damage-engine.js",
+    /await authoritativeWrite\(authority, "pendingAction:damage-execution",\s*\(\) => actions\(\)\.persistPendingActionRuntime\(pendingAction, \{ authority \}\)\);/,
+    "await actions().persistPendingActionRuntime(pendingAction, { authority });", "raw-write"],
   ["cierre de turno sin frontera", "scripts/actions/action-damage-engine.js",
     /await authoritativeWrite\(authority, "turn:complete-resolved-action", \(\) => completeResolvedTurnAction\(/,
     "await (() => completeResolvedTurnAction(", "raw-write"],

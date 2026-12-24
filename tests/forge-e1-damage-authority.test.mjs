@@ -19,7 +19,7 @@ const FUMBLE = { options: { recursos: { karma: 4 } }, rolls: [2, 5], total: 0 };
 const WEAR = { options: { armor: 10 }, rolls: [7, 5], total: 7 };
 
 const kindOf = event => event.kind === "actor" ? `actor:${Object.keys(event.detail.changes)[0]}` : event.kind;
-const resultMessages = f => f.messages().filter(message => message.flags?.mtrol?.rollCard?.family === "damage");
+const resultMessages = f => f.messages().filter(message => message.flags?.mtrol?.rollCard?.family?.startsWith("damage"));
 const mark = f => f.combatant.flags.mtrol.turnAdvance ?? null;
 const code = reasonCode => error => error?.reasonCode === reasonCode;
 
@@ -83,6 +83,9 @@ for (const [name, scenario] of Object.entries({ completo: FULL, pifia: FUMBLE, d
         // El relevado sólo puede marcar su propio recibo o liberar una marca de turno no usada.
         for (const write of cut.writesAfter.slice(mode === "durante" ? 1 : 0)) {
           assert.ok(write.kind === "runtime" || (write.kind === "turnAdvance" && write.detail === null), `${label}: ${write.kind}`);
+          if (write.kind === "runtime") {
+            assert.deepEqual(write.detail.pendingActions[f.id].damage, f.right(), `${label}: el relevado no toca el derecho`);
+          }
         }
         const stopped = f.totals();
         const persisted = structuredClone(f.right());
@@ -184,12 +187,12 @@ test("M2-A10: fallo real antes de tirar con autoridad viva ⇒ un reembolso y de
 
 // Capturado en develop ce36883, antes de E1.
 const BASE = {
-  simple: [{}, [7, 5], ["mp 24", "roll", "roll", "hp 13", "message damage", ...["turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]]],
-  destruida: [{ armor: 3 }, [7, 5], ["mp 24", "roll", "roll", "slot", "delete", "hp 16", "message damage", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
-  cadena: [{ recursos: { dharma: 4 } }, [1, 5, 1, 4], ["mp 24", "roll", "roll", "sleep 2000", "roll", "sleep 2000", "roll", "message carta", "destino 1/0", "hp 8", "message damage", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
-  pifia: [{}, [2, 5], ["mp 24", "roll", "roll", "destino 0/1", "message damage", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
-  absorbido: [{ armor: 10 }, [7, 5], ["mp 24", "roll", "roll", "armor 3", "message damage", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
-  cero: [{}, [0, 5], ["mp 24", "roll", "roll", "message damage", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]]
+  simple: [{}, [7, 5], ["mp 24", "roll", "roll", "hp 13", "message damagePhysical", ...["turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]]],
+  destruida: [{ armor: 3 }, [7, 5], ["mp 24", "roll", "roll", "slot", "delete", "hp 16", "message damagePhysical", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
+  cadena: [{ recursos: { dharma: 4 } }, [1, 5, 1, 4], ["mp 24", "roll", "roll", "sleep 2000", "roll", "sleep 2000", "roll", "message carta", "destino 1/0", "hp 8", "message damagePhysical", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
+  pifia: [{}, [2, 5], ["mp 24", "roll", "roll", "destino 0/1", "message damagePhysical", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
+  absorbido: [{ armor: 10 }, [7, 5], ["mp 24", "roll", "roll", "armor 3", "message damagePhysical", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]],
+  cero: [{}, [0, 5], ["mp 24", "roll", "roll", "message damagePhysical", "turnResolution", "turnAdvance advancing", "nextTurn", "turnAdvance complete"]]
 };
 for (const [name, [options, rolls, expected]] of Object.entries(BASE)) {
   test(`M2-A11 (${name}): sin relevo, mismos dados, orden, pausas, importes y mensajes que en la base`, async t => {
@@ -294,11 +297,10 @@ test("M2-A9: el combate ya cambió de turno ⇒ no se avanza el turno de otro", 
 test("M2-A12: respuesta tardía del mensaje ⇒ no se duplica al reconstruir", async t => {
   for (const [scenario, rolls] of [[FULL, FULL.rolls], [FUMBLE, FUMBLE.rolls]]) {
     const f = await openDamage(t, scenario.options);
-    cutAt(event => event.kind === "message" && event.detail.flags?.mtrol?.rollCard?.family === "damage", "sin respuesta");
+    cutAt(event => event.kind === "message" && event.detail.flags?.mtrol?.rollCard?.family?.startsWith("damage"), "sin respuesta");
     await settle(f.roll(rolls));
     const totals = f.totals();
     relieve();
-    game.messages.contents = state.messages;
     await f.pass();
     assert.equal(f.right().status, "rolled");
     assert.equal(resultMessages(f).length, 1);
@@ -372,7 +374,7 @@ test("M2-A14: pasos no aplicables no exigen evidencia; la operación dañada va 
 
 test("M2-A14: una operación anterior a E1 conserva la reconciliación actual", async t => {
   const f = await openDamage(t);
-  cutAt(event => event.kind === "message" && event.detail.flags?.mtrol?.rollCard?.family === "damage", "sin respuesta");
+  cutAt(event => event.kind === "message" && event.detail.flags?.mtrol?.rollCard?.family?.startsWith("damage"), "sin respuesta");
   await settle(f.roll([7, 5]));
   // Como la dejó la versión anterior: sin execution, sin registro ni pasos.
   delete f.persisted().damage.execution;
@@ -384,6 +386,9 @@ test("M2-A14: una operación anterior a E1 conserva la reconciliación actual", 
   relieve();
   await f.recover();
   assert.deepEqual(runtime().damageExecution, { version: 1, legacyTransactionIds: [f.right().transactionId] });
+  // El Primary anterior no tiene alcance de E1: mientras siga activo se lo espera.
+  users.gm.active = true;
+  assert.equal((await f.query()).reasonCode, "DAMAGE_OPERATION_PREVIOUS_AUTHORITY_ACTIVE");
   users.gm.active = false;
   t.after(() => { users.gm.active = true; });
   assert.equal((await f.query()).state, "completed");
