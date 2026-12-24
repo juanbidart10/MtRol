@@ -939,7 +939,7 @@ for (const state of ["EXECUTING", "RECOVERY_REQUIRED"]) {
         const before = structuredClone(persisted);
         await assert.rejects(directOrder(session, "failExecution"), INSUFFICIENT);
         await assert.rejects(directOrder(session, "completeSession"), INSUFFICIENT);
-        assert.deepEqual(persisted, before);
+        assertOnlyReviewRecorded(session, before);
       });
     });
   }
@@ -974,7 +974,7 @@ for (const state of ["EXECUTING", "RECOVERY_REQUIRED"]) {
       await assert.rejects(directOrder(session, "failExecution"), INSUFFICIENT);
       onUuid = onGet = null;
       assert.equal(resolved, true, "el cierre relee los Items");
-      assert.deepEqual(persisted, before);
+      assertOnlyReviewRecorded(session, before);
     });
   });
 
@@ -1039,6 +1039,209 @@ test("H5-R4-06f: reconcileAuthority del store no termina una ejecución pendient
     assert.deepEqual(B.tradeSessionStore.reconcileAuthority({ gmUserId: "otro", epoch: "otra" }), []);
     assert.equal(B.tradeSessionStore.getSession(session.id).state, "EXECUTING");
   });
+});
+
+// ------------------------ R5 · P1-H5-07/08 y registro del rechazo directo
+const { handleTradeItemMutation } = await import("../scripts/trade/trade-lifecycle-service.js");
+// El rechazo deja su motivo y nada más: ni estado, ni reservas, ni receipts.
+function assertOnlyReviewRecorded(session, before) {
+  const review = persisted.recovery.reviews[session.id];
+  assert.equal(review.reasonCode, "TRADE_EVIDENCE_INSUFFICIENT");
+  assert.equal(review.executionId, before.sessions[session.id].execution.executionId);
+  assert.ok(review.detail?.field, "la revisión dice qué falta");
+  assert.ok(persisted.recovery.requiredTradeIds.includes(session.id));
+  const comparable = runtime => {
+    const { revision, recovery, authority, ...rest } = structuredClone(runtime);
+    delete rest.sessions[session.id].execution.discrepancy;
+    return rest;
+  };
+  assert.deepEqual(comparable(persisted), comparable(before));
+}
+const planEntry = () => tradeReceipt().prepared.plan.entries.find(entry => entry.itemId === "potion");
+const baselineOf = session => persisted.sessions[session.id].execution.sourceQuantities;
+// Reposición administrativa: mismo Item, sin marca de Trade.
+const restoreByHand = () => actorA.updateEmbeddedDocuments("Item", [{ _id: "potion", "system.cantidad": 10 }]);
+let reloads = 0;
+const reloadedClient = () => import(`../scripts/trade/trade-authority.js?recarga=${++reloads}`);
+
+for (const state of ["EXECUTING", "RECOVERY_REQUIRED"]) {
+  for (const [name, contradict, field] of [
+    ["otra cantidad inicial", () => { debitWithoutRestitution(); planEntry().sourceQuantity = 7; }, "baseline.quantity"],
+    ["otra cantidad inicial con inventario intacto", () => { planEntry().sourceQuantity = 7; }, "baseline.quantity"],
+    ["un Item que la línea de base no conoce", session => {
+      baselineOf(session).splice(baselineOf(session).findIndex(entry => entry.itemId === "potion"), 1);
+    }, "baseline.entries"],
+    ["otro Actor de origen", session => {
+      baselineOf(session).find(entry => entry.itemId === "potion").actorUuid = actorB.uuid;
+    }, "baseline.actorUuid"],
+    ["la línea de base perdida", session => {
+      persisted.sessions[session.id].execution.sourceQuantities = null;
+    }, "baseline"]
+  ]) {
+    test(`H5-R5-07: ${state}, plan y línea de base con ${name}: retiene en recovery, relevo, reintento y store`, async () => {
+      const session = await endedReceipt("rolled-back");
+      sessionIn(state, session);
+      contradict(session);
+      const writes = actorWrites.length;
+      const receipts = structuredClone(persisted.receipts);
+      await as(gmB, async () => {
+        await B.initializeTradeAuthority();
+        await assert.rejects(directOrder(session, "failExecution"), INSUFFICIENT);
+        await B.reconcileTradeAuthority();
+        await B.recoverTradeTransactionsAuthoritative();
+      });
+      assertUnderReview(session);
+      assert.equal(persisted.recovery.reviews[session.id].detail.field, field);
+      relayBackToA();
+      await A.reconcileTradeAuthority();
+      assertUnderReview(session);
+      assert.equal(actorWrites.length, writes);
+      assert.deepEqual(persisted.receipts, receipts);
+    });
+  }
+
+  for (const [name, alter, restore, field] of [
+    ["un débito sin restituir", debitWithoutRestitution, restoreByHand, "debit"],
+    ["un crédito que sigue en el destino", () => {
+      const item = makeItem(actorB, { name: "potion", system: { cantidad: 3 } }, "sobrante");
+      item.flags = { mtrol: { tradeTransfer: { executionId: tradeReceipt().transactionId } } };
+      actorB.items.push(item);
+    }, () => actorB.deleteEmbeddedDocuments("Item", ["sobrante"]), "credit"]
+  ]) {
+    test(`H5-R5-08: ${state}, ${name} corregido a mano: la discrepancia se conserva tras recarga, relevo y orden directa`, async () => {
+      const session = await endedReceipt("rolled-back");
+      sessionIn(state, session);
+      alter();
+      await as(gmB, async () => {
+        await B.reconcileTradeAuthority();
+        assertUnderReview(session);
+        const receipts = structuredClone(persisted.receipts);
+        await restore();
+        assertNoTransfer();
+        const writes = actorWrites.length;
+        const C = await reloadedClient();
+        await C.reconcileTradeAuthority();
+        assertUnderReview(session);
+        assert.equal(persisted.recovery.reviews[session.id].detail.field, field);
+        await B.reconcileTradeAuthority();
+        await assert.rejects(directOrder(session, "failExecution"), INSUFFICIENT);
+        await assert.rejects(directOrder(session, "completeSession"), INSUFFICIENT);
+        assert.equal(actorWrites.length, writes);
+        assert.deepEqual(persisted.receipts, receipts);
+      });
+      relayBackToA();
+      await A.reconcileTradeAuthority();
+      assertUnderReview(session);
+    });
+  }
+
+  test(`H5-R5-08b: ${state}: la orden directa rechazada alcanza para que reponer después no cierre`, async () => {
+    const session = await endedReceipt("rolled-back");
+    sessionIn(state, session);
+    debitWithoutRestitution();
+    await as(gmB, async () => {
+      await B.initializeTradeAuthority();
+      await assert.rejects(directOrder(session, "failExecution"), INSUFFICIENT);
+      await restoreByHand();
+      await B.recoverTradeTransactionsAuthoritative();
+    });
+    assertUnderReview(session);
+  });
+}
+
+test("H5-R5-07b: plan reanudable que contradice la línea de base: ningún efecto nuevo", async () => {
+  const session = await interruptedAfterFirstCredit();
+  planEntry().sourceQuantity = 7;
+  const writes = actorWrites.length;
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assert.equal(actorWrites.length, writes);
+  assertUnderReview(session);
+  assert.equal(persisted.recovery.reviews[session.id].detail.field, "baseline.quantity");
+});
+
+test("H5-R5-08c: rollback en vivo que dice haber restituido y dejó 7: reponer a mano no lo cierra al recargar", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  failFirstDelete();
+  const fail = onActorWrite;
+  onActorWrite = async (kind, actor) => {
+    if (actorWrites.at(-1).rollback && kind === "update" && actor === actorA) debitWithoutRestitution();
+    await fail(kind, actor);
+  };
+  await lastConfirm(session).catch(() => null);
+  onActorWrite = null;
+  assert.equal(tradeReceipt().failureSafety, "rolled-back");
+  assert.equal(quantityOf(actorA, "potion"), 7);
+  assert.equal(persisted.recovery.reviews[session.id].detail.field, "debit");
+  await restoreByHand();
+  const C = await reloadedClient();
+  await C.reconcileTradeAuthority();
+  assertUnderReview(session);
+});
+
+// Retenida por un fallo previo a los efectos, sin que ningún pase la haya mirado.
+async function heldBeforeAnyPass() {
+  const session = await negotiateReadyForLastConfirm();
+  await withFailingSet(
+    value => Object.values(value.receipts).some(entry => entry.command === "trade.commit" && entry.status === "applying"),
+    () => lastConfirm(session).catch(() => null)
+  );
+  assert.equal(persisted.sessions[session.id].state, "RECOVERY_REQUIRED");
+  return session;
+}
+const changedByHand = async (quantity, options = {}) => {
+  const item = actorA.items.get("potion");
+  item.system.cantidad = item._source.system.cantidad = quantity;
+  await handleTradeItemMutation(item, { options });
+};
+
+test("H5-R5-08d: una baja externa y su reposición antes del primer pase también quedan registradas", async () => {
+  const session = await heldBeforeAnyPass();
+  await changedByHand(7);
+  await changedByHand(10);
+  await A.recoverTradeTransactionsAuthoritative();
+  assertUnderReview(session);
+  assert.equal(persisted.recovery.reviews[session.id].detail.field, "debit");
+});
+
+test("H5-R5-08e: positivo: recibir más unidades o una escritura propia de Trade no impiden el cierre legítimo", async () => {
+  const session = await heldBeforeAnyPass();
+  await changedByHand(12);
+  await changedByHand(7, { mtrolTradeRollback: true });
+  await changedByHand(10, { mtrolTradeRollback: true });
+  const writes = actorWrites.length;
+  await A.recoverTradeTransactionsAuthoritative();
+  assertClosedWithoutTransfer(session, writes);
+});
+
+test("H5-R5-06: el rechazo directo se registra una vez y el cierre legítimo posterior retira la revisión", async () => {
+  const session = await endedReceipt("rolled-back");
+  sessionIn("RECOVERY_REQUIRED", session);
+  await as(gmB, async () => {
+    await B.initializeTradeAuthority();
+    const before = structuredClone(persisted);
+    await assert.rejects(directOrder(session, "completeSession"), INSUFFICIENT);
+    assertOnlyReviewRecorded(session, before);
+    const { revision } = persisted;
+    await assert.rejects(directOrder(session, "completeSession"), INSUFFICIENT);
+    assert.equal(persisted.revision, revision, "repetir no vuelve a escribir");
+    const writes = actorWrites.length;
+    await directOrder(session, "failExecution");
+    assertClosedWithoutTransfer(session, writes);
+    assert.deepEqual(persisted.recovery.reviews, {});
+    assert.deepEqual(persisted.recovery.requiredTradeIds, []);
+  });
+});
+
+test("H5-R5-06b: un GM relevado no registra el rechazo", async () => {
+  const session = await endedReceipt("rolled-back");
+  debitWithoutRestitution();
+  await as(gmB, () => B.initializeTradeAuthority());
+  const before = structuredClone(persisted);
+  const { executionId } = persisted.sessions[session.id].execution;
+  await assert.rejects(A.tradeSessionStore.failExecution({
+    sessionId: session.id, authorityUserId: gmA.id, executionId, reason: "tarde", operationId: "tarde"
+  }));
+  assert.deepEqual(persisted, before);
 });
 
 // ---------------------------------------------------------------- guardrail
