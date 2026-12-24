@@ -138,6 +138,23 @@ test("Foundry no puede guardar el formulario por su cuenta", async () => {
   assert.equal(current.updates.length, 0);
 });
 
+test("R3: el envío del formulario no guarda el borrador, tampoco uno viejo tras reabrir", async () => {
+  const current = item(), editor = open(current);
+  editor.type("name", "Sin guardar");
+  assert.equal(await editor.sheet._updateObject(null, { name: "Directo" }), false);
+  await settle();
+  assert.deepEqual([current.updates.length, editor.sheet.closed, editor.sheet.getData().name, notices], [0, 0, "Sin guardar", []]);
+  await editor.sheet.close();
+  const reopened = open(current, editor.sheet);
+  reopened.type("name", "Nuevo");
+  await editor.sheet._updateObject(null, { name: "Viejo" });
+  await settle();
+  assert.equal(current.updates.length, 0);
+  reopened.press("save");
+  await settle();
+  assert.deepEqual(current.updates, [{ name: "Nuevo" }]);
+});
+
 test("una configuración inválida no se envía y la pantalla muestra el motivo", async () => {
   const current = item(), editor = open(current);
   editor.type("system.damageFormula", "1d8 + @atributos.magia");
