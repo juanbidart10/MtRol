@@ -369,6 +369,68 @@ test("la tarjeta visible muestra el ajuste de la pasiva y no la etiqueta interna
   }
 });
 
+/** Términos como los guarda Foundry: un paréntesis lleva su propia tirada en `roll`. */
+const die = (faces, ...results) => ({ faces, results: results.map(result => ({ result, active: true })) });
+const op = operator => ({ operator });
+const num = (number, flavor) => ({ number, options: flavor ? { flavor } : {} });
+const paren = (...terms) => ({ term: "…", roll: { terms } });
+const diceOf = terms => terms.flatMap(term => term.roll ? diceOf(term.roll.terms) : term.results ? [term] : []);
+
+function renderTerms(terms, { extraRolls = [], card: data = {} } = {}) {
+  const rolls = [{ formula: "x", total: 1, terms, dice: diceOf(terms) }, ...extraRolls];
+  const root = element("li", "chat-message"), content = element("div", "message-content");
+  root.append(content);
+  rolls.forEach((roll, index) => {
+    const block = element("div", "mtrol-roll-block");
+    block.dataset.mtrolRollIndex = String(index);
+    // Foundry dibuja una sección por cada dado de la tirada, también los de un paréntesis.
+    block.append(createNativeRollFromTerms({ ...roll, terms: diceOf(roll.terms) }));
+    content.append(block);
+  });
+  const before = structuredClone(rolls);
+  const rollCard = assetModule.buildMtrolCardMetadata({ family: "damage", formula: "x", total: 1, ...data }, rolls);
+  rendererModule.enhanceMtrolChatRollCard({ id: "m", rolls, flags: { mtrol: { rollCard } } }, root, { documentRef: fakeDocument });
+  assert.deepEqual(rolls, before, "mostrar la tarjeta no modifica la tirada");
+  const card = content.querySelector(".mtrol-roll-card");
+  return {
+    card,
+    dice: card.querySelectorAll(".mtrol-die-group").map(group => [group.children[0].textContent, ...group.querySelectorAll(".roll").map(node => node.textContent)]),
+    modifiers: card.querySelectorAll(".mtrol-roll-card__modifier-slot").filter(slot => slot.dataset.mtrolModifierCount !== "0").map(slot => slot.textContent)
+  };
+}
+
+test("el desglose muestra el dado y el bonificador que van entre paréntesis", () => {
+  const localization = { label: "Tirada de Localización", formula: "1d10", total: 5, terms: [die(10, 5)] };
+  // Caso de Foundry: Fuerza 4 y localización 5; antes sólo se veía «D10: 5».
+  const attribute = renderTerms([paren(die(10, 4), op("+"), num(5))], {
+    extraRolls: [localization], card: { attributeAdjustments: [{ attribute: "fuerza", value: 9, adjusted: 13, adjustment: 4 }] }
+  });
+  assert.deepEqual(attribute.dice, [["D10 ×2", "4", "5"]]);
+  assert.deepEqual(attribute.modifiers, ["+5", "+4"]);
+
+  // `@competencias` se expande igual. Cada dado conserva su propio resultado aunque cambie el orden.
+  const mixed = renderTerms([paren(die(10, 7), op("+"), num(2)), op("+"), die(8, 3), op("+"), num(1, "Aura")]);
+  assert.deepEqual(mixed.dice, [["D10", "7"], ["D8", "3"]]);
+  assert.deepEqual(mixed.modifiers, ["+2", "+1"]);
+
+  const ids = mixed.card.querySelectorAll(".roll").map(node => node.dataset.mtrolResultId);
+  assert.deepEqual(ids, ["m:0:0.0:0", "m:0:2:0"], "el dado de primer nivel conserva su id");
+});
+
+test("un paréntesis restado o multiplicado no muestra un modificador engañoso", () => {
+  const inner = () => paren(die(6, 2), op("+"), num(5), op("-"), num(1));
+  assert.deepEqual(renderTerms([die(8, 3), op("-"), inner()]).modifiers, ["-5", "+1"]);
+  assert.deepEqual(renderTerms([inner(), op("*"), num(2)]).modifiers, ["×2"]);
+  const nested = renderTerms([paren(paren(die(6, 2), op("+"), num(5)))]);
+  assert.deepEqual([nested.dice, nested.modifiers], [[["D6", "2"]], ["+5"]]);
+});
+
+test("el Dharma sigue marcando sólo el dado de primer nivel elegido", () => {
+  const trace = { termIndex: 2, resultIndex: 0, faces: 10, naturalResult: 6, effectiveResult: 7, finalResult: 7 };
+  const { card } = renderTerms([paren(die(10, 4), op("+"), num(5)), op("+"), die(10, 6)], { card: { dharma: { used: 1, traces: [trace] } } });
+  assert.deepEqual(card.querySelectorAll(".roll").map(node => [node.textContent, node.dataset.mtrolDharma ?? null]), [["4", null], ["6", "true"]]);
+});
+
 const resultVisibilityScenarios = [
     {
       name: "1d10",
