@@ -3,6 +3,7 @@
 // =========================
 // Prepara el contexto de fórmula para Roll:
 // - @atributos
+// - @atributosTirada.<atributo> (1d10 + valor)
 // - @recursos
 // - @vitales
 // - @competencias.<technicalId>
@@ -21,6 +22,8 @@ import {
   buildCompetencyFormulaContext
 } from "../competencies/competency-formula-context.js";
 
+import { buildAttributeRollData } from "./attribute-roll-formula.js";
+
 export function mtrolPrepararRollData(actor, { includeWeapons = false } = {}) {
   const data =
     actor?.getRollData
@@ -29,6 +32,9 @@ export function mtrolPrepararRollData(actor, { includeWeapons = false } = {}) {
 
   data.atributos =
     actor?.system?.atributos ?? {};
+
+  data.atributosTirada =
+    buildAttributeRollData(data.atributos);
 
   data.recursos =
     actor?.system?.recursos ?? {};
@@ -62,6 +68,10 @@ export function mtrolPrepararRollData(actor, { includeWeapons = false } = {}) {
     manoIzq: "MANO IZQUIERDA",
     ...competencyContext.labels
   };
+
+  for (const atributo of Object.keys(data.atributosTirada)) {
+    etiquetas[`atributosTirada.${atributo}`] = `(1d10 + ${etiquetas[`atributos.${atributo}`]})`;
+  }
 
   const danioManos =
     mtrolObtenerDanioManos(actor);

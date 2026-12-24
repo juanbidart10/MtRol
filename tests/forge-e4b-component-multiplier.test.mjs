@@ -4,7 +4,7 @@
 // en Foundry 14 que la etiqueta sobrevive dentro del paréntesis.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { damage, mpOf, openOpposition, state, users } from "./helpers/opposition-response-fixture.mjs";
+import { actions, damage, mpOf, openOpposition, state, users } from "./helpers/opposition-response-fixture.mjs";
 
 const { validateCanonicalFormula } = await import("../scripts/actions/combat-ability-policy.js");
 const { mtrolPrepararRollData } = await import("../scripts/rolls/formula-parser.js");
@@ -45,7 +45,7 @@ const warnings = [];
 globalThis.ui.notifications.warn = message => warnings.push(message);
 test.beforeEach(() => { evaluated.length = 0; sleeps.length = 0; warnings.length = 0; distort = dice => dice; });
 
-/** Daño del atacante (Fuerza 5, Aura 3) con esa fórmula; el último dado es la localización. */
+/** Daño del atacante (Fuerza 5, Aura 3). La localización se tira junto con la base, antes de los extras. */
 async function launch(t, formula, dice, { raceId = "orco", attackSystem = {}, prepare = () => {} } = {}) {
   const f = await openOpposition(t, { attackSystem: { damageFormula: formula, danio: formula, ...attackSystem } });
   Object.assign(f.attacker.system.atributos, { fuerza: 5, aura: 3 });
@@ -55,7 +55,8 @@ async function launch(t, formula, dice, { raceId = "orco", attackSystem = {}, pr
   await f.respond("r1", { item: f.dodge });
   prepare(f);
   evaluated.length = 0;
-  state.rolls = [...dice, 5];
+  const base = (formula.match(/1d|@atributosTirada/g) ?? []).length;
+  state.rolls = [...dice.slice(0, base), 5, ...dice.slice(base)];
   await damage.executeResolvedDamageAuthoritative(f.id, { requestingUserId: users.attacker.id });
   assert.equal(state.rolls.length, 0, "quedaron dados sin tirar");
   return Object.assign(f, { total: f.persisted().damage.total, dealt: 200 - f.defender.system.vitales.hp.value });
@@ -72,7 +73,7 @@ test("M5-09 y M5-11: la autoridad acepta la referencia sólo como sumando; el re
     await assert.rejects(openOpposition(t, { attackSystem: { damageFormula: formula, danio: formula } }), /Configuración inválida/, formula);
   }
   const f = await openOpposition(t, { counterSystem: { damageFormula: "3", danio: "3", counterDamageFormula: "2 * @atributosTirada.fuerza" } });
-  await assert.rejects(f.respond("r1"), /contraataque/);
+  await assert.rejects(f.respond("r1"), /sólo puede sumarse/);
   assert.equal(mpOf(f.defender), 10);
 });
 
@@ -144,7 +145,7 @@ test("M5-10: etiqueta perdida o repetida: daño completo sin multiplicar, y avis
 
 test("el modificador contextual queda fuera del componente", async t => {
   const f = await launch(t, "@atributosTirada.fuerza", [4], { prepare: g => {
-    for (const pending of [g.persisted()]) pending.damage.modifiers = [{ sourceId: "gm-level-difference", sourceType: "gm-level-difference", label: "Diferencia de nivel", value: -5 }];
+    for (const pending of [g.persisted(), actions.getPendingAction(g.id)]) pending.damage.modifiers = [{ sourceId: "gm-level-difference", sourceType: "gm-level-difference", label: "Diferencia de nivel", value: -5 }];
   } });
   assert.equal(f.total, 8);
 });

@@ -1,5 +1,5 @@
 // FORGE-01 · E3 parcial — Dados de atributo y parser (contrato R5 §9.1, §10.2, matriz M5).
-// Funciones puras más el evaluador real; la referencia sigue sin habilitarse.
+// Funciones puras más el evaluador real. La integración está en forge-e4b.
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -217,8 +217,8 @@ test("la traza omite resultados descartados y conserva su posición original", a
   assert.deepEqual(diceTrace, [{ componentId: null, dieIndex: 0, resultIndex: 1, initial: 5, extraIndexes: [], chainValue: null }]);
 });
 
-test("M5-11: la autoridad sigue rechazando la referencia hasta integrar E3", () => {
-  const validation = validateCanonicalFormula("1d8 + @atributosTirada.fuerza");
-  assert.equal(validation.valid, false);
-  assert.match(validation.errors.join(" "), /Referencia desconocida: @atributosTirada/);
+test("M5-11: integrado E3, la autoridad usa este análisis; una raíz desconocida se sigue rechazando", () => {
+  assert.equal(validateCanonicalFormula("1d8 + @atributosTirada.fuerza").valid, true);
+  assert.equal(validateCanonicalFormula("2 * @atributosTirada.fuerza").valid, false);
+  assert.match(validateCanonicalFormula("1d8 + @atributosDado.fuerza").errors.join(" "), /Referencia desconocida: @atributosDado/);
 });

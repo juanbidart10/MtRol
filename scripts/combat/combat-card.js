@@ -91,6 +91,7 @@ export async function crearCombatCard({
     0;
   const weaponBreakdown = cardContext.breakdown?.weapons?.items ?? [];
   const modifierBreakdown = cardContext.breakdown?.modifiers ?? [];
+  const attributeAdjustments = cardContext.breakdown?.attributeAdjustments ?? [];
 
   await mtrolCreateRollMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
@@ -194,6 +195,10 @@ export async function crearCombatCard({
           ${weaponBreakdown.length ? `<div class="mtrol-details"><strong>@armas:</strong><br>${weaponBreakdown
             .map(entry => `${foundry.utils.escapeHTML(entry.name)} +${entry.damage}`)
             .join("<br>")}<br>Total @armas: <strong>${cardContext.breakdown.weapons.total}</strong></div>` : ""}
+
+          ${attributeAdjustments.length ? `<div class="mtrol-details"><strong>Pasivas sobre atributos:</strong><br>${attributeAdjustments
+            .map(entry => `${foundry.utils.escapeHTML(entry.attribute)}: ${entry.value} pasa a ${entry.adjusted}`)
+            .join("<br>")}</div>` : ""}
 
           ${modifierBreakdown.length ? `<div class="mtrol-details"><strong>Modifiers:</strong><br>${modifierBreakdown
             .map(entry => `${foundry.utils.escapeHTML(entry.label)} ${entry.value >= 0 ? "+" : ""}${entry.value}`)
