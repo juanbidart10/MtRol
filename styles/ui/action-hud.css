@@ -214,6 +214,13 @@
 .mtrol-action-hud__tooltip-row dd { margin: 0; white-space: pre-wrap; }
 .mtrol-action-hud__tooltip-row.is-pending dd { font-style: italic; color: var(--mtrol-hud-muted); }
 .mtrol-action-hud__tooltip-row.is-na dd { color: var(--mtrol-hud-muted); }
+.mtrol-action-hud__tooltip-row.is-blocked dd { color: var(--mtrol-hud-danger, #d9534f); }
+.mtrol-action-hud__tooltip-list { margin: 2px 0 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+.mtrol-action-hud__tooltip-item { display: flex; flex-wrap: wrap; gap: 4px; color: var(--mtrol-hud-text); }
+.mtrol-action-hud__tooltip-item-value { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--mtrol-hud-accent); }
+.mtrol-action-hud__tooltip-item-note { width: 100%; font-size: 11px; color: var(--mtrol-hud-muted); }
+.mtrol-action-hud__tooltip-item.is-blocking .mtrol-action-hud__tooltip-item-value { color: var(--mtrol-hud-danger, #d9534f); }
+.mtrol-action-hud__tooltip-card.is-unavailable { border-style: dashed; }
 
 .mtrol-action-hud__config {
   border-top: 1px solid var(--mtrol-hud-accent-soft);
