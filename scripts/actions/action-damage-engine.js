@@ -3,6 +3,8 @@ import {
   mtrolCalcularTotalBaseSinCriticos
 } from "../rolls/dice-engine.js";
 
+import { DAMAGE_TURN_DECISION_ACTION } from "./pending-action-presentation.js";
+
 import {
   mtrolAplicarDharmaKarma
 } from "../rolls/mtrol-dharma-karma.js";
@@ -2400,6 +2402,31 @@ async function onCancelDamageClick(event) {
   }
 }
 
+async function onDamageTurnDecisionClick(event) {
+  const button = event.target.closest(`[data-action="${DAMAGE_TURN_DECISION_ACTION}"]`);
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+  button.disabled = true;
+  try {
+    await resolveDamageTurnReviewAuthoritative(button.dataset.pendingActionId, { decision: button.dataset.decision });
+  } catch (error) {
+    ui.notifications.warn(error.message);
+    button.disabled = false;
+  }
+}
+
+// La confirmación del turno queda activa sólo para el Primary GM.
+function activateDamageTurnButtons(html) {
+  const selector = `[data-action="${DAMAGE_TURN_DECISION_ACTION}"]`;
+  const buttons = html?.querySelectorAll?.(selector) ?? html?.find?.(selector)?.toArray?.() ?? [];
+  Array.from(buttons).forEach(button => {
+    button.removeEventListener("click", onDamageTurnDecisionClick);
+    if (isPrimaryActiveGM()) button.addEventListener("click", onDamageTurnDecisionClick);
+    else button.remove();
+  });
+}
+
 async function onResolvedDamageClick(event) {
   const button =
     event.target.closest(`[data-action="${RESOLVED_DAMAGE_ACTION}"]`);
@@ -2457,6 +2484,7 @@ export function registerResolvedDamageChatHandler() {
     true;
 
   Hooks.on("renderChatMessage", async (_message, html) => {
+    activateDamageTurnButtons(html);
     const selector =
       `[data-action="${RESOLVED_DAMAGE_ACTION}"]`;
 

@@ -30,7 +30,8 @@ test("AC-33: la tarjeta muestra la fórmula y la variante persistidas; al lanzar
   assert.doesNotMatch(text(normal.card()), /heredada|en contraataque/);
 });
 
-test("la fórmula se muestra escapada y una oposición anterior a E1 conserva su tarjeta", () => {
+test("la fórmula se muestra escapada y una oposición anterior a E1 conserva su tarjeta", t => {
+  t.mock.method(foundry.utils, "escapeHTML", value => String(value ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
   const pending = { id: "p", status: "resolved", winnerResolutionResult: "damage", result: { success: true }, targetActorUuid: "Actor.b",
     damage: { available: true, status: "available", mode: "enabled", formula: "<b>1</b>", damageVariant: "NORMAL" } };
   assert.match(buildResolutionContent(pending), /&lt;b&gt;1&lt;\/b&gt;/);
