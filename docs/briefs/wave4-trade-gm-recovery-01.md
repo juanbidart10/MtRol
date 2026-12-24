@@ -1,9 +1,11 @@
-# Brief — TRADE-GM-RECOVERY-01 · Recuperación manual de comercios por el GM · R3
+# Brief — TRADE-GM-RECOVERY-01 · Recuperación manual de comercios por el GM · R4
 
 RIESGO: CRÍTICO (autoridad, persistencia, reservas) · OWNER: hilo Trade · RAMA: `wave4/trade-gm-recovery-01` · BASE: `develop@ce36883`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: contrato y UI. **Sin código.** La implementación espera el PASS independiente de #41 R6 (`8c5a455`) y de este contrato.
+ESTADO: contrato y UI. **Sin código.** La implementación espera el PASS independiente de este contrato; #41 R6 (`8c5a455`) ya tiene PASS automatizado (comentario 8049990002).
 DECISIONES DE ORIGEN: comentario 8018323916 del PR #41 y DEC-GMR-01, comentario 8039174745 de este PR.
+
+Cambios de R4 (QA preventiva de R3, residual de GMR-01): cada Item tiene un único valor esperado por etapa, no "el anterior o el propio" (§5.1); un débito confirmado que vuelve al saldo anterior detiene la acción sin compensar; un débito sin checkpoint no se atribuye (§4, §5.1); T09b a T09d y T04 ajustada.
 
 Cambios de R3 (QA preventiva de R2): la confirmación queda atada a lo que el GM vio, no sólo al veredicto (§5.1, GMR-01); límites sin CAS ni fencing, relectura tras relevo y respuesta de cierre distinta de la de retención (§5.2, §5.3, GMR-02); plan con orígenes repetidos u omitidos, corregido en el validador común de #41 R6 (§4, T21); T09 ampliada, T22 y T23 nuevas.
 
@@ -46,7 +48,7 @@ EXCLUIDO: forzar completado o inválido, limpiar revisiones, editar cantidades, 
 | --- | --- | --- | --- |
 | `succeeded` | reservas `applied` corresponden | `COMPLETED_PROVEN` | Cerrar como completada |
 | `withoutEffects` | reservas `withoutEffects` corresponden y sin efecto residual en los Items | `REVERTED_PROVEN` | Cerrar como revertida |
-| `resumable` | reservas `inProgress` corresponden (`applied` si el receipt ya trae resultado `ok`) | `RESUMABLE` | Reintentar recuperación |
+| `resumable` | reservas `inProgress` corresponden (`applied` si el receipt ya trae resultado `ok`), cada Item tiene el valor de su etapa (§5.1) y no hay discrepancia registrada | `RESUMABLE` | Reintentar recuperación |
 | cualquiera | alguna comprobación falla | `INSUFFICIENT` | ninguna |
 | `null` | — | `INSUFFICIENT` | ninguna |
 
@@ -72,6 +74,8 @@ Pasos:
 
 El comando se despacha localmente y **no** se agrega a `SOCKET_COMMANDS`: no existe ruta remota.
 
+**Límite del pase automático.** El pase de #41 no cambia: al reconectar puede reanudar un origen en `remainingQuantity` sin checkpoint, que el panel retiene. Nunca completa si el estado final no coincide con el plan (`verifyPlanState`) **[C]**, pero no consulta la discrepancia registrada para reanudar.
+
 **Reintentar recuperación** puede mover Items: termina el plan ya confirmado por ambos jugadores, desde sus checkpoints y con las guardas de #41. Es el mismo trabajo que hace el recovery al reconectar. La confirmación lo dice y muestra qué falta transferir. Si falla y se revierte, el siguiente diagnóstico da `REVERTED_PROVEN`.
 
 **Cerrar como completada** usa el receipt `completed`: `recoverExecution` devuelve su resultado sin aplicar nada **[C]**.
@@ -93,9 +97,25 @@ Se compara tres veces:
 2. justo antes de cada efecto sobre un Item, de forma síncrona y sin `await` entre la comparación y el envío;
 3. en cada escritura de runtime que libera reservas o cierra la sesión, junto a la guarda de #41.
 
-Al reanudar, la propia acción avanza el receipt. Desde el primer efecto se exige igualdad en todo lo que ella no cambia, y en lo demás sólo se admite su propio avance: los checkpoints confirmados más los suyos, y en cada Item el valor anterior o el que ella escribió. Cualquier otra diferencia detiene el efecto siguiente. Lo ya aplicado se compensa o se retiene según las reglas de #41; no hay otra vía.
+Al reanudar, la propia acción avanza el receipt. Se exige igualdad en todo lo que ella no cambia; en lo que sí cambia, el valor esperado lo fija la etapa durable de cada entrada y es **uno solo**:
 
-Como al reanudar no hay ninguna escritura de runtime antes del primer efecto **[C]**, hace falta un punto de comprobación: `recoverExecution` acepta un `beforeEffect` opcional que se suma a `assertRecoverable` en los puntos donde #41 ya la llama: al empezar, antes de cada crédito y antes de cada débito **[C]**. Cuando el débito borra el Item entero, después de ese punto se espera la autorización del ledger (`withReservationOwnerDeleteAuthorization`) **[C]**; en ese camino `beforeEffect` corre otra vez dentro de `deleteEffect`, justo antes de borrar. Sin el parámetro, el comportamiento es idéntico. Son los únicos cambios en `trade-transfer-service.js`.
+| Etapa de la entrada | Origen esperado | Crédito esperado en el destino |
+| --- | --- | --- |
+| Sin checkpoint `credit` | `sourceQuantity` | Ninguno, o uno con la marca de esta ejecución y entrada, y la cantidad del plan |
+| `credit` vigente, sin `debit` | `sourceQuantity` | El Item del checkpoint, con la cantidad del plan |
+| `credit` y `debit` vigentes | `remainingQuantity`; ausente si es 0 | El Item del checkpoint, con la cantidad del plan |
+
+Un checkpoint está vigente según la regla de #41 (`confirmedCheckpoint`): uno revertido y no repetido no cuenta **[C]**. Todas las entradas se comprueban antes de cada efecto y antes del cierre, no sólo la que sigue.
+
+- **Débito confirmado que vuelve atrás.** Con 10→7 confirmado, un 10 posterior ya no es un valor admitido, aunque coincida con el saldo anterior. Tampoco cualquier otro distinto de 7.
+- **Débito con respuesta incierta o sin checkpoint.** La acción no sigue con otro efecto: relee y retiene. Un origen en `remainingQuantity` sin checkpoint `debit` no prueba quién lo cambió, porque el débito no deja marca en el Item. El crédito sí la deja, y por eso puede atribuirse.
+- **Entre el débito propio y su checkpoint** la acción sólo escribe ese checkpoint. Antes de escribirlo relee el origen y exige `remainingQuantity`; si no coincide, no lo confirma.
+
+**Al detenerse** no hay efectos ni compensaciones, igual que hoy ante `TRADE_RESERVATION_MISMATCH` **[C]**. Compensar volvería a escribir `sourceQuantity` encima del cambio ajeno y dejaría un receipt revertido que después permitiría cerrar. La sesión queda en RECOVERY_REQUIRED con sus reservas, la revisión y los checkpoints; la diferencia se guarda con `recordInventoryDiscrepancy` (antes, esperado y encontrado) y la respuesta es `held`. Desde ahí el diagnóstico es `INSUFFICIENT` aunque el saldo vuelva a coincidir.
+
+Una falla de otra clase, sin contradicción de evidencia, sigue las reglas de #41: compensa lo propio o retiene.
+
+Como al reanudar no hay ninguna escritura de runtime antes del primer efecto **[C]**, hace falta un punto de comprobación: `recoverExecution` acepta un `beforeEffect` opcional que se suma a `assertRecoverable` en los puntos donde #41 ya la llama: al empezar, antes de cada crédito y antes de cada débito **[C]**. Cuando el débito borra el Item entero, después de ese punto se espera la autorización del ledger (`withReservationOwnerDeleteAuthorization`) **[C]**; en ese camino `beforeEffect` corre otra vez dentro de `deleteEffect`, justo antes de borrar. Sin el parámetro, el comportamiento es idéntico. El mismo archivo suma dos cosas, sólo con el parámetro presente: la relectura antes de confirmar el débito y no compensar cuando la causa es `TRADE_EVIDENCE_CHANGED`. Son los únicos cambios en `trade-transfer-service.js`.
 
 `operationId` queda ligado a la solicitud completa, incluida `evidence`: repetirlo con el mismo contenido devuelve el mismo resultado y con otro contenido se rechaza, como ya hace el almacén de receipts **[C]**.
 
@@ -136,7 +156,7 @@ El panel traduce `detail.field` a qué falta y qué puede hacer el GM. Muestra t
 | `detail.field` | Qué significa | ¿Tiene salida desde el panel? |
 | --- | --- | --- |
 | `actor` | Falta un personaje participante | Sí, si el Actor vuelve con el mismo UUID |
-| `debit` | El Item de origen tuvo menos que antes del comercio, o faltó | No. Reponerlo no prueba la reversión |
+| `debit` | El Item de origen tuvo menos que antes del comercio, faltó, o no tiene la cantidad de su etapa | No. Reponerlo no prueba la reversión |
 | `credit` | El destinatario conservaba un Item creado por este intercambio | No. Quitarlo a mano no prueba la reversión |
 | `baseline`, `baseline.*` | El plan y las cantidades iniciales guardadas no coinciden, o faltan | No |
 | `outcome` | Lo durable demuestra otro resultado que el pedido | Sí: reevaluar ofrece la acción que corresponde |
@@ -186,7 +206,7 @@ Maqueta: [`docs/design/trade-gm-recovery/maqueta.png`](../design/trade-gm-recove
 ## 9. Archivos previstos
 
 Nuevos: `scripts/trade/trade-recovery-diagnosis.js`, `scripts/ui/trade-recovery-app.js`, `templates/apps/trade-recovery-app.html`, `tests/trade-gm-recovery.test.mjs`.
-Editados: `trade-authority.js` (una función exportada y la exclusión con el pase), `trade-transfer-service.js` (sólo el `beforeEffect` opcional de §5.1), `trade-commands.js`, `trade-api.js`, `trade-gm-runtime.js`, `trade-gm-view-model.js`, `trade-audit-service.js` (evento con el GM que actuó), registro del menú y `trade-dialog.css`.
+Editados: `trade-authority.js` (una función exportada y la exclusión con el pase), `trade-transfer-service.js` (sólo lo descrito en §5.1, inactivo sin el parámetro), `trade-commands.js`, `trade-api.js`, `trade-gm-runtime.js`, `trade-gm-view-model.js`, `trade-audit-service.js` (evento con el GM que actuó), registro del menú y `trade-dialog.css`.
 Sin tocar: `trade-execution-correspondence.js`, `trade-session-service.js`, `trade-runtime-repository.js`, `shared-reservation-ledger.js`, `authority-boundary.js`.
 
 La rama se apoya hoy en `develop`. Para implementar se incorpora #41 una vez que tenga PASS; el PR no puede integrarse antes que #41. `trade-authority.js` también cambia en #24: hay que probar la composición.
@@ -200,12 +220,15 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 | T01 | Diagnóstico de cada fila de §4 y cada campo de §6 | Veredicto y acción exactos; cero escrituras |
 | T02 | Receipt revertido e inventario restituido | INVALID, reservas ROLLED_BACK, sin revisión |
 | T03 | Receipt completado | COMPLETED una vez; Items sin cambios |
-| T04 | Reanudable a mitad del plan | Se transfiere sólo lo faltante |
+| T04 | Reanudable a mitad del plan, cortado en cada etapa de §5.1 | Se transfiere sólo lo faltante; con débito sin checkpoint, sin acción |
 | T05 | Rollback parcial 10→7, con y sin reposición a 10 | `debit` 10/7 en ambos; nada se libera |
 | T06 | Plan ausente; receipt ajeno | Sin acción; el comando directo también se rechaza |
 | T07 | `failExecution` directo sin prueba | Rechazado por el store |
 | T08 | La evidencia cambia entre diagnóstico y confirmación | `TRADE_EVIDENCE_CHANGED`; cero escrituras |
 | T09 | Con el mismo veredicto, cambia un checkpoint, el plan, una reserva, el origen o el destino: tras el diálogo, durante la espera del pase, antes de cada efecto, durante la autorización de una baja completa y antes de cada escritura de cierre | `TRADE_EVIDENCE_CHANGED` o `held`; ningún efecto posterior al cambio |
+| T09b | Débito propio 10→7 confirmado; reposición externa a 10 antes del efecto siguiente, y también antes del cierre | `held`; ningún efecto ni compensación posterior; reservas, checkpoints y discrepancia (7 esperado, 10 encontrado) guardados; volver a 7 y reevaluar sigue sin acción |
+| T09c | Igual, con baja completa (10→0 y el Item reaparece) y con otro valor (7→5) | `held`, como T09b |
+| T09d | Débito con respuesta incierta, aplicado y no aplicado; cambio externo entre débito y checkpoint | Relee y retiene; no confirma el checkpoint ni sigue |
 | T10 | Doble click; reintento con otro `operationId` | Un solo cierre |
 | T11 | A→B→A en cada frontera de escritura | A no escribe tras el relevo; un solo cierre |
 | T12 | Acción durante un pase, y pase durante una acción | Se ordenan; el pase procesa las demás sesiones |
