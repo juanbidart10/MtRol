@@ -390,7 +390,9 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
   function engineDharma(read, expectedActionKey) {
     const dharma = read?.dharma;
     if (!dharma || typeof dharma !== "object" || typeof dharma.eligible !== "boolean") return null;
-    if (dharma.eligible !== true || dharma.actionKey !== expectedActionKey || !text(dharma.previewFormula)) return null;
+    // R3: previewFormula debe ser cadena con contenido; text() convertiría objetos, arrays, números o booleanos.
+    if (dharma.eligible !== true || dharma.actionKey !== expectedActionKey ||
+      typeof dharma.previewFormula !== "string" || !dharma.previewFormula.trim()) return null;
     return dharma;
   }
 
