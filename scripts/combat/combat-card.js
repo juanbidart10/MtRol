@@ -111,6 +111,7 @@ export async function crearCombatCard({
       categoryLabel: "Daño localizado",
       formula: damageRoll.formula ?? "",
       total: finalDanio,
+      attributeAdjustments,
       icon: cardContext.icon ?? actor.img ?? ""
     },
     content: `

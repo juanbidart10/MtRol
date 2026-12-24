@@ -1,8 +1,3 @@
-function cloneFormulaData(formulaData) {
-  if (globalThis.foundry?.utils?.deepClone) return foundry.utils.deepClone(formulaData ?? {});
-  return structuredClone(formulaData ?? {});
-}
-
 function formulaReferencesAttribute(formula, attribute, root = "atributos") {
   const escaped = attribute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`@${root}\\.${escaped}(?![A-Za-z0-9_])`).test(String(formula ?? ""));
@@ -35,9 +30,12 @@ function scaleAttributeValue(state, effect) {
   const before = Number(state.formulaData?.atributos?.[effect.attribute]);
   if (!Number.isFinite(before)) throw new TypeError(`El atributo ${effect.attribute} no posee un valor finito.`);
   const after = before * Number(effect.multiplier);
-  const formulaData = cloneFormulaData(state.formulaData);
-  formulaData.atributos ??= {};
-  formulaData.atributos[effect.attribute] = after;
+  // En Foundry estos datos son el `system` del actor y `deepClone` no copia un
+  // DataModel: se copia lo que cambia para no alterar al personaje en memoria.
+  const formulaData = {
+    ...state.formulaData,
+    atributos: { ...state.formulaData.atributos, [effect.attribute]: after }
+  };
   return {
     state: { ...state, formulaData },
     before,

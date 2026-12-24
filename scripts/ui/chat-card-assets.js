@@ -1,3 +1,4 @@
+import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
 import { logger } from "../utils/logger.js";
 
 const unresolvedFamilyAudit = new Set();
@@ -118,6 +119,8 @@ export function formatMtrolCardFormula(formula) {
   if (!source) return "";
 
   return source
+    // Las etiquetas `[mtrol:…]` identifican dados para el motor; no son texto de la fórmula.
+    .replace(/\[\s*mtrol:[^\]]*\]/gi, "")
     .replace(/\b(\d*)[dD](\d+)\b/g, (_match, count, faces) => `${count}D${faces}`)
     .replace(/\s*(\*\*|[+\-*/%])\s*/g, " $1 ")
     .replace(/\s+/g, " ")
@@ -209,6 +212,21 @@ function normalizeOrbPassiveBonusMetadata(passiveBonus) {
   return { bonus, sources };
 }
 
+// Ajuste de las pasivas sobre los dados de atributo (FORGE-01 E4b).
+function normalizeAttributeAdjustments(adjustments) {
+  return (Array.isArray(adjustments) ? adjustments : [])
+    .map(entry => ({
+      attribute: String(entry?.attribute ?? ""),
+      value: Number(entry?.value),
+      adjusted: Number(entry?.adjusted),
+      adjustment: Number(entry?.adjustment)
+    }))
+    .filter(({ attribute, value, adjusted, adjustment }) =>
+      MTROL_EFFECT_ATTRIBUTE_KEYS.includes(attribute) &&
+      Number.isFinite(adjustment) && adjustment !== 0 && adjusted - value === adjustment
+    );
+}
+
 export function classifyMtrolCardFamily(context = {}) {
   const explicit = normalizeText(context.family);
   if (explicit) return normalizeMtrolCardFamily(explicit);
@@ -276,6 +294,9 @@ export function buildMtrolCardMetadata(data = {}, rolls = []) {
 
   const orbPassiveBonus = normalizeOrbPassiveBonusMetadata(data.orbPassiveBonus);
   if (orbPassiveBonus) metadata.orbPassiveBonus = orbPassiveBonus;
+
+  const attributeAdjustments = normalizeAttributeAdjustments(data.attributeAdjustments);
+  if (attributeAdjustments.length) metadata.attributeAdjustments = attributeAdjustments;
 
   return metadata;
 }

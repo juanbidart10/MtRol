@@ -149,6 +149,16 @@ export function getMtrolRollModifiers(roll) {
   return modifiers;
 }
 
+function getAttributeAdjustmentModifiers(metadata) {
+  return (metadata.attributeAdjustments ?? []).map(({ attribute, value, adjusted, adjustment }) => ({
+    label: `Pasiva sobre ${attribute.toLocaleUpperCase("es")} (${value} pasa a ${adjusted})`,
+    operator: "+",
+    number: adjustment,
+    value: adjustment,
+    display: `${adjustment >= 0 ? "+" : ""}${adjustment}`
+  }));
+}
+
 function describeModifier(modifier) {
   return modifier.label ? `${modifier.label}: ${modifier.display}` : modifier.display;
 }
@@ -536,7 +546,10 @@ export function enhanceMtrolChatRollCard(message, html, {
   const rowCount = normalized.groupCount || countDiceRows(dice);
   if (rowCount > 3) card.dataset.mtrolDense = "true";
 
-  const modifiers = rolls.flatMap(roll => getMtrolRollModifiers(roll));
+  const modifiers = [
+    ...rolls.flatMap(roll => getMtrolRollModifiers(roll)),
+    ...getAttributeAdjustmentModifiers(metadata)
+  ];
   breakdown.append(dice, createModifierGrid(documentRef, modifiers));
   card.append(breakdown);
 
