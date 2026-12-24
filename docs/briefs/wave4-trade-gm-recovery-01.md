@@ -1,11 +1,13 @@
-# Brief — TRADE-GM-RECOVERY-01 · Recuperación manual de comercios por el GM · R1
+# Brief — TRADE-GM-RECOVERY-01 · Recuperación manual de comercios por el GM · R2
 
 RIESGO: CRÍTICO (autoridad, persistencia, reservas) · OWNER: hilo Trade · RAMA: `wave4/trade-gm-recovery-01` · BASE: `develop@ce36883`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: contrato y UI. **Sin código.** La implementación espera el PASS independiente de #41 R4 (`e35f851`).
-DECISIÓN DE ORIGEN: comentario 8018323916 del PR #41, confirmado por Dirección el 2026-12-24.
+ESTADO: contrato y UI. **Sin código.** La implementación espera el PASS independiente de #41 R5 (`af8cb42`) y de este contrato.
+DECISIONES DE ORIGEN: comentario 8018323916 del PR #41 y DEC-GMR-01, comentario 8039174745 de este PR.
 
-Convenciones: **[P]** comprobado con una sonda sobre `e35f851`, no commiteada. **[C]** leído en el código de `e35f851`. **[D]** diseño, todavía sin implementar.
+Cambios de R2: dictamen de Codex sobre R4 (P1-H5-07/08) y DEC-GMR-01. Una discrepancia registrada ya no se resuelve reponiendo (§4, §6); protocolo de contingencia (§7); pruebas T05, T20 y T21; GM-REC-02 ampliada; decisiones cerradas (§11).
+
+Convenciones: **[P]** comprobado con una sonda o una prueba de #41. **[C]** leído en el código de #41 R5. **[D]** diseño, todavía sin implementar.
 
 ## 1. Objetivo y alcance
 
@@ -13,7 +15,7 @@ OBJETIVO: que el GM pueda ver por qué un comercio quedó retenido y cerrarlo cu
 
 INCLUIDO: lista y detalle de sesiones en revisión, reevaluación de evidencia, cierre demostrado, reintento de la recuperación normal, informe exportable.
 
-EXCLUIDO: forzar completado o inválido, limpiar revisiones, editar cantidades, Items o receipts, migraciones, cambios en el ledger (#24) o en la frontera terminal de R4 (#41), operación por un GM que no sea Primary.
+EXCLUIDO: forzar completado o inválido, limpiar revisiones, editar cantidades, Items o receipts, migraciones, cambios en el ledger (#24) o en la frontera terminal de #41, operación por un GM que no sea Primary.
 
 ## 2. Qué hay hoy
 
@@ -31,11 +33,12 @@ EXCLUIDO: forzar completado o inválido, limpiar revisiones, editar cantidades, 
 - **GMR-I3.** El servidor recalcula el resultado al actuar. Lo que la ventana mostraba nunca es evidencia.
 - **GMR-I4.** Sólo actúa el Primary vigente, en su propio cliente, con un `AuthorityScope` tomado al entrar y revalidado en cada escritura.
 - **GMR-I5.** Con evidencia insuficiente se conservan sesión, reservas y revisión tal como estaban.
-- **GMR-I6.** Ningún texto, botón ni API ofrece saltear la evidencia.
+- **GMR-I6.** Una discrepancia registrada en `execution.discrepancy` se muestra siempre y no se borra, aunque el inventario actual coincida.
+- **GMR-I7.** Ningún texto, botón ni API ofrece saltear la evidencia.
 
 ## 4. Diagnóstico (sólo lectura) [D]
 
-`diagnoseTradeSession(runtime, { sessionId, actors })` es puro y compone, en este orden, las tres funciones de R4. Devuelve `{ verdict, action, detail, receipt, checkpoints, reservations }`.
+`diagnoseTradeSession(runtime, { sessionId, actors })` es puro y compone, en este orden, las tres funciones de #41. Devuelve `{ verdict, action, detail, receipt, checkpoints, reservations }`.
 
 | `terminalEvidence` | Comprobación adicional | `verdict` | Única acción habilitada |
 | --- | --- | --- | --- |
@@ -45,7 +48,7 @@ EXCLUIDO: forzar completado o inválido, limpiar revisiones, editar cantidades, 
 | cualquiera | alguna comprobación falla | `INSUFFICIENT` | ninguna |
 | `null` | — | `INSUFFICIENT` | ninguna |
 
-Se listan las sesiones RECOVERY_REQUIRED y las EXECUTING con una entrada en `recovery.reviews`. La lista sale de las sesiones, no de `reviews`: una revisión sin sesión viva no se muestra. Un Actor o Item ausente es un dato del diagnóstico, no un error de la ventana.
+Se listan las sesiones RECOVERY_REQUIRED y las EXECUTING con una entrada en `recovery.reviews`. La lista sale de las sesiones, no de `reviews`: una revisión sin sesión viva no se muestra. El plan se contrasta con la línea de base durable y una discrepancia registrada anula `withoutEffects`; ambas reglas viven en `terminalEvidence` (R5) y el panel las hereda. Un Actor o Item ausente es un dato del diagnóstico, no un error de la ventana.
 
 **Reevaluar evidencia** relee runtime y Items y repite este cálculo. No cierra nada por sí misma: el cierre es siempre un segundo paso con confirmación. Así, reevaluar nunca mueve inventario.
 
@@ -63,11 +66,11 @@ Pasos:
 3. Rechazar si la ejecución sigue viva en este cliente (`TRADE_EXECUTION_LIVE`).
 4. Releer y diagnosticar. Si `executionId` o `verdict` difieren de lo confirmado, `TRADE_EVIDENCE_CHANGED` y no se escribe nada.
 5. Llamar al `recoverSession` existente, sin variantes. Es el que decide el camino y el store exige la prueba.
-6. Después del cierre, quitar la sesión de `recovery.reviews` y `requiredTradeIds` en una escritura con la misma autoridad.
+6. No hay limpieza aparte: desde R5, el store retira la revisión en la misma escritura que cierra la sesión.
 
 El comando se despacha localmente y **no** se agrega a `SOCKET_COMMANDS`: no existe ruta remota.
 
-**Reintentar recuperación** puede mover Items: termina el plan ya confirmado por ambos jugadores, desde sus checkpoints y con las guardas de R4. Es el mismo trabajo que hace el recovery al reconectar. La confirmación lo dice y muestra qué falta transferir. Si falla y se revierte, el siguiente diagnóstico da `REVERTED_PROVEN`.
+**Reintentar recuperación** puede mover Items: termina el plan ya confirmado por ambos jugadores, desde sus checkpoints y con las guardas de #41. Es el mismo trabajo que hace el recovery al reconectar. La confirmación lo dice y muestra qué falta transferir. Si falla y se revierte, el siguiente diagnóstico da `REVERTED_PROVEN`.
 
 **Cerrar como completada** usa el receipt `completed`: `recoverExecution` devuelve su resultado sin aplicar nada **[C]**.
 
@@ -78,8 +81,7 @@ El comando se despacha localmente y **no** se agrega a `SOCKET_COMMANDS`: no exi
 | Doble click | La ventana se bloquea mientras actúa; el mismo `operationId` devuelve el mismo receipt |
 | Segundo pedido con otro `operationId` ya cerrada | `TRADE_SESSION_ALREADY_CLOSED` con el estado final del historial; sin escrituras |
 | Relevo A→B o A→B→A durante la acción | A no escribe más. La sesión queda como estaba o cerrada una vez; B la vuelve a diagnosticar |
-| Corte entre ledger y sesión | Reservas ya `ROLLED_BACK`/`COMMITTED` con sesión abierta: R4 acepta esos estados y el reintento termina |
-| Corte entre cierre y limpieza de `reviews` | Revisión huérfana: no se lista y la quita el pase siguiente |
+| Corte entre ledger y sesión | Reservas ya `ROLLED_BACK`/`COMMITTED` con sesión abierta: #41 acepta esos estados y el reintento termina |
 | Recarga con la ventana abierta | La ventana no guarda estado; se reabre y diagnostica de nuevo |
 
 Riesgo que se hereda de #41: `game.settings.set` no compara versión en el servidor.
@@ -91,8 +93,10 @@ El panel traduce `detail.field` a qué falta y qué puede hacer el GM. Muestra t
 | `detail.field` | Qué significa | ¿Tiene salida desde el panel? |
 | --- | --- | --- |
 | `actor` | Falta un personaje participante | Sí, si el Actor vuelve con el mismo UUID |
-| `debit` | El Item de origen tiene menos que antes del comercio, o ya no está | Sólo si la cantidad original vuelve a ese mismo Item |
-| `credit` | El destinatario todavía tiene un Item creado por este intercambio | Sólo si ese Item deja de estar |
+| `debit` | El Item de origen tuvo menos que antes del comercio, o faltó | No. Reponerlo no prueba la reversión |
+| `credit` | El destinatario conservaba un Item creado por este intercambio | No. Quitarlo a mano no prueba la reversión |
+| `baseline`, `baseline.*` | El plan y las cantidades iniciales guardadas no coinciden, o faltan | No |
+| `outcome` | Lo durable demuestra otro resultado que el pedido | Sí: reevaluar ofrece la acción que corresponde |
 | `failureSafety` | El receipt falló sin declarar si revirtió | No |
 | `plan` | El receipt perdió su plan | No |
 | `receipt` | No hay receipt y la sesión ya pasó a revisión | No |
@@ -100,16 +104,29 @@ El panel traduce `detail.field` a qué falta y qué puede hacer el GM. Muestra t
 | `reservation`, `state`, `quantity`, otros de reservas | Las reservas no describen esta ejecución | No |
 | `quarantine` | El Item está en cuarentena de capacidad | Cuando la cuarentena se resuelva por su propia vía |
 
-Dos consecuencias de R4 que conviene tener presentes:
+Dos límites que conviene tener presentes:
 
-- **GMR-R1.** Sin receipt, o con uno interrumpido antes de guardar el plan, R4 sólo acepta el cierre desde EXECUTING. En RECOVERY_REQUIRED da `receipt` o `plan` **[P]** y no tiene salida aunque el inventario esté intacto. No se cambia acá.
-- **GMR-R2.** Para `debit` y `credit`, R4 mira el inventario actual, no quién lo cambió. Un GM que corrige la hoja a mano puede volver demostrable un cierre. El panel no lo hace ni lo sugiere como atajo; ver DEC-GMR-01.
+- **GMR-R1.** Sin receipt, o con uno interrumpido antes de guardar el plan, #41 sólo acepta el cierre desde EXECUTING. En RECOVERY_REQUIRED da `receipt` o `plan` **[P]** y no tiene salida aunque el inventario esté intacto.
+- **GMR-R2, corregido en R5.** R4 miraba sólo el inventario actual: reponer 7→10 cerraba la sesión en el pase siguiente **[P]**. Desde R5 la primera discrepancia queda guardada y la sesión sigue retenida tras reponer, recargar, relevar o pedir el cierre directo **[P]**. También queda retenida si fue el dueño quien usó su Item. Límite: un cambio hecho y repuesto sin ningún GM conectado no deja rastro que lo contradiga.
+
+El detalle separa **antes**, **discrepancia registrada** (con fecha) y **ahora**, para no ocultar saldos históricos.
 
 **Informe.** JSON local, construido por lista permitida: ids de sesión y ejecución, estado, revisión, nombres y UUID de los Actores e Items del intercambio, cantidades, estado del receipt, nombres de checkpoints, reservas, veredicto, `detail`, versión del sistema y fecha. Excluye usuarios, resto del inventario, flags, notas y trazas de error.
 
-## 7. Contingencia sin salida
+## 7. Protocolo de contingencia
 
-Si la evidencia es irrecuperable, la sesión sigue retenida y ambos personajes siguen sin poder comerciar. No hay desbloqueo forzado. El procedimiento es: exportar el informe, respaldar el mundo y elevar el caso a Dirección. Cualquier corrección posterior se hace fuera del flujo de comercio, supervisada y con decisión explícita para ese caso. Este paquete no trae ninguna herramienta para hacerla.
+Si la evidencia es irrecuperable, la sesión sigue retenida y ambos personajes siguen sin poder comerciar. No hay desbloqueo forzado.
+
+Reponer un objeto a mano es una operación administrativa externa al comercio, autorizada caso por caso (DEC-GMR-01). No es evidencia, no cierra la sesión, no libera reservas y no aparece en la ventana.
+
+1. Exportar el informe antes de tocar nada.
+2. Respaldar el mundo con Foundry cerrado.
+3. Pedir autorización a Dirección con sesión, ejecución, personajes, objeto, saldos y corrección propuesta.
+4. Hacer sólo la corrección autorizada, desde la hoja. No editar receipts, plan, reservas, sesiones ni revisiones.
+5. Asentarla en un diario visible sólo para GM: autorización y enlace, quién la hizo, fecha, comercio, objeto y UUID, saldo antes del comercio, saldo encontrado, saldo final y motivo. Una corrección posterior agrega otro registro; nunca reemplaza el anterior.
+6. Verificar que la sesión y las reservas siguen retenidas. Si cambiaron, detenerse y avisar a Dirección.
+
+No se usa antes de integrar R5: con R4 el paso 4 libera las reservas. Liberar una sesión sin evidencia no está previsto y requiere otra decisión expresa.
 
 ## 8. UI mínima [D]
 
@@ -141,11 +158,11 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 | T02 | Receipt revertido e inventario restituido | INVALID, reservas ROLLED_BACK, sin revisión |
 | T03 | Receipt completado | COMPLETED una vez; Items sin cambios |
 | T04 | Reanudable a mitad del plan | Se transfiere sólo lo faltante |
-| T05 | Rollback parcial 10→7 | `debit` 10/7; nada se libera |
+| T05 | Rollback parcial 10→7, con y sin reposición a 10 | `debit` 10/7 en ambos; nada se libera |
 | T06 | Plan ausente; receipt ajeno | Sin acción; el comando directo también se rechaza |
 | T07 | `failExecution` directo sin prueba | Rechazado por el store |
 | T08 | La evidencia cambia entre diagnóstico y confirmación | `TRADE_EVIDENCE_CHANGED`; cero escrituras |
-| T09 | La evidencia cambia entre validación y escritura | La guarda de R4 detiene el cierre |
+| T09 | La evidencia cambia entre validación y escritura | La guarda de #41 detiene el cierre |
 | T10 | Doble click; reintento con otro `operationId` | Un solo cierre |
 | T11 | A→B→A en cada frontera de escritura | A no escribe tras el relevo; un solo cierre |
 | T12 | Acción durante un pase, y pase durante una acción | Se ordenan; el pase procesa las demás sesiones |
@@ -155,20 +172,22 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 | T16 | Actor o Item ausente | La ventana abre y lo informa |
 | T17 | Informe | Sólo campos permitidos, con datos señuelo en usuarios, flags y notas |
 | T18 | `canCancel` en RECOVERY_REQUIRED | `false` con motivo |
+| T20 | Discrepancia registrada y luego corregida | El detalle muestra antes, discrepancia y ahora; sin acción de cierre |
+| T21 | Plan distinto de la línea de base | `baseline.*`; sin acción, tampoco en reanudables |
 | T19 | Guardrail | Ningún archivo del paquete llama a `transition`, `release`, `rollback` del ledger ni a `item.update` |
 
 **Runtime Foundry**, además de U1–U6 de #41, que siguen pendientes:
 
 - **GM-REC-01, resolución:** interrumpir un comercio ya revertido, recargar como Primary, reevaluar, cerrar como revertida. Ambos personajes vuelven a comerciar, los Items no cambian y el segundo GM lo ve cerrado.
-- **GM-REC-02, bloqueo conservador:** con el mismo comercio retenido, el dueño gasta 3 de 10 antes de reevaluar. No aparece ninguna acción de cierre, las reservas siguen, el informe se exporta y tras recargar todo sigue igual.
+- **GM-REC-02, bloqueo conservador:** con el mismo comercio retenido, el dueño gasta 3 de 10 antes de reevaluar. No aparece ninguna acción de cierre, las reservas siguen y el informe se exporta. El GM repone a 10, reevalúa y recarga: sigue retenido y el detalle conserva el 7.
 
 ## 11. Decisiones
 
-- **DEC-GMR-01, abierta para Dirección.** ¿Se admite como contingencia supervisada que el GM restituya a mano la cantidad faltante en el mismo Item y después reevalúe? R4 lo aceptaría (GMR-R2). Recomendación: decidirlo caso por caso con el informe y no documentarlo en la UI. No bloquea la implementación.
+- **DEC-GMR-01, cerrada por Dirección.** La reposición manual se admite como operación administrativa externa, trazable y autorizada caso por caso. No es evidencia ni libera reservas. Ver §7.
 - **Lectura adoptada.** "Reevaluar" sólo lee. Lo que puede terminar una transferencia pendiente es un botón aparte, con confirmación, y usa la recuperación normal.
 
 ## 12. Criterios de aceptación
 
-1. T01–T19 en verde y suite completa por CI, con #41 y en composición con #24.
+1. T01–T21 en verde y suite completa por CI, con #41 y en composición con #24.
 2. Ningún archivo de "Sin tocar" cambia.
 3. GM-REC-01 y GM-REC-02 ejecutadas en Foundry antes de declarar el paquete certificado.
