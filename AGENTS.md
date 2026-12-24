@@ -1,6 +1,6 @@
 # MtRol — Agentes y Mecanismo B
 
-Reglas permanentes para todo agente (Claude, Codex u otro). Mecanismo B aprobado por Dirección Técnica el 2026-12-06 (D01); Development Protocol V2 aprobado el 2026-12-08. Este archivo es la única fuente de reglas y responsabilidades: CLAUDE.md, briefs y handoffs lo referencian, no lo repiten.
+Reglas permanentes para todo agente (Claude, Codex u otro). Mecanismo B aprobado por Dirección Técnica el 2026-12-06 (D01); Development Protocol V2 aprobado el 2026-12-08, V2.1 el 2026-12-14 y V3 el 2026-12-23 (sección «Development Protocol V3», vigente). Este archivo es la única fuente de reglas y responsabilidades: CLAUDE.md, briefs y handoffs lo referencian, no lo repiten.
 
 ## Roles
 | Rol | Quién | Responsabilidad |
@@ -131,6 +131,17 @@ Línea base (2026-12-14):
 - CI `npm test`: entre 51 y 74 s por corrida (rama `wave2/plat01-harness`, 8 corridas).
 - L1 de PLAT-01A: 88 tests en 0,4 s.
 - Redundancia observada: 5 corridas de CI completas sobre commits sólo de documentación (contrato PLAT-01A R1–R5). El check requerido se mantiene por los rulesets. La reducción viene de no duplicar la suite local y de que QA reutilice la CI.
+
+## Development Protocol V3 (vigente desde 2026-12-23)
+Aprobado por Dirección (Juan) el 2026-12-23 («CONTINUIDAD V3») y ratificado en las directivas V145 siguientes. Complementa el testing escalonado V2.1; donde difieren, rige V3.
+
+1. **QA incremental basada en impacto.** Cada entrega se valida con: los tests específicos del cambio (RED/GREEN), las regresiones directas de lo que el cambio toca y la CI verde del SHA exacto. No se repiten suites ni auditorías de funcionalidades ya certificadas: se valida el delta, sus dependencias afectadas y sus regresiones directas.
+2. **Certificación por SHA.** Un PASS vale para el SHA auditado. Si una rama avanza, se audita sólo el delta respecto del SHA certificado. Un paquete que espera QA no se modifica sin un hallazgo nuevo.
+3. **Revisión independiente sólo donde hay riesgo.** Se pide QA independiente (Codex) para cambios críticos: autoridad, persistencia, transacciones, recovery, costes, tiradas o ejecución. Un PASS de CI no equivale a un PASS independiente, y la QA de MASTER se informa como tal.
+4. **Continuidad.** Máximo dos frentes de implementación simultáneos. Si una tarea queda bloqueada, se continúa de inmediato con otra tarea independiente autorizada; un único bloqueo no detiene ambos frentes. Al cerrar una implementación se sigue automáticamente con la siguiente autorizada.
+5. **Entrega compacta.** Cada entrega se informa al cerrarse, sin esperar consolidados, en un máximo de 250 palabras: tarea, SHA (HEAD), estado, CI, tests, hallazgos cerrados, QA requerida, bloqueos y siguiente tarea.
+6. **Desarrollo sobre documentación.** Se prioriza el desarrollo efectivo; no se generan documentos redundantes ni se reescriben sin cambio sustantivo.
+7. **Sin cambios de política.** Siguen vigentes: integración sólo con autorización expresa por paquete (D-11), develop estable, sin release, manifest público ni cambios de `system.json.version` sin autorización, y la cobertura intocable de V2.1.
 
 ## Guardrails automatizados
 Las restricciones documentales se convierten progresivamente en tests (estáticos + dinámicos), reutilizando la infraestructura existente. Prioridad: fronteras de escritura autoritativa, contextos obligatorios, dependencias entre dominios, contratos de persistencia, invariantes transaccionales, idempotencia, ownership, regresiones, compatibilidad de esquemas. Un guardrail estático se prueba por mutación.
