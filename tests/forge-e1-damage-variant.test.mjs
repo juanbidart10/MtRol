@@ -438,3 +438,22 @@ test("M3: versión de reglas desconocida ⇒ RULES_VERSION_UNSUPPORTED sin efect
   await assert.rejects(launch(f), unsupported);
   assert.deepEqual([right(f).status, state.rolls.length], ["available", 2]);
 });
+
+// ------------------------------------------------ Uso contextual de Orbe
+test("habilidad de Orbe: el uso contextual attack/movement no es una modalidad eliminada", async t => {
+  for (const declaredMode of ["attack", "movement"]) {
+    for (const [roll, winner, formula] of [[4, "attacker", "9"], [12, "defender", "7"]]) {
+      const f = await open(t, { declaredMode, counterSystem: { counterDamageFormula: "7" } });
+      await respond(f, [roll]);
+      await assertLaunched(f, { source: f[winner], variant: "COUNTERATTACK", formula, inherited: false });
+    }
+  }
+});
+
+test("una modalidad configurada con ese identificador sigue mandando, y cualquier otra ausente se rechaza", async t => {
+  const executionModes = [{ modeId: "attack", label: "Ataque", strategy: "narrative", damageFormula: "5", counterDamageFormula: "6" }];
+  const f = await open(t, { declaredMode: "attack", attackSystem: { executionModes } });
+  await respond(f, [4]);
+  await assertLaunched(f, { source: f.attacker, variant: "COUNTERATTACK", formula: "6", inherited: false });
+  await assert.rejects(open(t, { declaredMode: "borrada" }), /modalidad declarada/);
+});
