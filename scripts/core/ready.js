@@ -15,6 +15,7 @@ import {
   hydratePendingActionsFromRuntime,
   recoverPendingActionPresentation
 } from "../actions/action-engine.js";
+import { recoverDamageExecutions } from "../actions/action-damage-engine.js";
 
 import {
   recoveryCoordinator
@@ -185,6 +186,10 @@ function installRuntimeRecoveryHooks() {
     combats: game.combats ?? (game.combat ? [game.combat] : []),
     logger,
     notify: message => ui.notifications?.warn?.(message)
+  }));
+  // FORGE-01 E1: ejecuciones de daño interrumpidas y turnos por cerrar.
+  registerRecoveryStep("damage-execution", authority => recoverDamageExecutions(authority.scope, {
+    combats: game.combat ? [game.combat] : []
   }));
   // Foundry v14 entrega conexión/desconexión por el socket `userActivity`
   // (`user.active` + `userConnected`); `updateUser{active}` queda como vía

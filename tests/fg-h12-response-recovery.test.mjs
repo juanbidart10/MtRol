@@ -119,6 +119,9 @@ test("una tirada persistida se conserva: retomar resuelve sin Roll nuevo ni segu
 
 test("una tirada entregada por el cliente queda en el intento y no se pide otra", async t => {
   const f = await openOpposition(t);
+  // FORGE-01 E1 (§7.3): con una tirada ya hecha, el Contraataque debe estar declarado.
+  await actions.declareOppositionResponseAuthoritative({ pendingActionId: f.id, defenderActorUuid: f.defender.uuid,
+    responseItemId: f.counter.id, requestingUserId: users.defender.id });
   await f.interruptAndRecover("opened", "r1", { defenderRoll: { total: 13 } });
   assert.equal(f.persisted().responseReview.classification, "ROLL_DURABLE");
   const { pendingAction } = await f.decide({ decision: "resume" });

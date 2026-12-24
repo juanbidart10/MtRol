@@ -6,6 +6,7 @@ import {
   reopenForLateEvidence,
   RESPONSE_ACTIVATION_COMMAND
 } from "../actions/response-attempt.js";
+import { ensureDamageExecutionRegistry } from "../actions/damage-execution.js";
 import { getReceiptFromRuntime } from "./receipt-store.js";
 import { AuthorityBoundaryError } from "../core/authority-service.js";
 import { isAuthorityLoss } from "./transaction-coordinator.js";
@@ -321,6 +322,7 @@ export class RecoveryCoordinator {
     const otherRuntimes = Array.from(globalThis.game?.combats?.values?.() ?? [])
       .filter(other => other !== combat).map(other => this.repository.read(other));
     const mutation = await this.repository.mutate(combat, draft => {
+      ensureDamageExecutionRegistry(draft);
       for (const [id, pendingAction] of Object.entries(draft.pendingActions)) {
         if (!pendingAction || typeof pendingAction !== "object") continue;
         // FG-H12: una respuesta interrumpida sólo se clasifica. Ninguna se

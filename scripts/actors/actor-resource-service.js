@@ -111,9 +111,11 @@ export async function runActorResourceTransaction(
       apply: async ({ checkpoint }) => {
         let mutationStarted = false;
         const beforeWrite = async () => {
-          if (mutationStarted) return;
-          mutationStarted = true;
-          await checkpoint("resource-write-intent", { actorUuid: normalized.actorUuid });
+          if (!mutationStarted) {
+            mutationStarted = true;
+            await checkpoint("resource-write-intent", { actorUuid: normalized.actorUuid });
+          }
+          // Vale para cada escritura, no sólo para la primera.
           transaction.authority?.assert();
         };
         let result;
@@ -212,7 +214,8 @@ export async function restoreActorResourceAuthoritative(actor, resource, amount,
   origin = "consumable",
   parentTransactionId = null,
   commit = null,
-  updateOptions = {}
+  updateOptions = {},
+  authority = null
 } = {}) {
   const normalizedResource = String(resource ?? "").trim().toLowerCase();
   const normalizedAmount = Number(amount);
@@ -231,7 +234,8 @@ export async function restoreActorResourceAuthoritative(actor, resource, amount,
     transactionId,
     origin,
     metadata: { parentTransactionId },
-    tracksWrites: true
+    tracksWrites: true,
+    authority
   }, async (canonicalActor, { beforeWrite }) => {
     const resourceData = canonicalActor.system?.vitales?.[normalizedResource];
     const before = Number(resourceData?.value);

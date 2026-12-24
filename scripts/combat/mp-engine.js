@@ -427,7 +427,7 @@ export function validarCostoResolucionMP(actor, costType = "none") {
   });
 }
 
-export async function reembolsarCostoResolucionMP(actor, consumoMP) {
+export async function reembolsarCostoResolucionMP(actor, consumoMP, { authority = null } = {}) {
   if (!actor || !consumoMP?.transactionId) return false;
 
   const payload = {
@@ -439,7 +439,8 @@ export async function reembolsarCostoResolucionMP(actor, consumoMP) {
   if (game.user?.isGM) {
     return reembolsarCostoMPAuthoritative(payload, {
       requestingUserId: game.user.id,
-      trustedActor: actor
+      trustedActor: actor,
+      authority
     });
   }
 
@@ -452,7 +453,8 @@ export async function reembolsarCostoResolucionMP(actor, consumoMP) {
 
 export async function reembolsarCostoMPAuthoritative(payload = {}, {
   requestingUserId = game.user?.id,
-  trustedActor = null
+  trustedActor = null,
+  authority = null
 } = {}) {
   if (!game.user?.isGM) throw new Error("Solo un GM puede reembolsar MP autoritativamente.");
   const actor = trustedActor ?? await fromUuid(String(payload.actorUuid ?? ""));
@@ -467,7 +469,8 @@ export async function reembolsarCostoMPAuthoritative(payload = {}, {
   return runActorResourceTransaction(actor, {
     transactionId: payload.transactionId,
     origin: "mp-refund",
-    tracksWrites: true
+    tracksWrites: true,
+    authority
   }, async (canonicalActor, { beforeWrite }) => {
     const actual = Number(canonicalActor.system?.vitales?.mp?.value ?? 0);
     const maximo = Number(canonicalActor.system?.vitales?.mp?.max ?? actual);

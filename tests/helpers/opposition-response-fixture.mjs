@@ -23,7 +23,18 @@ function setByPath(target, path, value) {
   parent[last] = clone(value);
 }
 
-export const state = { dead: false, rolls: [], rolled: 0, messages: [], hooks: new Map(), registry: new Map(), onRuntime: null, beforeRoll: null };
+export const state = { dead: false, rolls: [], rolled: 0, messages: [], hooks: new Map(), registry: new Map(), onRuntime: null, beforeRoll: null,
+  // E1: cada escritura que llega al servidor avisa antes y después. `onWrite`
+  // puede relevar al GM o fallar para simular una respuesta perdida.
+  onWrite: null };
+
+async function send(kind, detail, write) {
+  if (state.dead) throw new Error("CLIENT_GONE");
+  await state.onWrite?.({ phase: "before", kind, detail });
+  const result = await write();
+  await state.onWrite?.({ phase: "after", kind, detail });
+  return result;
+}
 
 globalThis.foundry = { utils: {
   randomID: () => `fgh12-${++counter}`, deepClone: clone, duplicate: clone,
@@ -79,27 +90,30 @@ export const users = {
 export const combat = {
   id: "combat-fgh12", flags: {},
   async update(changes) {
-    if (state.dead) throw new Error("CLIENT_GONE");
-    this.flags.mtrol ??= {};
-    this.flags.mtrol.runtime = merge(this.flags.mtrol.runtime ?? {}, changes["flags.mtrol.runtime"]);
-    state.onRuntime?.(this.flags.mtrol.runtime);
-    return this;
+    return send("runtime", changes["flags.mtrol.runtime"], () => {
+      this.flags.mtrol ??= {};
+      this.flags.mtrol.runtime = merge(this.flags.mtrol.runtime ?? {}, changes["flags.mtrol.runtime"]);
+      state.onRuntime?.(this.flags.mtrol.runtime);
+      return this;
+    });
   }
 };
 
 globalThis.game = {
   user: users.gm, users: new Collection(Object.values(users)), socket: { on() {}, emit() {} }, dice3d: null,
   combat, combats: new Map([[combat.id, combat]]), modules: new Map(), mtrol: {},
-  messages: { get: id => state.messages.find(message => message.id === id) ?? null }
+  messages: { get contents() { return state.messages; }, get: id => state.messages.find(message => message.id === id) ?? null }
 };
 globalThis.ui = { notifications: { warn() {}, info() {}, error() {} } };
 globalThis.Hooks = { on(name, fn) { state.hooks.set(name, [...(state.hooks.get(name) ?? []), fn]); } };
 globalThis.ChatMessage = {
   getSpeaker: ({ actor } = {}) => ({ actor: actor?.id ?? null }),
-  async create(data) {
-    const message = { id: `message-${++counter}`, ...data, async update(changes) { return Object.assign(message, changes); } };
-    state.messages.push(message);
-    return message;
+  create(data) {
+    return send("message", data, () => {
+      const message = { id: `message-${++counter}`, ...data, async update(changes) { return Object.assign(message, changes); } };
+      state.messages.push(message);
+      return message;
+    });
   }
 };
 globalThis.fromUuid = async uuid => state.registry.get(uuid) ?? null;
@@ -123,7 +137,10 @@ function createItem(id, system) {
     system: { formula: "1d20", oppositionType: "free", effectDuration: 1, effectIntensity: 0, usaDanioLocalizado: true, ...system },
     getFlag(scope, key) { return this.flags[scope]?.[key]; },
     async setFlag(scope, key, value) { (this.flags[scope] ??= {})[key] = clone(value); },
-    async update(changes) { for (const [path, value] of Object.entries(changes)) setByPath(item, path, value); return item; } };
+    update: changes => send("item", changes, () => {
+      for (const [path, value] of Object.entries(changes)) setByPath(item, path, value);
+      return item;
+    }) };
   state.registry.set(item.uuid, item);
   return item;
 }
@@ -139,11 +156,16 @@ function createActor(id, owner, items, mp) {
     getRollData: () => clone(actor.system), getActiveTokens: () => [],
     getFlag: (scope, key) => actor.flags[scope]?.[key],
     async setFlag(scope, key, value) { (actor.flags[scope] ??= {})[key] = clone(value); },
-    async update(changes) {
-      if (state.dead) throw new Error("CLIENT_GONE");
+    statuses: new Set(), effects: [],
+    toggleStatusEffect: (id, { active }) => send("status", { id, active }, () => {
+      if (active) actor.statuses.add(id); else actor.statuses.delete(id);
+      return true;
+    }),
+    deleteEmbeddedDocuments: (_type, ids) => send("delete", ids, () => { ids.forEach(id => actor.items.delete(id)); return ids; }),
+    update: changes => send("actor", { id, changes }, () => {
       for (const [path, value] of Object.entries(changes)) setByPath(actor, path, value);
       return actor;
-    }
+    })
   };
   state.registry.set(actor.uuid, actor);
   return actor;
@@ -154,25 +176,27 @@ export const receiptOf = transactionId => receipts.getReceiptFromRuntime(runtime
 export const mpOf = actor => actor.system.vitales.mp.value;
 
 /** Oposición en espera con dos respuestas: Contraataque (5 MP) y Esquiva. */
-export async function openOpposition(t, { mp = 10 } = {}) {
+export async function openOpposition(t, { mp = 10, attackSystem = {}, counterSystem = {}, attackerMp = 30, attackerRoll = { total: 8 }, declaredMode = null, create = {} } = {}) {
   const id = `case-${++counter}`;
-  Object.assign(state, { dead: false, rolls: [], rolled: 0, onRuntime: null, beforeRoll: null });
+  Object.assign(state, { dead: false, rolls: [], rolled: 0, onRuntime: null, beforeRoll: null, onWrite: null });
   users.gm.active = true;
   users.relief.active = false;
   game.user = users.gm;
   combat.flags = {};
   const attack = createItem(`attack-${id}`, { categoria: "combate", actionType: "attack", resolutionResult: "damage",
-    effect: "damage", damageType: "physical", requiresOpposition: true, danio: "1d6", damageFormula: "1d6", ejecutaDanio: true });
+    effect: "damage", damageType: "physical", requiresOpposition: true, danio: "1d6", damageFormula: "1d6", ejecutaDanio: true, ...attackSystem });
   const counter5 = createItem(`counter-${id}`, { categoria: "contraataque", actionType: "attack", effect: "damage",
-    damageType: "physical", danio: "1d6", damageFormula: "1d6", ejecutaDanio: true });
+    damageType: "physical", danio: "1d6", damageFormula: "1d6", ejecutaDanio: true, ...counterSystem });
   const dodge = createItem(`dodge-${id}`, { categoria: "combate", actionType: "defense", resolutionResult: "movement", defenseType: "dodge", effect: "none" });
-  const attacker = createActor(`attacker-${id}`, users.attacker, [attack], 30);
+  const attacker = createActor(`attacker-${id}`, users.attacker, [attack], attackerMp);
   const defender = createActor(`defender-${id}`, users.defender, [counter5, dodge], mp);
   const combatant = { id: `combatant-${id}`, actor: attacker, flags: { mtrol: {} },
     getFlag(scope, key) { return this.flags[scope]?.[key]; },
-    async setFlag(scope, key, value) { (this.flags[scope] ??= {})[key] = clone(value); } };
+    setFlag(scope, key, value) {
+      return send(key, value, () => { (this.flags[scope] ??= {})[key] = clone(value); });
+    } };
   Object.assign(combat, { started: true, round: 1, turn: 0, combatant, combatants: [combatant], turns: [combatant],
-    nextTurnCalls: 0, async nextTurn() { this.nextTurnCalls += 1; } });
+    nextTurnCalls: 0, nextTurn() { return send("nextTurn", null, () => { this.nextTurnCalls += 1; }); } });
   turn.configureTurnActionIntegration({
     getPendingOppositionForActor: actions.getPendingOppositionForActor,
     getReactionMovementForActor: actions.getReactionMovementForActor,
@@ -180,19 +204,19 @@ export async function openOpposition(t, { mp = 10 } = {}) {
   });
   await turn.startCombatantTurnAuthoritative(combatant, turn.getTurnContext());
   const pending = await actions.createPendingActionAuthoritative({
-    id: `pending-${id}`, sourceActorUuid: attacker.uuid, sourceItemId: attack.id, targetActorUuid: defender.uuid, attackerRoll: { total: 8 }
+    id: `pending-${id}`, sourceActorUuid: attacker.uuid, sourceItemId: attack.id, targetActorUuid: defender.uuid, attackerRoll, declaredMode, ...create
   }, { requestingUserId: users.attacker.id });
-  t.after(() => { state.dead = false; state.onRuntime = null; state.beforeRoll = null; users.relief.active = false; game.user = users.gm; });
+  t.after(() => { state.dead = false; state.onRuntime = null; state.beforeRoll = null; state.onWrite = null; users.relief.active = false; game.user = users.gm; });
 
   const fixture = {
-    id: pending.id, attacker, defender, counter: counter5, dodge, combatant,
+    id: pending.id, attacker, defender, attack, counter: counter5, dodge, combatant,
     persisted: () => runtime().pendingActions[pending.id],
     card: () => state.messages.findLast(message => message.flags?.mtrol?.pendingActionId === pending.id)?.content ?? "",
     activation: transactionId => receiptOf(`${transactionId}:activation`),
     respond: (transactionId, options = {}) => actions.attachDefenseRollAuthoritative({
       pendingActionId: pending.id, defenderActorUuid: defender.uuid, defenseItemId: (options.item ?? counter5).id,
       executeRoll: options.defenderRoll == null, defenderRoll: options.defenderRoll ?? null, transactionId,
-      selectedCapability: options.selectedCapability ?? null, requestingUserId: options.userId ?? users.defender.id
+      selectedCapability: options.selectedCapability ?? null, mode: options.mode ?? null, requestingUserId: options.userId ?? users.defender.id
     }),
     decide: options => actions.decideResponseAttempt(pending.id, options),
     recover: (user = game.user) => foundation.recoveryCoordinator.recover(combat, { isPrimaryGM: true, authorityUserId: user.id }),
@@ -221,6 +245,7 @@ export async function openOpposition(t, { mp = 10 } = {}) {
 export function reload() {
   state.dead = false;
   state.onRuntime = null;
+  state.onWrite = null;
   forgetLocalOperations();
   cache.pendingActionCache.actions.clear();
 }

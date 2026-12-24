@@ -14,10 +14,14 @@ function turnSignature(context) {
 // relevo impide enviar nextTurn, la marca propia "advancing" se libera como
 // excepción documentada para que el Primary vigente pueda avanzar una vez. Sin
 // `authority`: contrato previo (rutas de acción/turno fuera del alcance R7).
+// FORGE-01 E1: con `keepMarkIfSent` (cierre por daño) la marca sólo se libera si
+// consta que nextTurn no se envió; si se envió y falló la respuesta, queda
+// "advancing" y el avance lo confirma el GM.
 export async function advanceTurnOnce(context, {
   reason = "completed-action",
   completionId = null,
-  authority = null
+  authority = null,
+  keepMarkIfSent = false
 } = {}) {
   if (!game.user?.isGM) throw new Error("El avance de turno requiere autoridad GM.");
   if (!context?.combat || !context.combatant) throw new Error("No hay un turno activo.");
@@ -27,7 +31,11 @@ export async function advanceTurnOnce(context, {
   if (previous?.signature === signature && ["advancing", "complete"].includes(previous.status)) {
     return { advanced: false, duplicate: true, signature };
   }
-  const boundary = (label, write) => authority ? authoritativeWrite(authority, label, write) : write();
+  let sentLabel = null;
+  const boundary = (label, write) => {
+    const send = () => { sentLabel = label; return write(); };
+    return authority ? authoritativeWrite(authority, label, send) : send();
+  };
 
   turnAdvanceLocks.add(signature);
   const requestedAt = Date.now();
@@ -56,6 +64,7 @@ export async function advanceTurnOnce(context, {
     }));
     return { advanced: true, duplicate: false, signature };
   } catch (error) {
+    if (keepMarkIfSent && (advanced || sentLabel === "combat:nextTurn")) throw error;
     if (!authority) {
       await writeCombatantFlag(context.combatant, MTROL_TURN_ADVANCE_FLAG, null);
     } else if (!advanced) {
@@ -69,6 +78,11 @@ export async function advanceTurnOnce(context, {
   } finally {
     turnAdvanceLocks.delete(signature);
   }
+}
+
+/** ¿Este cliente está avanzando ese turno ahora mismo? */
+export function isTurnAdvanceInFlight(signature) {
+  return turnAdvanceLocks.has(signature);
 }
 
 export function clearTurnAdvanceLocks() {

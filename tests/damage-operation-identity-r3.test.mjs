@@ -970,8 +970,9 @@ test("R3 P1: cambio de Primary tras recibo damage.apply completado ⇒ el nuevo 
   trackHpWrites(context.defender);
   const before = snapshot(context);
   queueChain([5]);
-  chatCreateInterceptor = data => JSON.stringify(data.flags ?? {}).includes('"category":"Daño localizado"')
-    ? new Promise(() => {}) // GM A muere al crear la tarjeta, tras aplicar el daño
+  // GM A muere al crear la tarjeta, tras aplicar el daño. La del GM B sí se crea.
+  chatCreateInterceptor = data => game.user?.id === gmUser.id && JSON.stringify(data.flags ?? {}).includes('"category":"Daño localizado"')
+    ? new Promise(() => {})
     : undefined;
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {
@@ -997,7 +998,7 @@ test("R3 P1: cambio de Primary tras recibo damage.apply completado ⇒ el nuevo 
   }
 });
 
-test("R3 P1: nuevo Primary con el anterior todavía activo ⇒ pending (ni huérfana ni repetida) y luego completed", async () => {
+test("R3 P1: nuevo Primary con el anterior todavía activo ⇒ recovery-required al consultar (E1); el anterior ya no escribe ni se repite", async () => {
   const context = await readyDamage("r3-previous-active");
   trackHpWrites(context.defender);
   queueChain([1, 3]);
@@ -1012,20 +1013,18 @@ test("R3 P1: nuevo Primary con el anterior todavía activo ⇒ pending (ni huér
     const outcome = await damageModule.queryDamageOperationAuthoritative(context.pending.id, {
       requestingUserId: attackerOwner.id, operationId: opId(context.pending)
     });
-    assert.equal(outcome.state, STATES.PENDING);
-    assert.equal(outcome.reasonCode, "DAMAGE_OPERATION_PREVIOUS_AUTHORITY_ACTIVE");
+    // FORGE-01 E1 (§7.6): el alcance de la operación impide que GM A siga
+    // escribiendo, así que se clasifica sin esperarlo. Una operación anterior a
+    // E1 conserva la espera (forge-e1-damage-authority, M2-A14).
+    assert.equal(outcome.state, STATES.UNKNOWN);
+    assert.equal(outcome.recoveryRequired, true);
     await assert.rejects(damageModule.executeResolvedDamageAuthoritative(context.pending.id, {
       requestingUserId: attackerOwner.id, operationId: opId(context.pending)
-    }), error => error.reasonCode === "DAMAGE_OPERATION_PREVIOUS_AUTHORITY_ACTIVE");
-    assert.equal(context.pending.damage.status, "rolling");
+    }), error => error.reasonCode === "DAMAGE_OPERATION_RECOVERY_REQUIRED");
     release();
-    await execution;
-    const completed = await damageModule.queryDamageOperationAuthoritative(context.pending.id, {
-      requestingUserId: attackerOwner.id, operationId: opId(context.pending)
-    });
-    assert.equal(completed.state, STATES.COMPLETED);
-    assert.equal(completed.damageResult.totalFinalDanio, 6);
-    assert.equal(hpUpdatesFor(context.defender), 1);
+    await assert.rejects(execution, error => error.reasonCode === "AUTHORITY_CONTEXT_STALE" || error.name === "AuthorityBoundaryError");
+    assert.equal(context.pending.damage.status, "recovery-required");
+    assert.equal(hpUpdatesFor(context.defender), 0);
   } finally {
     setPrimary(gmUser);
     release();

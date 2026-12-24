@@ -115,6 +115,41 @@ function buildResponseReview(pendingAction) {
     ${costList}${buttons.join("\n")}`;
 }
 
+export const DAMAGE_TURN_DECISION_ACTION = "mtrol-damage-turn-decision";
+
+// Muestra sólo lo persistido en el derecho; no resuelve ninguna fórmula.
+function buildDamageFormula(pendingAction) {
+  const { damage } = pendingAction;
+  if (pendingAction.winnerResolutionResult !== "damage" || !damage?.damageVariant || !damage.formula) return "";
+  const label = damage.damageVariant === "COUNTERATTACK" ? "Daño en contraataque" : "Daño";
+  return `<p>${label}: <strong>${escapeHTML(damage.formula)}</strong>${damage.inherited ? " (heredada de la normal)" : ""}</p>`;
+}
+
+const DAMAGE_MP_LABELS = { debited: "cobrado", "not-debited": "no cobrado", none: "sin costo" };
+const DAMAGE_STEPS = { destiny: "Dharma/Karma", armor: "Armadura", hp: "HP", effects: "Efectos posteriores" };
+const DAMAGE_STEP_LABELS = { applied: "aplicado", skipped: "sin objeto que dañar", "not-applicable": "no corresponde",
+  "not-started": "sin aplicar", unconfirmed: "sin confirmar", contradictory: "registros contradictorios", unknown: "sin registro" };
+
+function buildDamageEvidence(damage) {
+  const evidence = damage?.recoveryEvidence;
+  if (!evidence) return "";
+  const roll = evidence.roll === "durable" ? evidence.fumble ? "registrada, pifia" : `registrada, total ${evidence.total}`
+    : evidence.roll === "unconfirmed" ? "empezada, sin resultado registrado" : "no empezó";
+  const steps = Object.entries(DAMAGE_STEPS)
+    .map(([key, label]) => `${label}: ${DAMAGE_STEP_LABELS[evidence.steps?.[key]] ?? "sin registro"}`);
+  return `<ul>${[`MP: ${DAMAGE_MP_LABELS[evidence.mp] ?? "sin confirmar"}`, `Tirada: ${roll}`, ...steps]
+    .map(line => `<li>${escapeHTML(line)}</li>`).join("")}</ul>`;
+}
+
+function buildDamageTurnReview(pendingAction) {
+  if (pendingAction.damage?.execution?.turnClose?.state !== "review") return "";
+  const button = (decision, label) => `<button type="button" data-action="${DAMAGE_TURN_DECISION_ACTION}"
+    data-pending-action-id="${escapeHTML(pendingAction.id)}" data-decision="${decision}">${label}</button>`;
+  return `<p>No se pudo confirmar si el turno avanzó. No se vuelve a avanzar solo: el GM debe verificarlo en el combate.</p>
+    ${button("advanced", "EL TURNO YA AVANZÓ")}
+    ${button("not-advanced", "EL TURNO NO AVANZÓ")}`;
+}
+
 export function buildResolutionContent(pendingAction, result = pendingAction.result, rollsHTML = "") {
   const p = pendingAction;
   const source = p.sourceActorName ?? "Iniciador";
@@ -164,6 +199,7 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
   // el GM revisa y cierra.
   const damageRecovery = p.damage?.status === "recovery-required"
     ? `<p>Resultado del daño desconocido: no se repetirá automáticamente. El GM debe revisar y cerrar.</p>
+       ${buildDamageEvidence(p.damage)}
        <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${escapeHTML(p.id)}">CERRAR DAÑO (GM)</button>` : "";
   // CORE-01 R5: cierre iniciado con el MP de la resolución sin resolver; el
   // GM decide sólo si la evidencia durable no alcanza.
@@ -186,7 +222,7 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     <p><strong>${escapeHTML(source)} — ${escapeHTML(p.sourceItemName)}</strong><br>Resultado: ${escapeHTML(p.attackerRoll?.total ?? "—")}
     ${p.declaredMode ? `<br>Modo: ${escapeHTML(MODE_LABELS[p.declaredMode] ?? "Modo declarado")}` : ""}
     <br>Consecuencia configurada: ${escapeHTML(CONSEQUENCE_LABELS[p.resolutionResult] ?? "Resultado aplicado")}</p>
-    ${response}${waiting}${buildResponseReview(p)}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${damageClosePending}${shield}${closed}</div>`;
+    ${response}${waiting}${buildResponseReview(p)}${rollsHTML}${tie}${outcome}${buildDamageFormula(p)}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${damageClosePending}${shield}${closed}${buildDamageTurnReview(p)}</div>`;
 }
 
 function appendRestoredRollEntries(entries, serializedRolls, label) {

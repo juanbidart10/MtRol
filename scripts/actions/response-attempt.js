@@ -149,7 +149,7 @@ function costTransactionIdOf(attempt, receipt) {
     (attempt?.attemptId ? `${attempt.attemptId}:mp` : null);
 }
 
-function hasReceiptEntry(runtime, transactionId) {
+export function hasReceiptEntry(runtime, transactionId) {
   return Boolean(transactionId) && isObject(runtime?.receipts) &&
     Object.hasOwn(runtime.receipts, encodeReceiptKey(transactionId));
 }
@@ -197,7 +197,7 @@ function adjudicatedCost(receipt) {
  * `ambiguous`. Primero se validan identidad y estructura; un recibo ilegible o
  * que se contradice nunca equivale a "no cobrado".
  */
-function costEvidence(runtime, transactionId, actorUuid) {
+export function costEvidence(runtime, transactionId, actorUuid) {
   if (!hasReceiptEntry(runtime, transactionId)) return costFinding("absent");
   const receipt = getReceiptFromRuntime(runtime, transactionId);
   if (!isObject(receipt)) return costFinding("ambiguous", "unreadable");
@@ -465,7 +465,7 @@ export function ownsResponseAttempt(pending, attemptId) {
 }
 
 /** Cierra un débito según la evidencia o el GM. No debita ni reembolsa. */
-function closeCost(draft, cost, { mp, byDecision, userId, now, pendingActionId, actorUuid, fallbackCost }) {
+export function closeCost(draft, cost, { mp, byDecision, userId, now, pendingActionId, actorUuid, fallbackCost }) {
   const { transactionId } = cost;
   let receipt = getReceiptFromRuntime(draft, transactionId);
   const record = {

@@ -402,9 +402,10 @@ async function setTurnResolutionState(combatant, value) {
 async function advanceCurrentTurnOnce(context, {
   reason = "completed-action",
   completionId = null,
-  authority = null
+  authority = null,
+  keepMarkIfSent = false
 } = {}) {
-  return advanceTurnOnce(context, { reason, completionId, authority });
+  return advanceTurnOnce(context, { reason, completionId, authority, keepMarkIfSent });
 }
 
 // R7: scope autoritativo de las rutas de movimiento. Heredado (`{ authority }` o
@@ -970,12 +971,16 @@ async function completeResolvedTurnActionAuthoritative({
   resolutionId = null,
   completionId = null
 } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  combat = game.combat,
+  authority = null,
+  keepMarkIfSent = false
 } = {}) {
   if (!game.user?.isGM) throw new Error("Cerrar una acción requiere autoridad GM.");
+  const boundary = (label, write) => authority ? authoritativeWrite(authority, label, write) : write();
   const actor = await resolveActorByUuid(actorUuid);
   if (!actor || !userOwnsActor(actor, requestingUserId)) throw new Error("El usuario no controla al Actor.");
-  const context = getTurnContext();
+  const context = getTurnContext(combat);
   if (context.actor?.uuid !== actor.uuid && context.actor?.id !== actor.id) {
     return { advanced: false, duplicate: true, reason: "turn-already-changed" };
   }
@@ -1000,18 +1005,26 @@ async function completeResolvedTurnActionAuthoritative({
   }
   const remainingIds = pendingIds.filter(id => id !== String(resolutionId));
   if (remainingIds.length > 0) {
-    await setTurnResolutionState(context.combatant, { ...pending, ids: remainingIds });
+    await boundary("turnResolution:setFlag",
+      () => setTurnResolutionState(context.combatant, { ...pending, ids: remainingIds }));
     return { advanced: false, duplicate: false, pending: true, remainingIds };
   }
-  await setTurnResolutionState(context.combatant, null);
+  await boundary("turnResolution:setFlag", () => setTurnResolutionState(context.combatant, null));
   return advanceCurrentTurnOnce(context, {
     reason: "resolved-action",
-    completionId: completionId ?? resolutionId ?? `action:${actor.uuid}:${context.round}:${context.turn}`
+    completionId: completionId ?? resolutionId ?? `action:${actor.uuid}:${context.round}:${context.turn}`,
+    authority,
+    keepMarkIfSent
   });
 }
 
-export async function completeResolvedTurnAction(actor, options = {}) {
-  if (!actor || !activeCombat()) return null;
+// `internal` ({ authority, combat, keepMarkIfSent }) es del cierre por daño y
+// nunca viaja por socket: con autoridad, la operación ya corre en el Primary GM.
+export async function completeResolvedTurnAction(actor, options = {}, internal = {}) {
+  if (!actor || !activeCombat(internal.combat ?? game.combat)) return null;
+  if (internal.authority) {
+    return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options }, internal);
+  }
   if (game.user?.isGM && isPrimaryActiveGM()) {
     return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options });
   }

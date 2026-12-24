@@ -257,7 +257,9 @@ export class CompetenciaDataModel extends foundry.abstract.TypeDataModel {
             initial: null,
             choices: ["damage", "defense", "movement", "utility"]
           }),
-          damageFormula: new fields.StringField({ required: false, nullable: false, initial: "" })
+          damageFormula: new fields.StringField({ required: false, nullable: false, initial: "" }),
+          // Vacía: hereda la fórmula normal de esta modalidad, nunca la del Item.
+          counterDamageFormula: new fields.StringField({ required: false, nullable: false, initial: "" })
         }),
         { required: false, nullable: false, initial: [] }
       ),
@@ -366,6 +368,23 @@ export class CompetenciaDataModel extends foundry.abstract.TypeDataModel {
       }),
 
       damageSourceAttribute: new fields.StringField({
+        required: false,
+        nullable: true,
+        initial: null,
+        choices: [
+          "fuerza", "destreza", "resistencia", "inteligencia", "voluntad",
+          "suerte", "carisma", "aura", "percepcion"
+        ]
+      }),
+
+      // Daño del ganador cuando se respondió con Contraataque. Vacía: hereda la normal.
+      counterDamageFormula: new fields.StringField({
+        required: false,
+        nullable: false,
+        initial: ""
+      }),
+
+      counterDamageSourceAttribute: new fields.StringField({
         required: false,
         nullable: true,
         initial: null,

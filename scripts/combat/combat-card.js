@@ -17,7 +17,9 @@ export async function crearCombatCard({
   evaluacionDanio = null,
   totalBaseDanio = null,
   totalFinalDanio = null,
-  cardContext = {}
+  cardContext = {},
+  flags = {},
+  authority = null
 } = {}) {
   if (!actor) {
     logger.warn("CHAT_CARD", "combat card creation skipped", {
@@ -92,6 +94,7 @@ export async function crearCombatCard({
 
   await mtrolCreateRollMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
+    flags,
     rolls: [
       ...damageChatRolls.rolls,
       ...localizationChatRolls.rolls
@@ -206,5 +209,5 @@ export async function crearCombatCard({
         </div>
       </div>
     `
-  });
+  }, authority ? { mtrolAuthority: authority } : {});
 }
