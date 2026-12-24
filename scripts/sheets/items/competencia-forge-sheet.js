@@ -163,9 +163,9 @@ export class CompetenciaForgeSheet extends ItemSheet {
     session.show(captured);
   }
 
-  // Cualquier envío del formulario termina en la misma ruta de guardado.
+  // Foundry llama acá al enviar el formulario. Sólo «Guardar habilidad» guarda.
   async _updateObject() {
-    return this.#session ? this.#save(this.#session) : false;
+    return false;
   }
 
   async #save(session) {
