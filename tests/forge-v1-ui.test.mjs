@@ -31,11 +31,9 @@ const build = (current, options) => {
 };
 const advancedFields = view => view.sections.flatMap(section => section.fields);
 
-test("la pantalla no reemplaza la hoja registrada ni se conecta a ella", async () => {
+test("la hoja anterior, conservada para reversión, no depende de la Forja", async () => {
   assert.ok(template, "falta la plantilla");
-  for (const file of ["scripts/core/init.js", "scripts/sheets/items/competencia-sheet.js"]) {
-    assert.doesNotMatch(await read(file), /competencia-forge/, file);
-  }
+  assert.doesNotMatch(await read("scripts/sheets/items/competencia-sheet.js"), /competencia-forge/);
 });
 
 test("la plantilla y la proyección conservan todos los campos de la hoja actual", () => {

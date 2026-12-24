@@ -31,7 +31,7 @@ const BASE = Object.freeze({
   actionDomain: "PHYSICAL", responseDomain: null, responseCapability: "DEFENSE",
   formula: "1d20 + @atributos.fuerza", damageFormula: "1d8", damageSourceAttribute: "fuerza",
   resolutionResult: "damage", requiresOpposition: true, ejecutaDanio: true, damageCostType: "none",
-  executionModes: [], banner: "", descripcion: "", fx: { autocast: "", duracion: 5000 }
+  counterDamageFormula: "", executionModes: [], banner: "", descripcion: "", fx: { autocast: "", duracion: 5000 }
 });
 
 function item(system = {}, { id = "i1", type = "competencia" } = {}) {
@@ -171,7 +171,9 @@ test("la validación usa los validadores reales: fórmula, dominio, respuestas y
     ["f5", "system.actionDomain", "PHYSICAL", null],
     ["f6", "system.executionModes", [], mode({ damageFormula: "@nada" })],
     ["f7", "system.executionModes", [], [...mode(), ...mode()]],
-    ["f8", "system.executionModes", [], mode({ counterDamageFormula: "1d4" })],
+    ["f8", "system.executionModes", [], mode({ counterDamageFormula: "@nada" })],
+    ["f8b", "system.executionModes", [], mode({ inventado: "1d4" })],
+    ["f8c", "system.counterDamageFormula", "", "1d8 + @atributos.magia"],
     ["f9", "system.damageSourceAttribute", "fuerza", "magia"],
     ["f10", "name", "Tajo", "  "]
   ]) {
@@ -242,7 +244,7 @@ test("M4-09: una lista es un solo campo; cambiar otra opción de la misma lista 
 
 test("campos ajenos, bloqueados o mal formados se rechazan antes de escribir", async () => {
   const current = item();
-  for (const field of ["system.counterDamageFormula", "system.useResolution", "system.technicalId", "system.fx", "system",
+  for (const field of ["system.useResolution", "system.technicalId", "system.fx", "system",
     "flags.mtrol.x", "_id", "ownership", "__proto__", "constructor", "system.capabilities.0"]) {
     const changes = Object.fromEntries([["system.nivel", edit(2, 3)]]);
     Object.defineProperty(changes, field, { value: edit(null, "x"), enumerable: true });
