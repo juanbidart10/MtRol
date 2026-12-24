@@ -45,7 +45,9 @@
         "Description": "Description",
         "Effect": "Effect",
         "Quantity": "Quantity",
-        "Value": "Value"
+        "Value": "Value",
+        "Conditional": "Conditional factors",
+        "Restrictions": "Restrictions"
       },
       "Value": {
         "NoRoll": "No roll configured",
@@ -60,11 +62,21 @@
         "Available": "Available",
         "Unavailable": "Unavailable: {reason}",
         "NoRequirements": "No declared restrictions",
-        "NoDescription": "No description"
+        "NoDescription": "No description",
+        "KnownTotal": "Known: {total}",
+        "NoKnownBonuses": "No known modifiers",
+        "ConditionalHint": "Resolved when rolling",
+        "NoConditional": "No conditional factors",
+        "HpCost": "{cost} HP",
+        "NoHpCost": "No HP cost",
+        "DamageResolved": "{formula} → {resolved}",
+        "RestrictionSummary": "Blocking: {blocking} · notices: {notices}",
+        "NoRestrictions": "No restrictions"
       },
       "Reason": {
         "OnCooldown": "On cooldown",
         "ActionUnavailable": "Action unavailable.",
+        "EvaluationUnavailable": "Engine evaluation unavailable.",
         "ConsumableNotOwner": "The user does not have OWNER on the character.",
         "ConsumableInvalid": "Invalid consumable."
       },
@@ -149,6 +161,20 @@
         "ClearSlot": "Clear slot",
         "Theme": "Theme",
         "ConfigHint": "Drag an action onto a slot. Drag between slots to move them; right-click or × to clear."
+      },
+      "Restriction": {
+        "Blocking": "Blocks",
+        "Notice": "Notice"
+      },
+      "Bonus": {
+        "UnlessFumble": "unless fumble"
+      },
+      "Conditional": {
+        "Preparation": "Preparation",
+        "Dharma": "Dharma",
+        "CriticalChain": "Critical chain",
+        "Fumble": "Fumble (total 0)",
+        "RollResultEffects": "Effects on the result"
       }
     }
   }

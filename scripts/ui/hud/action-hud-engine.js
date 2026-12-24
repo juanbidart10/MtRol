@@ -7,6 +7,7 @@ import { findSpecialAbilitySlotForItem } from "../../combat/special-ability-serv
 import { classifyCombatActionNature } from "../../combat/combat-library-view-model.js";
 import { resolveActionDefinition } from "../../actions/action-definition-resolver.js";
 import { getCanonicalDamageFormula } from "../../actions/combat-ability-policy.js";
+import { describeAction, installActionEvaluationInvalidation } from "../../actions/action-description.js";
 import { canUserUseConsumable, getConsumableConfiguration } from "../../items/consumable-service.js";
 
 export function createNativeActionHudEngine() {
@@ -27,6 +28,12 @@ export function createNativeActionHudEngine() {
     getActionGuard: actor => getActionGuard(actor),
     // Mismo punto de entrada que el botón «Finalizar turno» del tracker (turn-tracker-adapter.js).
     endTurn: () => endTurn(),
-    classifyItemDropData
+    classifyItemDropData,
+    // HUD-ENGINE-API (lectura pura): misma preparación y mismas puertas que la ejecución.
+    describeAction: input => describeAction(input),
+    // Mismo objetivo que toma la hoja al ejecutar (primer token apuntado por el usuario). Solo lectura.
+    getTargetToken: () => Array.from(globalThis.game?.user?.targets ?? [])[0] ?? null,
+    // Hooks de invalidación del HUD-ENGINE-API; devuelve { dispose }.
+    installInvalidation: onInvalidate => installActionEvaluationInvalidation({ onInvalidate })
   });
 }

@@ -73,13 +73,17 @@ function getActorItem(actor, itemId) {
   return actor?.items?.get?.(itemId) ?? null;
 }
 
+// HUD-API-01: centinela de «la API del motor existe pero su evaluación falló» (distinto de API ausente = null).
+const ENGINE_READ_FAILED = Object.freeze({ engineReadFailed: true });
+
 function attributeLabel(attribute) {
   return FX_ATRIBUTOS[attribute]?.label ?? attribute;
 }
 
-// Fórmula que la plantilla de la hoja escribe en `data-mtrol-formula` del control Dharma de un
-// atributo (`1d10 + {{system.atributos.<attr>}}`). Solo alimenta la vista previa del selector nativo
-// de Dharma; la tirada real la arma `_executeAtributoRoll`. Paridad fijada por test (HUD-F05).
+// HUD-F05 (retirado en el motor nativo): con `engine.describeAction` la vista previa Dharma del
+// atributo es `describeAction(...).dharma.previewFormula` (misma preparación que `_executeAtributoRoll`).
+// Esta copia de la plantilla (`1d10 + {{system.atributos.<attr>}}`) queda solo como respaldo para
+// motores sin HUD-ENGINE-API; paridad de ambas con la plantilla fijada por test.
 export function attributeSheetDharmaFormula(actor, attribute) {
   return `1d10 + ${actor?.system?.atributos?.[attribute] ?? ""}`;
 }
@@ -138,8 +142,32 @@ export function createSyntheticControlEvent(dataset = {}, { shiftKey = false, dh
   };
 }
 
-function field(id, label, value, status = "ok") {
-  return Object.freeze({ id, label, value: String(value ?? ""), status });
+function field(id, label, value, status = "ok", items = null) {
+  const entry = { id, label, value: String(value ?? ""), status };
+  if (Array.isArray(items)) {
+    entry.items = Object.freeze(items.map(item => Object.freeze({
+      id: String(item.id ?? ""), label: String(item.label ?? ""), value: String(item.value ?? ""),
+      note: String(item.note ?? ""), blocking: item.blocking === true
+    })));
+  }
+  return Object.freeze(entry);
+}
+
+// Etiquetas localizadas de los factores condicionales del HUD-ENGINE-API (por id; si el motor
+// agrega uno nuevo se muestra su etiqueta propia).
+const CONDITIONAL_LABEL_KEYS = Object.freeze({
+  preparation: "MTROL.ActionHud.Conditional.Preparation",
+  dharma: "MTROL.ActionHud.Conditional.Dharma",
+  "critical-chain": "MTROL.ActionHud.Conditional.CriticalChain",
+  fumble: "MTROL.ActionHud.Conditional.Fumble",
+  "roll-result-effects": "MTROL.ActionHud.Conditional.RollResultEffects"
+});
+
+function signedValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value);
+  return number < 0 ? `${number}` : `+${number}`;
 }
 
 function pendingField(id, label) {
@@ -212,8 +240,15 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     if (!DHARMA_CATEGORIES.includes(resolved?.category)) return null;
     if (resolved.category === "attribute") {
       const attribute = resolved.descriptor.attribute;
+      const read = readEngineDescription(actor, resolved);
+      if (read === ENGINE_READ_FAILED) return null;
+      if (read?.dharma) {
+        if (read.dharma.eligible !== true || !text(read.dharma.previewFormula)) return null;
+        return { actionKey: read.dharma.actionKey, formula: read.dharma.previewFormula, section: "atributos" };
+      }
       return { actionKey: `attribute:${attribute}`, formula: attributeSheetDharmaFormula(actor, attribute), section: "atributos" };
     }
+    if (readEngineDescription(actor, resolved) === ENGINE_READ_FAILED) return null;
     const view = safe(() => engine.prepareExecutableItemData(resolved.item, null, actor), null);
     const formula = text(view?.mtrolRollFormula);
     if (view?.mtrolDharmaEligible !== true || !formula) return null;
@@ -320,7 +355,186 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     }
   }
 
+  // HUD-ENGINE-API: lectura pura del motor (misma preparación y puertas que la ejecución).
+  // null sólo si el motor NO ofrece la API (adaptador antiguo): entonces se usa la descripción R5 (HUD-01 Gate 1).
+  // HUD-API-01: si la API existe pero lanza o devuelve una descripción sin `availability`, se devuelve
+  // ENGINE_READ_FAILED; nunca se cae al respaldo local (no acredita disponibilidad, fórmula ni Dharma).
+  function readEngineDescription(actor, resolved) {
+    if (typeof engine.describeAction !== "function") return null;
+    const input = { actor, user: user ?? globalThis.game?.user ?? null };
+    if (resolved.category === "attribute") {
+      input.attribute = resolved.descriptor.attribute;
+    } else {
+      input.item = resolved.item;
+      if (resolved.category === "special") {
+        input.specialSlot = safe(() => engine.findSpecialAbilitySlotForItem(actor, resolved.item), null)?.slot ?? null;
+      }
+      input.targetToken = safe(() => engine.getTargetToken?.(), null) ?? null;
+    }
+    const description = safe(() => engine.describeAction(input), null);
+    return description?.availability ? description : ENGINE_READ_FAILED;
+  }
+
+  // HUD-API-01: evaluación del motor no disponible → acción no disponible, sin fórmula ni Dharma.
+  function engineReadFailedDetail() {
+    const reason = L("MTROL.ActionHud.Reason.EvaluationUnavailable");
+    return {
+      available: false,
+      unavailableReason: reason,
+      fields: [
+        field("formula", L("MTROL.ActionHud.Field.Formula"), reason, "na"),
+        field("availability", L("MTROL.ActionHud.Field.Availability"), availabilityValue(false, reason), "na")
+      ]
+    };
+  }
+
+  function formulaFields(read) {
+    const effective = text(read.formula?.effective);
+    if (!effective) {
+      return [
+        field("formula", L("MTROL.ActionHud.Field.Formula"), L("MTROL.ActionHud.Value.NoRoll"), "na"),
+        field("formulaResolved", L("MTROL.ActionHud.Field.FormulaResolved"), L("MTROL.ActionHud.Value.NoRoll"), "na")
+      ];
+    }
+    return [
+      field("formula", L("MTROL.ActionHud.Field.Formula"), effective),
+      field("formulaResolved", L("MTROL.ActionHud.Field.FormulaResolved"), text(read.formula.resolved) || effective)
+    ];
+  }
+
+  function bonusFields(read) {
+    const known = Array.from(read.bonuses?.known ?? []);
+    const conditional = Array.from(read.bonuses?.conditional ?? []);
+    const knownItems = known.map(entry => ({
+      id: entry.id, label: entry.label, value: signedValue(entry.value),
+      note: entry.appliesUnless === "fumble" ? L("MTROL.ActionHud.Bonus.UnlessFumble") : ""
+    }));
+    const conditionalItems = conditional.map(entry => ({
+      id: entry.id, label: CONDITIONAL_LABEL_KEYS[entry.id] ? L(CONDITIONAL_LABEL_KEYS[entry.id]) : entry.label,
+      value: entry.value === null || entry.value === undefined ? "" : signedValue(entry.value)
+    }));
+    return [
+      known.length
+        ? field("bonuses", L("MTROL.ActionHud.Field.Bonuses"),
+          hudFormat("MTROL.ActionHud.Value.KnownTotal", { total: signedValue(read.bonuses.knownTotal) }), "ok", knownItems)
+        : field("bonuses", L("MTROL.ActionHud.Field.Bonuses"), L("MTROL.ActionHud.Value.NoKnownBonuses"), "na", knownItems),
+      conditional.length
+        ? field("conditional", L("MTROL.ActionHud.Field.Conditional"), L("MTROL.ActionHud.Value.ConditionalHint"), "ok", conditionalItems)
+        : field("conditional", L("MTROL.ActionHud.Field.Conditional"), L("MTROL.ActionHud.Value.NoConditional"), "na", conditionalItems)
+    ];
+  }
+
+  function restrictionsField(read) {
+    const restrictions = Array.from(read.restrictions ?? []);
+    const items = restrictions.map(entry => ({
+      id: entry.code, label: entry.humanReason, blocking: entry.blocking === true,
+      value: L(entry.blocking === true ? "MTROL.ActionHud.Restriction.Blocking" : "MTROL.ActionHud.Restriction.Notice")
+    }));
+    if (!items.length) {
+      return field("restrictions", L("MTROL.ActionHud.Field.Restrictions"), L("MTROL.ActionHud.Value.NoRestrictions"), "na", items);
+    }
+    const blocking = items.filter(entry => entry.blocking).length;
+    return field("restrictions", L("MTROL.ActionHud.Field.Restrictions"),
+      hudFormat("MTROL.ActionHud.Value.RestrictionSummary", { blocking, notices: items.length - blocking }),
+      blocking ? "blocked" : "ok", items);
+  }
+
+  function cooldownText(cooldown) {
+    const configured = Number(cooldown?.configured ?? 0) || 0;
+    if (configured <= 0) return L("MTROL.ActionHud.Value.NoCooldown");
+    return cooldown.available !== false
+      ? hudFormat("MTROL.ActionHud.Value.CooldownReady", { rounds: configured })
+      : hudFormat("MTROL.ActionHud.Value.CooldownWaiting", {
+        rounds: configured, remaining: cooldown.roundsRemaining, round: cooldown.availableAtRound
+      });
+  }
+
+  function availabilityFromRead(read) {
+    const available = read.availability.allowed === true;
+    const reason = read.availability.humanReason ?? L("MTROL.ActionHud.Reason.ActionUnavailable");
+    return { available, reason, field: field("availability", L("MTROL.ActionHud.Field.Availability"),
+      availabilityValue(available, reason), available ? "ok" : "blocked") };
+  }
+
+  // Tooltip de competencia/ataque/hechizo/especial desde describeAction: sin fórmula ni regla propias.
+  function describeCompetencyFromEngine(actor, resolved, read) {
+    const item = resolved.item;
+    const view = safe(() => engine.prepareExecutableItemData(item, null, actor), {}) ?? {};
+    const definition = safe(() => engine.getActionDefinition(item), {}) ?? {};
+    const special = resolved.category === "special"
+      ? safe(() => engine.findSpecialAbilitySlotForItem(actor, item), null)
+      : null;
+    const damageFormula = text(read.damage?.formula);
+    const damageResolved = text(read.damage?.resolved);
+    const mp = read.costs?.mp ?? {};
+    const hpCost = Number(read.costs?.hp?.total ?? 0) || 0;
+    const availability = availabilityFromRead(read);
+
+    const requirements = [];
+    if (definition.requiresOpposition) requirements.push(L("MTROL.ActionHud.Requirement.Opposition"));
+    const capabilities = Array.from(definition.capabilities ?? []);
+    if (capabilities.includes("DODGE") && capabilities.includes("REACTION")) {
+      requirements.push(L("MTROL.ActionHud.Requirement.ReactionOnly"));
+    }
+    const nature = read.damage?.nature ?? null;
+    if (nature) requirements.push(L(nature === "magical" ? "MTROL.ActionHud.Requirement.NatureMagical" : "MTROL.ActionHud.Requirement.NaturePhysical"));
+    if (view.mtrolRoleLabel) requirements.push(hudFormat("MTROL.ActionHud.Requirement.Role", { role: view.mtrolRoleLabel }));
+    if (special?.label) requirements.push(hudFormat("MTROL.ActionHud.Requirement.SpecialRoute", { label: special.label }));
+
+    return {
+      available: availability.available,
+      unavailableReason: availability.available ? null : availability.reason,
+      fields: [
+        ...formulaFields(read),
+        damageFormula
+          ? field("damage", L("MTROL.ActionHud.Field.Damage"), damageResolved && damageResolved !== damageFormula
+            ? hudFormat("MTROL.ActionHud.Value.DamageResolved", { formula: damageFormula, resolved: damageResolved })
+            : damageFormula)
+          : field("damage", L("MTROL.ActionHud.Field.Damage"), L("MTROL.ActionHud.Value.NoDamage"), "na"),
+        ...bonusFields(read),
+        read.dharma?.eligible === true && resolved.category !== "special"
+          ? field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaEligible"))
+          : field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaNotEligible"), "na"),
+        field("mpCost", L("MTROL.ActionHud.Field.MpCost"), mp.stackable
+          ? hudFormat("MTROL.ActionHud.Value.MpCostStack", { cost: Number(mp.total ?? 0) || 0, stack: mp.stack ?? 0 })
+          : hudFormat("MTROL.ActionHud.Value.MpCost", { cost: Number(mp.total ?? 0) || 0 }), mp.sufficient === false ? "blocked" : "ok"),
+        hpCost > 0
+          ? field("hpCost", L("MTROL.ActionHud.Field.HpCost"), hudFormat("MTROL.ActionHud.Value.HpCost", { cost: hpCost }))
+          : field("hpCost", L("MTROL.ActionHud.Field.HpCost"), L("MTROL.ActionHud.Value.NoHpCost"), "na"),
+        field("cooldown", L("MTROL.ActionHud.Field.Cooldown"), cooldownText(read.cooldown),
+          read.cooldown?.available === false ? "blocked" : "ok"),
+        availability.field,
+        restrictionsField(read),
+        requirements.length
+          ? field("requirements", L("MTROL.ActionHud.Field.Requirements"), requirements.join(" · "))
+          : field("requirements", L("MTROL.ActionHud.Field.Requirements"), L("MTROL.ActionHud.Value.NoRequirements"), "na")
+      ]
+    };
+  }
+
+  function describeAttributeFromEngine(actor, resolved, read) {
+    const value = actor?.system?.atributos?.[resolved.descriptor.attribute];
+    const availability = availabilityFromRead(read);
+    return {
+      available: availability.available,
+      unavailableReason: availability.available ? null : availability.reason,
+      fields: [
+        field("value", L("MTROL.ActionHud.Field.Value"), value ?? "—"),
+        ...formulaFields(read),
+        ...bonusFields(read),
+        read.dharma?.eligible === true
+          ? field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaEligible"))
+          : field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaNotEligible"), "na"),
+        availability.field,
+        restrictionsField(read)
+      ]
+    };
+  }
+
   function describeCompetency(actor, resolved) {
+    const read = readEngineDescription(actor, resolved);
+    if (read === ENGINE_READ_FAILED) return engineReadFailedDetail();
+    if (read) return describeCompetencyFromEngine(actor, resolved, read);
     const item = resolved.item;
     const view = safe(() => engine.prepareExecutableItemData(item, null, actor), {}) ?? {};
     const context = safe(() => engine.getTurnContext(), {}) ?? {};
@@ -450,8 +664,16 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       status: resolved.status
     };
     let detail;
+    let engineRead = null;
+    let attributeRead = null;
     if (resolved.status !== "ready" && resolved.status !== "inert") {
       detail = { available: false, unavailableReason: resolved.reason, fields: [field("availability", L("MTROL.ActionHud.Field.Availability"), resolved.reason, "na")] };
+    } else if (resolved.category === "attribute" && (attributeRead = readEngineDescription(actor, resolved)) === ENGINE_READ_FAILED) {
+      // HUD-API-01: el centinela no se guarda en engineRead (sólo lecturas válidas del motor viajan como lectura).
+      detail = engineReadFailedDetail();
+    } else if (resolved.category === "attribute" && attributeRead) {
+      engineRead = attributeRead;
+      detail = describeAttributeFromEngine(actor, resolved, engineRead);
     } else if (resolved.category === "attribute") {
       const attribute = resolved.descriptor.attribute;
       const value = actor?.system?.atributos?.[attribute];
