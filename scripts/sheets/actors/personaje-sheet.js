@@ -19,6 +19,8 @@ import {
   isProgressionCompetence
 } from "../../progression/progression-competence.js";
 
+import { prepareActionEvaluation } from "../../actions/action-evaluation.js";
+
 import {
   getCompetenciaRollFormula,
   resolverCompetencia
@@ -2028,8 +2030,8 @@ export class PersonajeSheet extends ActorSheet {
       return;
     }
 
-    const valor = Number(this.actor.system.atributos?.[attr] ?? 0);
-    const formula = `1d10 + ${valor}`;
+    // HUD-ENGINE-API: misma preparación pura que la lectura (`describeAction`).
+    const formula = prepareActionEvaluation({ actor: this.actor, attribute: attr }).formula.effective;
 
     const args = [
       formula,
