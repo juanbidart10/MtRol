@@ -8,7 +8,17 @@ import {
 import { transactionCoordinator } from "../runtime/runtime-foundation.js";
 import { authorityService } from "../core/authority-service.js";
 import { isAuthorityLoss } from "../runtime/authority-boundary.js";
-import { bindTradeReceiptScope, sharedReservationLedger, tradeReceiptScope } from "./trade-runtime-repository.js";
+import {
+  assertExecutionCorrespondence,
+  EXECUTION_RESERVATION_STATES,
+  TRADE_RESERVATION_MISMATCH
+} from "./trade-execution-correspondence.js";
+import {
+  bindTradeReceiptScope,
+  sharedReservationLedger,
+  tradeReceiptScope,
+  tradeRuntimeRepository
+} from "./trade-runtime-repository.js";
 
 const PARTICIPANT_KEYS = Object.freeze(["participantA", "participantB"]);
 
@@ -235,7 +245,22 @@ export async function prepareTradeTransferPlan({
   };
 }
 
-async function restoreSource(entry) {
+function stateAmbiguous(message) {
+  return Object.assign(new Error(message), { reasonCode: "TRADE_STATE_AMBIGUOUS" });
+}
+
+// P1-H5-01: qué se va a compensar queda en el receipt (`rollback`) antes de la
+// primera compensación. Un checkpoint de efecto incluido ahí deja de probar que
+// el efecto sigue aplicado, salvo que se haya repetido después (`rollback: n`).
+function confirmedCheckpoint(checkpoints, name) {
+  const checkpoint = checkpoints[name] ?? null;
+  const rollback = checkpoints.rollback;
+  if (!checkpoint || !rollback?.names?.includes(name)) return checkpoint;
+  return checkpoint.rollback === rollback.n ? checkpoint : null;
+}
+
+async function restoreSource(entry, authority = null) {
+  authority?.assert();
   const current = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
   if (current) {
     await entry.sourceActor.updateEmbeddedDocuments("Item", [{
@@ -252,28 +277,36 @@ async function restoreSource(entry) {
   });
 }
 
-async function rollbackMutations(mutations) {
+// La autoridad se revalida antes de cada escritura y al terminar: perderla
+// interrumpe la compensación y el resto queda para el Primary vigente.
+async function rollbackMutations(mutations, authority = null) {
   const errors = [];
+  const collect = error => {
+    authority?.assert();
+    errors.push(error);
+  };
 
   for (const mutation of [...mutations.sources].reverse()) {
     try {
-      await restoreSource(mutation.entry);
+      await restoreSource(mutation.entry, authority);
     } catch (error) {
-      errors.push(error);
+      collect(error);
     }
   }
 
   for (const [actor, ids] of mutations.createdByActor.entries()) {
     if (!ids.length) continue;
     try {
+      authority?.assert();
       await actor.deleteEmbeddedDocuments("Item", ids, {
         render: false,
         mtrolTradeRollback: true
       });
     } catch (error) {
-      errors.push(error);
+      collect(error);
     }
   }
+  authority?.assert();
 
   if (errors.length) {
     const error = new Error("El rollback dirigido no pudo restaurar todos los Items afectados.");
@@ -341,15 +374,23 @@ export class TradeTransferCoordinator {
   constructor({
     coordinator = transactionCoordinator,
     receiptScope = tradeReceiptScope,
-    authorizeSourceDelete = null
+    authorizeSourceDelete = null,
+    assertRecoverable = null
   } = {}) {
     this.coordinator = coordinator;
     this.receiptScope = receiptScope;
     this.authorizeSourceDelete = authorizeSourceDelete;
+    this.assertRecoverable = assertRecoverable;
   }
 
   getReceipt(executionId) {
     return clone(this.coordinator.get({ receiptScope: this.receiptScope }, String(executionId ?? ""))?.result ?? null);
+  }
+
+  // La operación terminó sin efectos vigentes: revertida o fallida antes de aplicar.
+  endedWithoutEffects(executionId) {
+    const receipt = this.coordinator.get({ receiptScope: this.receiptScope }, String(executionId ?? ""));
+    return receipt?.status === "failed" && ["rolled-back", "no-effects"].includes(receipt.failureSafety);
   }
 
   // Sin plan aplicado en el receipt no pudo despacharse ningún efecto.
@@ -375,8 +416,8 @@ export class TradeTransferCoordinator {
       command: "trade.commit",
       serializationKey: `trade:${plan.sessionId}`,
       prepare: async () => ({ fingerprint, plan: serialized }),
-      apply: ({ checkpoint }) => this.#commit(plan, checkpoint, {}, authority),
-      reconcile: receipt => this.#reconcile(receipt, authority)
+      apply: ({ checkpoint }) => this.#commit(plan, checkpoint, { authority }),
+      reconcile: (receipt, context) => this.#reconcile(receipt, context, authority)
     });
   }
 
@@ -393,25 +434,36 @@ export class TradeTransferCoordinator {
       apply: async () => {
         throw new Error("Recovery Trade no puede iniciar una aplicación nueva sin plan preparado.");
       },
-      reconcile: current => this.#reconcile(current, authority)
+      reconcile: (current, context) => this.#reconcile(current, context, authority)
     });
   }
 
-  async #reconcile(receipt, authority = null) {
+  async #reconcile(receipt, context = {}, authority = null) {
     if (receipt.status === "applied" && receipt.result) {
       return { resolved: true, result: receipt.result };
     }
     if (!receipt.prepared?.plan) return { resolved: false };
     const plan = await hydratePlan(receipt.prepared.plan);
-    const result = await this.#commit(plan, async () => undefined, receipt.checkpoints ?? {}, authority);
+    const result = await this.#commit(plan, context.checkpoint ?? (async () => undefined), {
+      existingCheckpoints: receipt.checkpoints ?? {},
+      authority,
+      beforeEffect: () => this.assertRecoverable?.(plan)
+    });
     return { resolved: true, result: { ...result, recovered: true } };
   }
 
-  async #commit(plan, persistCheckpoint, existingCheckpoints = {}, authority = null) {
+  async #commit(plan, persistCheckpoint, {
+    existingCheckpoints = {}, authority = null, beforeEffect = () => undefined
+  } = {}) {
     // La autoridad se revalida al empezar y al volver de cada checkpoint, de
     // modo que un relevo durante esa espera no inicia el efecto siguiente.
-    const checkpoint = async (...args) => {
-      await persistCheckpoint(...args);
+    const previousRollback = existingCheckpoints.rollback ?? null;
+    const checkpoints = { ...existingCheckpoints };
+    const confirmed = name => confirmedCheckpoint(checkpoints, name);
+    const checkpoint = async (name, data) => {
+      const repeated = previousRollback?.names?.includes(name) ? { rollback: previousRollback.n } : {};
+      await persistCheckpoint(name, { ...data, ...repeated });
+      checkpoints[name] = { ...data, ...repeated };
       authority?.assert();
     };
     const mutations = {
@@ -423,6 +475,7 @@ export class TradeTransferCoordinator {
 
     try {
       authority?.assert();
+      beforeEffect();
       for (const [index, entry] of plan.entries.entries()) {
         const entryKey = entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
         const checkpointName = `credit:${entryKey}`;
@@ -434,6 +487,11 @@ export class TradeTransferCoordinator {
         );
         const existedBefore = Boolean(created);
         if (!created) {
+          // Ya confirmado y ausente ahora: lo quitó otro. Nunca se repite.
+          if (confirmed(checkpointName)) {
+            throw stateAmbiguous("El Item destino confirmado ya no está en el Actor.");
+          }
+          beforeEffect();
           const incomingData = clone(entry.incomingData);
           incomingData.flags ??= {};
           incomingData.flags.mtrol ??= {};
@@ -453,12 +511,12 @@ export class TradeTransferCoordinator {
         if (!created?.id) throw new Error("Foundry no devolvió el Item destino creado.");
         createdForEntry.set(entryKey, created);
         if (!existedBefore) {
-          mutations.created.push({ actor: entry.targetActor, item: created, entry });
+          mutations.created.push({ actor: entry.targetActor, item: created, entry, entryKey });
           const ids = mutations.createdByActor.get(entry.targetActor) ?? [];
           ids.push(created.id);
           mutations.createdByActor.set(entry.targetActor, ids);
         }
-        if (!existingCheckpoints[checkpointName]) {
+        if (!confirmed(checkpointName)) {
           await checkpoint(checkpointName, { itemId: created.id, entryKey });
         }
       }
@@ -466,10 +524,11 @@ export class TradeTransferCoordinator {
       for (const [index, entry] of plan.entries.entries()) {
         const entryKey = entry.entryKey ?? `${index}:${entry.participantKey}:${entry.item.uuid}`;
         const checkpointName = `debit:${entryKey}`;
-        if (!existingCheckpoints[checkpointName]) {
+        if (!confirmed(checkpointName)) {
           const current = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
           const currentQuantity = current ? getItemQuantity(current) : 0;
           if (currentQuantity === entry.sourceQuantity) {
+            beforeEffect();
             if (entry.remainingQuantity === 0) {
               const deleteEffect = authorizationOptions => entry.sourceActor.deleteEmbeddedDocuments(
                 "Item", [entry.item.id], {
@@ -483,24 +542,27 @@ export class TradeTransferCoordinator {
               } else {
                 await deleteEffect({});
               }
-              mutations.sources.push({ kind: "deleted", entry });
+              mutations.sources.push({ kind: "deleted", entry, entryKey });
             } else {
               await entry.sourceActor.updateEmbeddedDocuments("Item", [{
                 _id: entry.item.id,
                 "system.cantidad": entry.remainingQuantity
               }], { render: false, mtrolTradeExecutionId: plan.executionId });
-              mutations.sources.push({ kind: "updated", entry });
+              mutations.sources.push({ kind: "updated", entry, entryKey });
             }
           } else if (currentQuantity !== entry.remainingQuantity) {
-            const error = new Error("El estado del Item origen es ambiguo durante recovery.");
-            error.reasonCode = "TRADE_STATE_AMBIGUOUS";
-            throw error;
+            throw stateAmbiguous("El estado del Item origen es ambiguo durante recovery.");
           }
           await checkpoint(checkpointName, { entryKey, remainingQuantity: entry.remainingQuantity });
         }
       }
 
-      await verifyPlanState(plan, existingCheckpoints, createdForEntry);
+      try {
+        await verifyPlanState(plan, existingCheckpoints, createdForEntry);
+      } catch (error) {
+        error.reasonCode ??= "TRADE_STATE_AMBIGUOUS";
+        throw error;
+      }
       const result = {
         ok: true,
         transactionId: plan.executionId,
@@ -521,10 +583,29 @@ export class TradeTransferCoordinator {
         if (isAuthorityLoss(cause)) throw cause;
         authority.assert();
       }
+      // Reservas contradictorias: ni efectos ni compensaciones; decide la revisión.
+      if (cause?.reasonCode === TRADE_RESERVATION_MISMATCH) throw cause;
       let rollbackError = null;
       try {
-        await rollbackMutations(mutations);
+        const own = [
+          ...mutations.created.map(created => `credit:${created.entryKey}`),
+          ...mutations.sources.map(source => `debit:${source.entryKey}`)
+        ];
+        if (own.length) {
+          // Lo revertido antes y no repetido sigue revertido.
+          const pending = (previousRollback?.names ?? []).filter(name => !confirmed(name));
+          const names = [...new Set([...own, ...pending])];
+          // Sin este registro no se compensa: el recovery no podría distinguir
+          // un efecto revertido de uno vigente.
+          await persistCheckpoint("rollback", { n: (previousRollback?.n ?? 0) + 1, names });
+          authority?.assert();
+        }
+        await rollbackMutations(mutations, authority);
       } catch (error) {
+        if (authority && !authority.holds()) {
+          if (isAuthorityLoss(error)) throw error;
+          authority.assert();
+        }
         rollbackError = error;
       }
       const failure = new Error(
@@ -542,5 +623,11 @@ export class TradeTransferCoordinator {
 }
 
 export const tradeTransferCoordinator = new TradeTransferCoordinator({
-  authorizeSourceDelete: authorizeCanonicalTradeSourceDelete
+  authorizeSourceDelete: authorizeCanonicalTradeSourceDelete,
+  // Contra el registro durable, no contra la memoria de este cliente.
+  assertRecoverable: plan => assertExecutionCorrespondence(tradeRuntimeRepository.read(), {
+    sessionId: plan.sessionId,
+    executionId: plan.executionId,
+    states: EXECUTION_RESERVATION_STATES.inProgress
+  })
 });

@@ -26,6 +26,7 @@ export function createDefaultTradeRuntime() {
       lastRunAt: null,
       lastResult: null,
       requiredTradeIds: [],
+      reviews: {},
       notifiedTradeIds: []
     }
   };

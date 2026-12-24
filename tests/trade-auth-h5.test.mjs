@@ -561,6 +561,27 @@ test("H5-R2-01c: sin registro durable de la compensación no se compensa y el re
   assert.equal(tradeReceipt().status, "recovery-required");
 });
 
+test("H5-R2-01e: una segunda compensación parcial no da por vigente lo que revirtió la primera", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  compensations = 0;
+  failFirstDelete();
+  onActorWrite = () => { if (!relayed && isCompensation() === 3) relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  onActorWrite = null;
+  // El recovery de B repite sólo el primer crédito, falla y compensa eso.
+  const create = actorA.createEmbeddedDocuments;
+  actorA.createEmbeddedDocuments = async () => { throw new Error("creación rechazada"); };
+  await as(gmB, async () => {
+    await B.reconcileTradeAuthority();
+    assertNoTransfer();
+    assert.deepEqual(persisted.recovery.requiredTradeIds, [session.id]);
+    actorA.createEmbeddedDocuments = create;
+    await B.reconcileTradeAuthority(); // misma época
+  });
+  assertExactTransfer();
+  assert.deepEqual(persisted.sessions, {});
+});
+
 test("H5-R2-01d: un crédito confirmado que ya no está no se vuelve a crear", async () => {
   const session = await negotiateReadyForLastConfirm();
   onActorWrite = kind => { if (!relayed && kind === "update") relayToB(); };

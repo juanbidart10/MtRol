@@ -33,6 +33,12 @@ import {
 } from "./trade-view-model.js";
 
 import {
+  assertExecutionCorrespondence,
+  EXECUTION_RESERVATION_STATES,
+  TRADE_RESERVATION_MISMATCH
+} from "./trade-execution-correspondence.js";
+
+import {
   prepareTradeTransferPlan,
   tradeTransferCoordinator
 } from "./trade-transfer-service.js";
@@ -140,8 +146,15 @@ function enterAuthority(authority = null) {
   return authority instanceof AuthorityScope ? authority : liveAuthorityScope();
 }
 
-// Época de primacía cuyas ejecuciones interrumpidas ya se recuperaron acá.
+// Época cuyo pase de recovery terminó y dejó su marcador durable. Un pase en
+// curso, interrumpido o con fallos reintentables no la consume.
 let recoveredGeneration = null;
+let recoveryInProgress = null; // { generation, pass }
+
+// Sólo una decisión humana los resuelve: repetir el pase no aporta nada.
+const REVIEW_REASONS = Object.freeze([
+  TRADE_RESERVATION_MISMATCH, "TRADE_STATE_AMBIGUOUS", "RESERVATION_DELETE_OWNER_MISMATCH"
+]);
 
 // Ejecuciones vivas de este cliente (executionId → scope). El recovery no toca
 // una cuyo scope sigue vigente: la cierra la propia operación.
@@ -630,20 +643,20 @@ async function runTradeExecution({ session, plan, executionId, revision, scope }
   return completed;
 }
 
-// El relevo ocurrió antes de despachar cualquier efecto: ningún Item cambió y la
-// sesión no puede quedar EXECUTING para siempre.
-async function closeUnstartedExecution(session, executionId, scope) {
+// Ningún Item cambió, o todo se revirtió: la sesión no puede quedar EXECUTING
+// para siempre ni darse por completada.
+async function closeWithoutEffects(session, executionId, scope, reason) {
   const invalid = await tradeSessionStore.failExecution({
     sessionId: session.id,
     authorityUserId: scope.context.authorityUserId,
     executionId,
-    reason: "execution-interrupted-before-effects",
+    reason,
     operationId: `fail-${executionId}`
   }, { authority: scope });
   tradeMovementLocks.releaseSession(invalid.id);
   publishTradeSession(invalid, { reason: "execution-failed" });
   await persistTerminalAudit(invalid, {
-    executionResult: { success: false, error: "execution-interrupted-before-effects" }
+    executionResult: { success: false, error: reason }
   });
 }
 
@@ -659,11 +672,55 @@ async function recoverInterruptedExecution(executionId, scope) {
   }
 }
 
+function assertReservations(session, executionId, states) {
+  assertExecutionCorrespondence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId, states });
+}
+
+async function recoverSession(session, executionId, scope) {
+  const { inProgress, applied, withoutEffects } = EXECUTION_RESERVATION_STATES;
+  if (session.state === "EXECUTING") {
+    const ended = tradeTransferCoordinator.endedWithoutEffects(executionId);
+    if (ended || !tradeTransferCoordinator.hasStarted(executionId)) {
+      assertReservations(session, executionId, withoutEffects);
+      return closeWithoutEffects(session, executionId, scope,
+        ended ? "execution-rolled-back" : "execution-interrupted-before-effects");
+    }
+  }
+  assertReservations(session, executionId,
+    tradeTransferCoordinator.getReceipt(executionId)?.ok ? applied : inProgress);
+  const receipt = await recoverInterruptedExecution(executionId, scope);
+  assertReservations(session, executionId, applied);
+  const completed = await tradeSessionStore.completeSession({
+    sessionId: session.id,
+    authorityUserId: scope.context.authorityUserId,
+    executionId,
+    operationId: `complete-${executionId}`
+  }, { authority: scope });
+  tradeMovementLocks.releaseSession(completed.id);
+  publishTradeSession(completed, { reason: "execution-recovered" });
+  await persistTerminalAudit(completed, { executionResult: receipt });
+}
+
+// Los pases de una misma época no se solapan: el segundo se une al que está en
+// curso. Una época nueva abre el suyo.
 export async function recoverTradeTransactionsAuthoritative({ authority = null } = {}) {
   const scope = enterAuthority(authority);
-  recoveredGeneration = scope.context.generation;
+  const { generation } = scope.context;
+  if (recoveryInProgress?.generation === generation) return recoveryInProgress.pass;
+  const current = { generation, pass: runRecoveryPass(scope) };
+  recoveryInProgress = current;
+  try {
+    return await current.pass;
+  } finally {
+    if (recoveryInProgress === current) recoveryInProgress = null;
+  }
+}
+
+async function runRecoveryPass(scope) {
   const recovered = [];
   const required = [];
+  const reviews = {};
+  let retryable = false;
   for (const session of tradeSessionStore.listSessions({ activeOnly: true })) {
     if (session.state === "READY") {
       required.push(session.id);
@@ -677,30 +734,21 @@ export async function recoverTradeTransactionsAuthoritative({ authority = null }
     }
     if (liveExecutionScopes.get(executionId)?.holds()) continue;
     try {
-      if (session.state === "EXECUTING" && !tradeTransferCoordinator.hasStarted(executionId)) {
-        await closeUnstartedExecution(session, executionId, scope);
-        recovered.push(session.id);
-        continue;
-      }
-      const receipt = await recoverInterruptedExecution(executionId, scope);
-      const completed = await tradeSessionStore.completeSession({
-        sessionId: session.id,
-        authorityUserId: scope.context.authorityUserId,
-        executionId,
-        operationId: `complete-${executionId}`
-      }, { authority: scope });
-      tradeMovementLocks.releaseSession(completed.id);
-      publishTradeSession(completed, { reason: "execution-recovered" });
-      await persistTerminalAudit(completed, { executionResult: receipt });
+      await recoverSession(session, executionId, scope);
       recovered.push(session.id);
     } catch (error) {
       if (!scope.holds()) return { recovered, required, authorityLost: true };
+      const reasonCode = error.reasonCode ?? error.cause?.reasonCode ?? "TRADE_RECOVERY_REQUIRED";
       required.push(session.id);
+      if (REVIEW_REASONS.includes(reasonCode)) {
+        reviews[session.id] = { executionId, reasonCode, detail: error.detail ?? null, at: Date.now() };
+      } else retryable = true;
       logger.error("RECOVERY", "trade recovery remains required", {
         tradeId: session.id,
         transactionId: executionId,
         status: session.state,
-        reasonCode: error.reasonCode ?? "TRADE_RECOVERY_REQUIRED",
+        reasonCode,
+        detail: error.detail ?? null,
         error: error.message
       });
     }
@@ -709,12 +757,14 @@ export async function recoverTradeTransactionsAuthoritative({ authority = null }
     await tradeRuntimeRepository.mutate(tradeRuntimeRepository.target, draft => {
       draft.recovery.lastRunAt = Date.now();
       draft.recovery.lastResult = required.length ? "recovery-required" : "recovered";
+      draft.recovery.reviews = reviews;
       draft.recovery.requiredTradeIds = required;
     }, { authority: scope });
   } catch (error) {
     if (!isAuthorityLoss(error)) throw error;
     return { recovered, required, authorityLost: true };
   }
+  if (!retryable) recoveredGeneration = scope.context.generation;
   return { recovered, required };
 }
 

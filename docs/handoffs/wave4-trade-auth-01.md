@@ -2,14 +2,21 @@
 
 ```
 TASK: TRADE-AUTH-01
-REVISION: R1
+REVISION: R2
 RIESGO: CRÍTICO (autoridad y persistencia)
 BASE_SHA: develop 1863e64
-HEAD_SHA: ver PR (RED: primer commit de la rama; GREEN: segundo)
+HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: commit siguiente)
 STATUS: TRADE-AUTH-01_READY_FOR_QA (QA focalizada; no integrar antes)
 ```
 
-DELTA
+DELTA R2 (sobre 74d6483)
+- P1-H5-01: `rollbackMutations` y `restoreSource` reciben el scope de entrada y lo validan antes de cada escritura compensatoria; perder la primacía corta el resto. Antes de la primera compensación se persiste el checkpoint `rollback` con los efectos que se van a revertir; sin ese registro no se compensa. El recovery lo usa para distinguir un efecto revertido (se repite) de uno confirmado (no se repite). Un crédito confirmado que ya no está pasa a revisión y no se recrea.
+- P1-H5-01, hallado al corregirlo: con el receipt ya `rolled-back` y la sesión todavía EXECUTING, el recovery la cerraba como COMPLETED sin transferencia. Ahora la cierra INVALID y las reservas quedan ROLLED_BACK.
+- P1-H5-02: `trade-execution-correspondence.js` (puro) compara sesión, plan y reservas durables: sesión, operación, participante, Actor, Item, cantidad, estado, reservas sobrantes y cuarentena. Se exige antes de cada efecto del recovery y antes de cerrar la sesión. Una contradicción no produce efectos ni compensaciones: sesión y receipt se conservan y `recovery.reviews[sessionId]` guarda motivo y diferencia. La hidratación mantiene su regla G0 (puede poner el Item en cuarentena).
+- P1-H5-03: la generación se consume sólo con el marcador persistido y sin fallos reintentables. Los pases simultáneos de una época se unen al que está en curso.
+- P2-INT-01: pertenece a #24; no se tocó esa rama. Delta propuesto: `docs/handoffs/wave4-trade-auth-01-p2-int-01.patch`.
+
+DELTA R1
 - `trade-runtime-repository.js`: `write`/`mutate` aceptan `{ writeGuard, authority }` y persisten por `persistAtBoundary`. Sin scope, contrato previo (lo usa el ledger hasta #24). `bindTradeReceiptScope` liga los receipts a un scope.
 - `trade-session-service.js`: scope por orden, fijado al llamar. Hidratación y adopción van en la misma cola que las órdenes. Una memoria que no proviene de la adopción vigente se recarga antes de operar y nunca se persiste. Las mutaciones Trade del ledger usan el contexto de entrada, no uno acuñado tarde.
 - `trade-authority.js`, `runtime/trade-commands.js`: un scope por entrada o comando. Marcador de recovery con scope. `reconcileTradeAuthority` recupera las ejecuciones interrumpidas una vez por época de primacía.
@@ -21,7 +28,8 @@ CAMBIOS NECESARIOS PARA LA RECUPERACIÓN (revisar con atención)
 - Antes, un relevo no disparaba el recovery Trade: sólo corría al recargar.
 
 TESTS
-- `tests/trade-auth-h5.test.mjs`: 22. Contra el código de develop fallan 18; pasan R2, T3b, T5 y K1.
+- R2: 22 casos nuevos en `tests/trade-auth-h5.test.mjs` (44 en total). En el commit RED fallan 20 de 21; el que ya pasaba es R2-03c. R2-01e se agregó con el GREEN.
+- R1: 22 casos. Contra el código de develop fallan 18; pasan R2, T3b, T5 y K1.
 - Tests existentes tocados: `phase6-architecture-guardrails` (clasifica `liveExecutionScopes`) y `trade-socket-phase2` (la aserción de `receiptTarget` ahora exige el scope durable ligado a la autoridad del comando).
 
 DEPENDENCIAS
@@ -32,7 +40,7 @@ DEPENDENCIAS
 RISKS
 - Fencing local + recovery durable: sin CAS ni fencing de servidor. Una escritura ya enviada antes del relevo no se cancela.
 - Reservas y sesión se escriben en dos pasos. Un relevo justo entre ambos deja el estado de una caída: si cambiaba la cantidad ofertada, o al pasar de READY a EXECUTING, la regla G0 pone el Item en cuarentena (no se pierde ni duplica, pero requiere intervención). No se cambió esa regla.
-- Relevo en medio de un rollback por otro fallo: se comprueba la primacía al empezarlo, no entre sus pasos.
+- Una sesión en RECOVERY_REQUIRED con un débito total pendiente no puede terminar sola: el ledger sólo autoriza ese borrado en COMMITTING (regla previa). Queda en revisión.
 - Runtime Foundry pendiente: relevo real entre dos GM durante un intercambio.
 
 NEXT: QA focalizada de Codex sobre el HEAD del PR.
