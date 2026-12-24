@@ -665,11 +665,14 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     };
     let detail;
     let engineRead = null;
+    let attributeRead = null;
     if (resolved.status !== "ready" && resolved.status !== "inert") {
       detail = { available: false, unavailableReason: resolved.reason, fields: [field("availability", L("MTROL.ActionHud.Field.Availability"), resolved.reason, "na")] };
-    } else if (resolved.category === "attribute" && (engineRead = readEngineDescription(actor, resolved)) === ENGINE_READ_FAILED) {
+    } else if (resolved.category === "attribute" && (attributeRead = readEngineDescription(actor, resolved)) === ENGINE_READ_FAILED) {
+      // HUD-API-01: el centinela no se guarda en engineRead (sólo lecturas válidas del motor viajan como lectura).
       detail = engineReadFailedDetail();
-    } else if (resolved.category === "attribute" && engineRead) {
+    } else if (resolved.category === "attribute" && attributeRead) {
+      engineRead = attributeRead;
       detail = describeAttributeFromEngine(actor, resolved, engineRead);
     } else if (resolved.category === "attribute") {
       const attribute = resolved.descriptor.attribute;
