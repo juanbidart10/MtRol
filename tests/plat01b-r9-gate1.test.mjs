@@ -109,3 +109,29 @@ test("R10-02 [R] binding.targetId del mover = alien → no READY (MOVER_TARGET_M
   find(e, "F_BASELINE", "F").value.binding.targetId = "alien";
   rejected(gate(e), "MOVER_TARGET_MISMATCH");
 });
+
+// ---------- R11 (Codex, PR #12 comentario 8043222106): A-R9-P1-01 residual ----------
+// Sustitución COORDINADA del target del mover en todas sus representaciones (target de pasos, sesiones de
+// limpieza y binding). Los valores salen de la propia evidencia, sin literales fijos.
+function substituteMoverTarget(e, replacement) {
+  const b = find(e, "F_BASELINE", "F").value.binding;
+  const original = b.targetId;
+  for (const x of e) {
+    if (x.target?.targetId === original) x.target.targetId = replacement;
+    for (const s of x.value?.sessions ?? []) if (s.targetId === original) s.targetId = replacement;
+  }
+  b.targetId = replacement;
+  return original;
+}
+test("R11-01 [R] mover sustituido de forma coordinada por la about:blank propia → no READY (BLANK_NOT_SEPARATED)", async () => {
+  const e = await base();
+  const blank = find(e, "B_BLANK", "B").value.blankTargetId;
+  substituteMoverTarget(e, blank);
+  rejected(gate(e), "BLANK_NOT_SEPARATED");
+});
+test("R11-02 [R] mover sustituido de forma coordinada por un target ajeno → no READY (MOVER_TARGET_MISMATCH)", async () => {
+  const e = await base();
+  const original = find(e, "F_BASELINE", "F").value.binding.targetId;
+  substituteMoverTarget(e, `${original}-ajeno`);
+  rejected(gate(e), "MOVER_TARGET_MISMATCH");
+});
