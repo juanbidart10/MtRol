@@ -94,8 +94,13 @@ import {
 } from "../utils/logger.js";
 
 import {
+  assertActionUse,
   evaluateOppositionResponseEligibility,
-  OPPOSITION_CAPABILITIES
+  getContextualUse,
+  getUseResolution,
+  OPPOSITION_CAPABILITIES,
+  resolveActionUse,
+  USE_RESOLUTIONS
 } from "./opposition-policy.js";
 
 import { pendingActionCache } from "./pending-action-cache.js";
@@ -673,7 +678,11 @@ function buildPendingAction(data = {}) {
     result: data.result ?? null,
     shieldWear: data.shieldWear ?? null,
     // Ausente (no nulo) identifica a las oposiciones anteriores a E1.
-    ...(data.rulesVersion === undefined ? {} : { rulesVersion: data.rulesVersion })
+    ...(data.rulesVersion === undefined ? {} : {
+      rulesVersion: data.rulesVersion,
+      sourceUseResolution: data.sourceUseResolution,
+      sourceSelectedCapability: data.sourceSelectedCapability
+    })
   };
   if (pendingAction.damage.available) {
     pendingAction.damage.id ??= `damage:${id}:1`;
@@ -709,7 +718,12 @@ async function canonicalizePendingActionData(data, requestingUserId, actionAttem
     throw new Error("La competencia atacante ya no existe.");
   }
 
-  const turnGuard = getActionGuard(sourceActor, sourceItem, { actionAttemptId });
+  // Uso y regla de consecuencia los fija el Primary GM; del cliente sólo sale el uso pedido.
+  const declaredMode = data.declaredMode ?? null;
+  const sourceUse = resolveActionUse({ item: sourceItem, declaredMode,
+    use: data.selectedCapability ?? getContextualUse(data.specialContext?.mode) });
+  assertActionUse(sourceItem, sourceUse);
+  const turnGuard = getActionGuard(sourceActor, sourceItem, { actionAttemptId, actionUse: { use: sourceUse?.use } });
   if (!turnGuard.allowed) throw new Error(turnGuard.reason);
   if (turnGuard.reactive) throw new Error("Una respuesta debe ejecutarse sobre la oposición existente.");
   if (data.specialContext?.slot) validateSpecialAbilityExecution(sourceActor, sourceItem, data.specialContext);
@@ -720,7 +734,7 @@ async function canonicalizePendingActionData(data, requestingUserId, actionAttem
   }
 
   const definition =
-    getActionDefinitionFromItem(sourceItem, { declaredMode: data.declaredMode ?? null });
+    getActionDefinitionFromItem(sourceItem, { declaredMode, use: sourceUse?.use });
   const initialFormula = validateCanonicalFormula(sourceItem.system?.formula || sourceItem.system?.formulaTirada, { label: "formula" });
   if (!initialFormula.valid) throw new Error(initialFormula.errors.join(" "));
   const targetToken = data.targetTokenUuid ? await fromUuid(data.targetTokenUuid) : null;
@@ -796,7 +810,10 @@ async function canonicalizePendingActionData(data, requestingUserId, actionAttem
     requiresOpposition: true,
     // Lo decide el Primary GM al crear; lo que mande el cliente se ignora.
     rulesVersion: OPPOSITION_RULES_VERSION,
+    sourceUseResolution: getUseResolution(sourceItem),
+    sourceSelectedCapability: sourceUse?.use ?? null,
     damage: getCanonicalDamageContext({
+      definition,
       sourceActor,
       sourceItem,
       targetActor,
@@ -847,6 +864,7 @@ export async function createPendingActionAuthoritative(
     apply: async ({ prepared, checkpoint }) => {
       if (!isPrimaryActiveGM()) throw new Error("Cambió el Primary GM; el intento requiere revisión.");
       const item = actor.items.get(prepared.sourceItemId);
+      const actionUse = { use: prepared.sourceSelectedCapability, useResolution: prepared.sourceUseResolution };
       const consumption = validarConsumoMP(actor, item);
       if (!consumption?.exito) throw Object.assign(new Error("No hay MP suficiente."), { transactionNoEffects: true });
       consumption.transactionId = `${activationId}:mp`;
@@ -861,7 +879,7 @@ export async function createPendingActionAuthoritative(
         const resolution = await resolverCompetencia({ actor, item,
           targetToken: target ?? { actor: await fromUuid(prepared.targetActorUuid) },
           dharmaSpend: prepared.dharmaSpend ?? null, actionMode: prepared.declaredMode,
-          actionAttemptId: activationId, paidConsumption: consumption,
+          actionAttemptId: activationId, paidConsumption: consumption, actionUse,
           rollModifiers: prepared.actionModifiers ?? [] });
         roll = resolution?.resultadoCompetencia;
       }
@@ -870,7 +888,7 @@ export async function createPendingActionAuthoritative(
       await checkpoint("initial-roll", { roll });
       if (!isPrimaryActiveGM()) throw new Error("Cambió el Primary GM; el intento requiere revisión.");
       await finalizeResolvedCompetenciaUse(actor, item, roll, {
-        specialContext: prepared.specialContext, pendingResolutionId: stableId, actionAttemptId: activationId
+        specialContext: prepared.specialContext, pendingResolutionId: stableId, actionAttemptId: activationId, actionUse
       });
       await checkpoint("main-action-consumed");
       const pending = buildPendingAction({ ...prepared, attackerRoll: roll,
@@ -935,6 +953,7 @@ export async function createPendingActionFromCompetencia({
   targetToken,
   attackerRoll,
   damage = null,
+    selectedCapability = null,
     declaredMode = null,
     actionModifiers = [],
     id = null,
@@ -943,7 +962,7 @@ export async function createPendingActionFromCompetencia({
     specialContext = null
 } = {}) {
   const definition =
-    getActionDefinitionFromItem(item, { declaredMode });
+    getActionDefinitionFromItem(item, { declaredMode, use: selectedCapability ?? getContextualUse(specialContext?.mode) });
 
   if (!definition.requiresOpposition) return null;
 
@@ -953,7 +972,7 @@ export async function createPendingActionFromCompetencia({
   }
 
   return createPendingAction({
-    ...(id ? { id } : {}), executeRoll, dharmaSpend, specialContext,
+    ...(id ? { id } : {}), executeRoll, dharmaSpend, specialContext, selectedCapability,
     sourceActorId: actor?.id ?? null,
     sourceActorUuid: actor?.uuid ?? null,
     sourceTokenId: getTokenId(actor?.getActiveTokens?.()[0]),
@@ -1086,12 +1105,22 @@ export function getReactionMovementForActor(actor) {
   };
 }
 
+/**
+ * Regla de consecuencia de quien responde: la persistida al declarar o, si aún no
+ * declaró, la del Item. Una oposición anterior a E1 termina con consecuencia única.
+ */
+function getResponseUseResolution(pendingAction, responseItem, versioned) {
+  const declared = pendingAction?.responseDeclaration;
+  if (!versioned) return USE_RESOLUTIONS.LEGACY;
+  return declared ? declared.useResolution ?? USE_RESOLUTIONS.LEGACY : getUseResolution(responseItem);
+}
+
 /** Respuesta declarada, tal como se persiste: antes de cobrar o tirar no cambia más. */
 function buildResponseDeclaration(responseItem, eligibility, transactionId) {
   return {
     responseItemId: responseItem.id,
     responseItemName: responseItem.name,
-    responseResolutionResult: getActionDefinitionFromItem(responseItem, { declaredMode: eligibility.metadata.mode }).resolutionResult,
+    responseResolutionResult: getResponseDefinition(responseItem, eligibility).resolutionResult,
     responseDeclaration: {
       itemUuid: responseItem.uuid ?? null,
       itemId: responseItem.id,
@@ -1101,10 +1130,18 @@ function buildResponseDeclaration(responseItem, eligibility, transactionId) {
       mode: eligibility.metadata.mode,
       capabilities: eligibility.metadata.capabilities,
       legacyMapped: eligibility.metadata.legacyMapped,
+      useResolution: eligibility.metadata.useResolution ?? USE_RESOLUTIONS.LEGACY,
       declaredAt: Date.now(),
       transactionId
     }
   };
+}
+
+function getResponseDefinition(responseItem, eligibility) {
+  const { mode, useResolution = USE_RESOLUTIONS.LEGACY } = eligibility.metadata;
+  return getActionDefinitionFromItem(responseItem, {
+    declaredMode: mode, use: eligibility.selectedCapability, useResolution
+  });
 }
 
 export async function declareOppositionResponseAuthoritative({
@@ -1129,8 +1166,10 @@ export async function declareOppositionResponseAuthoritative({
   const versioned = usesDamageVariants(pendingAction);
   await assertResponseGate(pendingAction, { itemId: responseItemId, selectedCapability, mode });
   const guard = actor && responseItem ? getActionGuard(actor, responseItem) : null;
-  if (responseItem) {
-    const responseDefinition = getActionDefinitionFromItem(responseItem, { declaredMode: mode });
+  const useResolution = getResponseUseResolution(pendingAction, responseItem, versioned);
+  const byUse = useResolution === USE_RESOLUTIONS.BY_USE;
+  if (responseItem && !byUse) {
+    const responseDefinition = getActionDefinitionFromItem(responseItem, { declaredMode: mode, useResolution });
     const initiatorActor = pendingAction?.sourceActorUuid
       ? await fromUuid(pendingAction.sourceActorUuid)
       : null;
@@ -1148,6 +1187,7 @@ export async function declareOppositionResponseAuthoritative({
     selectedCapability,
     mode,
     guard,
+    useResolution,
     logger
   });
   if (!userCanControlActor(actor, requestingUserId)) {
@@ -1169,6 +1209,12 @@ export async function declareOppositionResponseAuthoritative({
     error.reasonCode = eligibility.reasonCode;
     error.eligibility = eligibility;
     throw error;
+  }
+
+  // Con `by-use`, qué fórmulas hacen falta depende del uso ya validado.
+  if (byUse) {
+    assertCanonicalOffensiveConfiguration({ item: responseItem, targetActor: null,
+      definition: getResponseDefinition(responseItem, eligibility), declaredMode: mode, strictMode: true });
   }
 
   const existing = pendingAction.responseDeclaration;
@@ -1261,9 +1307,10 @@ async function resolveDefenderActor(pendingAction, defenderActorUuid = null) {
     : null;
 }
 
-async function validateShieldDefense(actor, defenseItem) {
+async function validateShieldDefense(actor, defenseItem, { useResolution, selectedCapability } = {}) {
   const definition = getActionDefinitionFromItem(defenseItem);
-  const isShieldBlock =
+  const defends = useResolution !== USE_RESOLUTIONS.BY_USE || selectedCapability === OPPOSITION_CAPABILITIES.DEFENSE;
+  const isShieldBlock = defends &&
     definition.capabilities.includes(OPPOSITION_CAPABILITIES.DEFENSE) &&
     defenseItem.system?.defenseType === "shield" &&
     defenseItem.system?.effect === "block";
@@ -1563,18 +1610,21 @@ async function applyDefenseRollAuthoritative({
   }
   const versioned = usesDamageVariants(pendingAction);
   const declaredResponse = pendingAction.responseDeclaration ?? null;
-  const responseDefinition = getActionDefinitionFromItem(defenseItem, {
-    declaredMode: declaredResponse?.mode ?? mode
+  const useResolution = getResponseUseResolution(pendingAction, defenseItem, versioned);
+  const byUse = useResolution === USE_RESOLUTIONS.BY_USE;
+  const legacyDefinition = byUse ? null : getActionDefinitionFromItem(defenseItem, {
+    declaredMode: declaredResponse?.mode ?? mode, useResolution
   });
   const initiatorActor = pendingAction.sourceActorUuid
     ? await fromUuid(pendingAction.sourceActorUuid)
     : null;
-  assertCanonicalOffensiveConfiguration({
+  const assertConfiguration = definition => assertCanonicalOffensiveConfiguration({
     item: defenseItem,
     targetActor: null,
-    definition: responseDefinition,
+    definition,
     ...(versioned ? { declaredMode: declaredResponse?.mode ?? mode, strictMode: true } : {})
   });
+  if (!byUse) assertConfiguration(legacyDefinition);
 
   const authorized = assertAuthorizedResponse(pendingAction, { itemId: defenseItem.id, selectedCapability, mode });
   // Una tirada ya consolidada se conserva: ni Roll nuevo ni otro cierre de uso.
@@ -1603,6 +1653,7 @@ async function applyDefenseRollAuthoritative({
     selectedCapability: declaredResponse?.selectedCapability ?? selectedCapability,
     mode: declaredResponse?.mode ?? mode,
     guard: responseGuard,
+    useResolution,
     logger
   });
   if (!eligibility.valid) {
@@ -1622,20 +1673,24 @@ async function applyDefenseRollAuthoritative({
     throw error;
   }
 
+  const responseDefinition = legacyDefinition ?? getResponseDefinition(defenseItem, eligibility);
+  if (byUse) assertConfiguration(responseDefinition);
+
   if (!executeRoll && !isValidRollData(defenderRoll)) {
     throw new Error("La tirada defensiva no es válida.");
   }
-  // Una tirada hecha antes de declarar no puede elegir la variante de daño (§7.3).
+  // Una tirada hecha antes de declarar no puede elegir la variante de daño ni el uso (§7.3).
   if (versioned && !executeRoll && !declaredResponse &&
-      eligibility.selectedCapability === OPPOSITION_CAPABILITIES.COUNTERATTACK) {
-    throw responseAttemptError("El contraataque se declara antes de tirar; usá la habilidad desde la oposición.",
+      (byUse || eligibility.selectedCapability === OPPOSITION_CAPABILITIES.COUNTERATTACK)) {
+    throw responseAttemptError("Esta respuesta se declara antes de tirar; usá la habilidad desde la oposición.",
       "RESPONSE_DECLARATION_REQUIRED");
   }
 
   const shieldValidation =
     await validateShieldDefense(
       actor,
-      defenseItem
+      defenseItem,
+      { useResolution, selectedCapability: eligibility.selectedCapability }
     );
 
   const formulaValidation = validateCanonicalFormula(defenseItem.system?.formula || defenseItem.system?.formulaTirada, { label: "formula" });
@@ -1735,6 +1790,7 @@ async function applyDefenseRollAuthoritative({
       sourceActor: actor,
       sourceItem: defenseItem,
       targetActor: initiatorActor,
+      definition: responseDefinition,
       requiresOpposition: true,
       data: {
         declaredMode: declaredResponse?.mode ?? mode,
@@ -2103,7 +2159,8 @@ export async function resolvePendingActionAuthoritative(
     if (
       (
         pendingAction.responseDeclaration?.selectedCapability === OPPOSITION_CAPABILITIES.DEFENSE ||
-        pendingAction.defenseActionType === "defense"
+        (pendingAction.defenseActionType === "defense" &&
+          pendingAction.responseDeclaration?.useResolution !== USE_RESOLUTIONS.BY_USE)
       ) &&
       pendingAction.defenseType === "shield" &&
       pendingAction.defenseEffect === "block" &&

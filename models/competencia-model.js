@@ -196,6 +196,14 @@ export class CompetenciaDataModel extends foundry.abstract.TypeDataModel {
         { required: false, nullable: false, initial: [] }
       ),
 
+      // "by-use": la consecuencia depende del uso ejecutado. "legacy": una sola por habilidad.
+      useResolution: new fields.StringField({
+        required: false,
+        nullable: false,
+        initial: "legacy",
+        choices: ["legacy", "by-use"]
+      }),
+
       actionDomain: new fields.StringField({
         required: false,
         nullable: true,

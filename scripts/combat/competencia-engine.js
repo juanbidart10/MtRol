@@ -19,6 +19,7 @@ import {
 import {
   getActionGuard
 } from "./turn-system.js";
+import { getActionUseReason, getContextualUse, resolveActionUse } from "../actions/opposition-policy.js";
 import { logger } from "../utils/logger.js";
 import {
   getCompetenciaRollFormula,
@@ -46,7 +47,8 @@ export async function resolverCompetencia({
   actionMode = null,
   rollModifiers = [],
   actionAttemptId = null,
-  paidConsumption = null
+  paidConsumption = null,
+  actionUse = {}
 } = {}) {
 
   if (!actor || !item) {
@@ -73,6 +75,7 @@ export async function resolverCompetencia({
 
   const turnGuard = getActionGuard(actor, item, {
     actionAttemptId,
+    actionUse,
     kindOverride: actionMode === "movement"
       ? "movement"
       : actionMode === "attack" ? "offensive" : null
@@ -81,6 +84,16 @@ export async function resolverCompetencia({
     ui.notifications.warn(turnGuard.reason);
     return null;
   }
+
+  // Habilidad `by-use` en turno propio: el uso se elige antes de cobrar y tirar.
+  const ownUse = turnGuard.reactive ? null : resolveActionUse({
+    item, use: actionUse.use ?? getContextualUse(actionMode), useResolution: actionUse.useResolution
+  });
+  if (ownUse && ownUse.reasonCode !== "OK") {
+    ui.notifications.warn(getActionUseReason(item, ownUse));
+    return null;
+  }
+  const movesByUse = ownUse?.use === "MOVEMENT";
 
   const prepared = prepareActionEvaluation({
     actor,
@@ -131,7 +144,7 @@ export async function resolverCompetencia({
   // TARGET
   // =========================
 
-  if (actionMode !== "movement" && prepared.requiresTarget && !targetToken) {
+  if (actionMode !== "movement" && !movesByUse && prepared.requiresTarget && !targetToken) {
     ui.notifications.warn(
       `Seleccioná un objetivo antes de usar ${item.name}.`
     );
@@ -174,7 +187,7 @@ export async function resolverCompetencia({
       `⚔️ ${item.name} | ${categoria.toUpperCase()}`,
       {
         item,
-        actionType: actionMode === "movement" ? "movement" : item.system?.actionType,
+        actionType: actionMode === "movement" || movesByUse ? "movement" : item.system?.actionType,
         defenseType: item.system?.defenseType,
         effect: item.system?.effect,
         category: categoria,
