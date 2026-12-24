@@ -1004,3 +1004,76 @@ Completa la tabla de R2.3.
 **Decisión pedida a Dirección (DEC-R2.4-SCOPE).** Autorizar para Fase 3 el cambio acotado en `scripts/sheets/actors/personaje-sheet.js` descrito en A-R4-02, además de `action-hud-actions.js`/`action-hud-controller.js`. Si no se autoriza, no hay manera de impedir desde el HUD que un selector antiguo sobrescriba la entrada compartida. En ese caso, la alternativa fail-closed es **deshabilitar Quemar Dharma desde el HUD**, conservando la ruta de la hoja.
 
 **Estado:** `DELTA_R2.4_READY_FOR_PREVENTIVE_QA`. Sin merges, sin `main`, sin release.
+
+## Delta R2.5 · A-R4-02 · revalidación tras cada espera (24/12)
+Fuente: QA preventiva de Codex sobre `ffdbdda`, publicada en PR #25 (comentario 8041868313). Estado de cierre: A-R4-01, A-R4-03 y A-R4-04 **CLOSED en diseño** (no se tocan). A-R4-02 **PARTIAL · P1**: claves y limpieza selectivas correctas, pero el punto de control de A-R4-02 §5 sólo se exigía al entrar al handler. Este delta corrige **solo** esa brecha. Prevalece sobre A-R4-02 §5 y T31n de R2.4; el resto de A-R4-02 (clave con dueño, generación por clave, sin borrado ajeno, limpieza selectiva) se conserva tal cual.
+
+### Brecha
+En `_executeCompetenciaRoll` (hoja, `ffdbdda`) hay esperas entre la entrada y el consumo:
+- `await selectCompetenceExecutionMode(item)` (l. 2301);
+- `await prepareCompetenceModeIntent(...)` (l. 2303);
+- `await fromUuid(...)` del token de la oposición (l. 2326);
+- `await declareOppositionResponse(...)` (l. 2328), que es un efecto;
+- después se lee el gasto con `_getPreparedDharmaSpend(event)` (l. 2348).
+
+La validez al entrar no prueba validez al declarar ni al consumir.
+
+### A-R4-02 §5 (reemplazo) · Punto de control en cada frontera
+`_assertDharmaIntent(event, phase)` se exige, cuando el control trae `mtrolDharmaIntent`, en estas fronteras:
+
+| Fase | Dónde | Por qué |
+| --- | --- | --- |
+| `entry` | Primera sentencia de `_onRollAtributo` y `_executeCompetenciaRoll` (se conserva la guarda de R2.4) | Invalidación entre `activate` y el handler |
+| `after-mode` | Inmediatamente después de `selectCompetenceExecutionMode` y de `prepareCompetenceModeIntent` | La espera de modalidad puede durar lo que dure el diálogo |
+| `before-declare` | Inmediatamente antes de `declareOppositionResponse`, después de resolver el token | Primer efecto: si falla aquí, cero declaraciones |
+| `before-consume` | Inmediatamente antes de `_getPreparedDharmaSpend(event)` y antes de pasar el gasto a la tirada | El gasto sólo se lee con el intento vigente |
+
+En `_onRollAtributo` (sin esperas intermedias) bastan `entry` y `before-consume`.
+
+En cada frontera se verifica, de forma síncrona y sin `await` entre la comprobación y el paso siguiente:
+- el usuario que armó el intento es `game.user`;
+- el Actor original (id y uuid capturados al armar) es el actor del handler;
+- `actor.testUserPermission(user, "OWNER")` sigue siendo verdadero;
+- el `actionKey` del control coincide con el de la acción ejecutada;
+- el intento vigente es el mismo `intentId`, no está en `invalidatedIntents` y el HUD sigue en `PROMPTING`/`EXECUTING` de ese intento (callback `control.mtrolRevalidate()`, A-R4-01 §4);
+- existe la preparación propia `${actionKey}#${intentId}`.
+
+Si una comprobación falla:
+- se lanza `MTROL_DHARMA_INTENT_INVALID`;
+- no hay efectos posteriores (tirada, gasto, tarjeta, avance, cooldown);
+- **nunca** se lee la preparación nativa `actionKey` (gasto N) como sustituto de la del intento (H);
+- si falló antes de `before-declare`, hay **cero** declaraciones de oposición;
+- la limpieza borra **solo** `${actionKey}#${intentId}` y conserva N y cualquier otro intento (I2).
+
+Si la invalidación ocurre **después** de una declaración ya emitida, la declaración no se revierte desde el HUD: queda como efecto ya producido de una acción que se cancela sin tirada ni gasto, igual que hoy cuando el usuario cancela tras declarar. Esto se registra en la evidencia de UAT (A-R4-04) y no se presenta como cero efectos.
+
+Sin intento (botón nativo de la hoja), el comportamiento es idéntico al actual: ninguna de estas fronteras se evalúa.
+
+### T31n (reemplazo) · Matriz de espera retenida
+Fixture: usuario U con OWNER sobre A, acción K, preparación nativa N en `K` y preparación HUD H en `K#I`. Se completa el selector, pasan `activate` y la guarda `entry`. Una promesa controlada retiene la espera indicada.
+
+| Caso | Espera retenida | Invalidación durante la espera | Esperado |
+| --- | --- | --- | --- |
+| T31n-1 | `selectCompetenceExecutionMode` | Revocar OWNER | `MTROL_DHARMA_INTENT_INVALID` en `after-mode`; 0 declaraciones, 0 tiradas, 0 gastos; N intacta; `K#I` ausente |
+| T31n-2 | `selectCompetenceExecutionMode` | A→B→A | Igual que T31n-1 (el intento quedó invalidado en B) |
+| T31n-3 | `fromUuid` del token | Revocar OWNER | Falla en `before-declare`; 0 declaraciones |
+| T31n-4 | `fromUuid` del token | A→B→A | Igual que T31n-3 |
+| T31n-5 | `declareOppositionResponse` (ya emitida) | Invalidar antes de leer el gasto | Falla en `before-consume`; 1 declaración registrada, 0 tiradas, 0 gastos; N no se lee |
+| T31n-6 | — (control) | Ninguna | Una ejecución, una tirada y un gasto H |
+| T31n-7 | Concurrencia | Abrir el selector I1, invalidarlo, rearmar I2 sobre A/K; resolver I2 y por último I1 | I2: una ejecución y gasto de I2; I1 descartado sin efectos; N intacta |
+| T31n-8 | Concurrencia, orden inverso | Igual que T31n-7 pero I1 resuelve antes que I2 | I1 descartado; I2 intacto y ejecuta una vez |
+| T31n-9 | Ruta nativa | Botón de la hoja sin intento, con las mismas esperas | Comportamiento idéntico al actual (snapshot); ninguna frontera nueva evaluada |
+
+Los espías cuentan llamadas a `declareOppositionResponse`, `Roll.evaluate`, gasto de Dharma, `ChatMessage.create`, cooldown y avance de turno.
+
+### Alcance
+Sin cambios respecto de DEC-R2.4-SCOPE: hoja acotada (`_preparedDharmaKey`, generación por clave, limpieza selectiva y ahora `_assertDharmaIntent` en las cuatro fronteras), `action-hud-actions.js`, `action-hud-controller.js` y tests T31k–n. Sin cambios en reglas, fórmulas, `selectDharmaSpendForRoll`, `scripts/rolls/**`, `scripts/runtime/**` ni motor de combate o Trade.
+
+Antecedentes de Dirección sobre ese alcance: 22/12 «dejar la guarda y cerrar en Fase 3»; GO F3 del 23/12 con el cambio mínimo en `personaje-sheet.js`; V145-CLOSURE-03 del 24/12 lo considera viable sujeto a este dictamen. Mientras no haya PASS de este delta, F3D/F3E siguen sin habilitar y Quemar Dharma desde el HUD sigue deshabilitado (guarda F2-H6).
+
+### Matriz de cierre R2.5
+| Id | Corrección | Contratos | Fase |
+| --- | --- | --- | --- |
+| A-R4-02 | `_assertDharmaIntent` en `entry`, `after-mode`, `before-declare` y `before-consume`, con identidad, OWNER, `actionKey`, intento vigente y preparación propia; sin sustituir H por N; limpieza solo del intento | T31k, T31l, T31m, T31n-1…9 | 3 |
+
+**Estado:** `DELTA_R2.5_READY_FOR_INCREMENTAL_QA`. Solo documental. Sin merges, sin `main`, sin release.
