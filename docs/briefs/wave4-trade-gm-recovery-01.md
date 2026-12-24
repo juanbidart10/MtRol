@@ -1,13 +1,15 @@
-# Brief — TRADE-GM-RECOVERY-01 · Recuperación manual de comercios por el GM · R2
+# Brief — TRADE-GM-RECOVERY-01 · Recuperación manual de comercios por el GM · R3
 
 RIESGO: CRÍTICO (autoridad, persistencia, reservas) · OWNER: hilo Trade · RAMA: `wave4/trade-gm-recovery-01` · BASE: `develop@ce36883`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: contrato y UI. **Sin código.** La implementación espera el PASS independiente de #41 R5 (`af8cb42`) y de este contrato.
+ESTADO: contrato y UI. **Sin código.** La implementación espera el PASS independiente de #41 R6 (`8c5a455`) y de este contrato.
 DECISIONES DE ORIGEN: comentario 8018323916 del PR #41 y DEC-GMR-01, comentario 8039174745 de este PR.
+
+Cambios de R3 (QA preventiva de R2): la confirmación queda atada a lo que el GM vio, no sólo al veredicto (§5.1, GMR-01); límites sin CAS ni fencing, relectura tras relevo y respuesta de cierre distinta de la de retención (§5.2, §5.3, GMR-02); plan con orígenes repetidos u omitidos, corregido en el validador común de #41 R6 (§4, T21); T09 ampliada, T22 y T23 nuevas.
 
 Cambios de R2: dictamen de Codex sobre R4 (P1-H5-07/08) y DEC-GMR-01. Una discrepancia registrada ya no se resuelve reponiendo (§4, §6); protocolo de contingencia (§7); pruebas T05, T20 y T21; GM-REC-02 ampliada; decisiones cerradas (§11).
 
-Convenciones: **[P]** comprobado con una sonda o una prueba de #41. **[C]** leído en el código de #41 R5. **[D]** diseño, todavía sin implementar.
+Convenciones: **[P]** comprobado con una sonda o una prueba de #41. **[C]** leído en el código de #41. **[D]** diseño, todavía sin implementar.
 
 ## 1. Objetivo y alcance
 
@@ -48,7 +50,7 @@ EXCLUIDO: forzar completado o inválido, limpiar revisiones, editar cantidades, 
 | cualquiera | alguna comprobación falla | `INSUFFICIENT` | ninguna |
 | `null` | — | `INSUFFICIENT` | ninguna |
 
-Se listan las sesiones RECOVERY_REQUIRED y las EXECUTING con una entrada en `recovery.reviews`. La lista sale de las sesiones, no de `reviews`: una revisión sin sesión viva no se muestra. El plan se contrasta con la línea de base durable y una discrepancia registrada anula `withoutEffects`; ambas reglas viven en `terminalEvidence` (R5) y el panel las hereda. Un Actor o Item ausente es un dato del diagnóstico, no un error de la ventana.
+Se listan las sesiones RECOVERY_REQUIRED y las EXECUTING con una entrada en `recovery.reviews`. La lista sale de las sesiones, no de `reviews`: una revisión sin sesión viva no se muestra. `terminalEvidence` exige que oferta, línea de base y plan nombren los mismos orígenes, uno a uno (R6), y una discrepancia registrada anula `withoutEffects` (R5). El panel hereda esas reglas y no las repite. Un Actor o Item ausente es un dato del diagnóstico, no un error de la ventana.
 
 **Reevaluar evidencia** relee runtime y Items y repite este cálculo. No cierra nada por sí misma: el cierre es siempre un segundo paso con confirmación. Así, reevaluar nunca mueve inventario.
 
@@ -56,16 +58,16 @@ Se listan las sesiones RECOVERY_REQUIRED y las EXECUTING con una entrada en `rec
 
 Un solo comando, `trade.gm-recover`, para las tres acciones:
 
-- **Entrada:** `{ sessionId, executionId, expectedVerdict, operationId }`.
-- **Salida:** `{ state: "COMPLETED" | "INVALID", sessionId, executionId }`.
+- **Entrada:** `{ sessionId, executionId, expectedVerdict, evidence, operationId }`. `evidence` es la huella de §5.1.
+- **Salida:** `closed` o `held`, según §5.3.
 
 Pasos:
 
 1. Entrar con `AuthorityScope`. Quien pide debe ser GM activo **y** el Primary; si no, `NOT_PRIMARY_GM`.
 2. Esperar el pase de recovery en curso de la misma generación y ocupar su lugar. Un pase que llegue después espera a la acción y luego corre completo: no puede tomar el resultado de la acción como si fuera el suyo.
 3. Rechazar si la ejecución sigue viva en este cliente (`TRADE_EXECUTION_LIVE`).
-4. Releer y diagnosticar. Si `executionId` o `verdict` difieren de lo confirmado, `TRADE_EVIDENCE_CHANGED` y no se escribe nada.
-5. Llamar al `recoverSession` existente, sin variantes. Es el que decide el camino y el store exige la prueba.
+4. Terminada esa espera, releer runtime y Items y diagnosticar. Si `executionId`, `verdict` o `evidence` difieren de lo confirmado, `TRADE_EVIDENCE_CHANGED`: no se escribe nada en la sesión, las reservas ni los Items, y la ventana vuelve a pedir confirmación con los datos nuevos.
+5. Llamar al `recoverSession` existente, con la comprobación de §5.1 como `beforeEffect`. Es el que decide el camino y el store exige la prueba.
 6. No hay limpieza aparte: desde R5, el store retira la revisión en la misma escritura que cierra la sesión.
 
 El comando se despacha localmente y **no** se agrega a `SOCKET_COMMANDS`: no existe ruta remota.
@@ -74,17 +76,58 @@ El comando se despacha localmente y **no** se agrega a `SOCKET_COMMANDS`: no exi
 
 **Cerrar como completada** usa el receipt `completed`: `recoverExecution` devuelve su resultado sin aplicar nada **[C]**.
 
-### Idempotencia y cortes
+### 5.1 Qué se confirma (GMR-01)
+
+La confirmación vale para el contenido que el GM vio. `evidence` es la forma canónica (`canonicalizeReceiptPayload`, la misma de los receipts) de:
+
+- sesión: id, estado, revisión, ofertas, línea de base y discrepancia registrada;
+- receipt: identidad, estado, `failureSafety`, plan y checkpoints con su contenido;
+- reservas de la sesión: Item, cantidad y estado;
+- Items: cantidad actual de cada origen y créditos de esta ejecución presentes en cada destino.
+
+Si cambia cualquiera de esos datos, la confirmación deja de valer, aunque el veredicto siga siendo `RESUMABLE`.
+
+Se compara tres veces:
+
+1. en el paso 4, después de esperar el pase;
+2. justo antes de cada efecto sobre un Item, de forma síncrona y sin `await` entre la comparación y el envío;
+3. en cada escritura de runtime que libera reservas o cierra la sesión, junto a la guarda de #41.
+
+Al reanudar, la propia acción avanza el receipt. Desde el primer efecto se exige igualdad en todo lo que ella no cambia, y en lo demás sólo se admite su propio avance: los checkpoints confirmados más los suyos, y en cada Item el valor anterior o el que ella escribió. Cualquier otra diferencia detiene el efecto siguiente. Lo ya aplicado se compensa o se retiene según las reglas de #41; no hay otra vía.
+
+Como al reanudar no hay ninguna escritura de runtime antes del primer efecto **[C]**, hace falta un punto de comprobación: `recoverExecution` acepta un `beforeEffect` opcional que se suma a `assertRecoverable` y corre también antes de cada crédito. Sin ese parámetro, su comportamiento es idéntico. Es el único cambio en `trade-transfer-service.js`.
+
+`operationId` queda ligado a la solicitud completa, incluida `evidence`: repetirlo con el mismo contenido devuelve el mismo resultado y con otro contenido se rechaza, como ya hace el almacén de receipts **[C]**.
+
+### 5.2 Límites de la exclusión (GMR-02)
+
+El turno entre acción y pase es local a un cliente. Entre dos GM sólo protegen la autoridad y lo durable. `game.settings.set` no compara versiones y no hay fencing en el servidor:
+
+- Una escritura que A ya despachó antes del relevo puede llegar después de que B leyó, también en A→B→A. No se puede cancelar.
+- Por eso B, y A si recupera la primacía, no continúan una acción ajena: adoptan el registro durable, diagnostican desde cero y piden otra confirmación. La huella anterior no sirve.
+- Si la escritura tardía cambia algo, la huella no coincide y la acción se detiene. Si llega después de la última comparación, el riesgo es el que ya declara #41.
+
+El paquete no promete exclusión entre clientes y no la muestra como tal.
+
+### 5.3 Respuesta y cortes
+
+| Respuesta | Contenido | Significado |
+| --- | --- | --- |
+| `closed` | `state` COMPLETED o INVALID, sesión y ejecución | Cerrada, con lo durable releído |
+| `held` | `state` RECOVERY_REQUIRED, `reasonCode` y `detail` | No se cerró; reservas y revisión se conservan. Incluye una reanudación que falló, haya revertido o no |
+| error | `reasonCode` | Rechazo previo: no se intentó nada |
+
+`held` nunca se muestra como éxito, y dice si se movieron Items. La respuesta sale de releer lo durable al terminar, no del valor en memoria. Si no se puede releer, la ventana informa resultado desconocido y pide reevaluar.
+
 
 | Situación | Resultado |
 | --- | --- |
-| Doble click | La ventana se bloquea mientras actúa; el mismo `operationId` devuelve el mismo receipt |
+| Doble click | La ventana se bloquea mientras actúa; el mismo `operationId` devuelve el mismo resultado |
+| Se pierde la respuesta | La ventana relee lo durable; repetir el mismo `operationId` no actúa otra vez |
 | Segundo pedido con otro `operationId` ya cerrada | `TRADE_SESSION_ALREADY_CLOSED` con el estado final del historial; sin escrituras |
-| Relevo A→B o A→B→A durante la acción | A no escribe más. La sesión queda como estaba o cerrada una vez; B la vuelve a diagnosticar |
-| Corte entre ledger y sesión | Reservas ya `ROLLED_BACK`/`COMMITTED` con sesión abierta: #41 acepta esos estados y el reintento termina |
+| Relevo A→B o A→B→A durante la acción | A no inicia más escrituras (límite en §5.2). El Primary vigente relee lo durable y diagnostica de nuevo |
+| Corte entre ledger y sesión | Reservas ya `ROLLED_BACK`/`COMMITTED` con sesión abierta: se relee, se diagnostica de nuevo y otra confirmación termina el cierre |
 | Recarga con la ventana abierta | La ventana no guarda estado; se reabre y diagnostica de nuevo |
-
-Riesgo que se hereda de #41: `game.settings.set` no compara versión en el servidor.
 
 ## 6. Evidencia insuficiente
 
@@ -106,7 +149,7 @@ El panel traduce `detail.field` a qué falta y qué puede hacer el GM. Muestra t
 
 Dos límites que conviene tener presentes:
 
-- **GMR-R1.** Sin receipt, o con uno interrumpido antes de guardar el plan, #41 sólo acepta el cierre desde EXECUTING. En RECOVERY_REQUIRED da `receipt` o `plan` **[P]** y no tiene salida aunque el inventario esté intacto.
+- **GMR-R1.** Sin receipt, o con uno interrumpido antes de guardar el plan, #41 sólo acepta el cierre desde EXECUTING. En RECOVERY_REQUIRED da `receipt` o `plan` **[P]** y no tiene salida aunque el inventario esté intacto: puede inmovilizar a ambos participantes por tiempo indefinido.
 - **GMR-R2, corregido en R5.** R4 miraba sólo el inventario actual: reponer 7→10 cerraba la sesión en el pase siguiente **[P]**. Desde R5 la primera discrepancia queda guardada y la sesión sigue retenida tras reponer, recargar, relevar o pedir el cierre directo **[P]**. También queda retenida si fue el dueño quien usó su Item. Límite: un cambio hecho y repuesto sin ningún GM conectado no deja rastro que lo contradiga.
 
 El detalle separa **antes**, **discrepancia registrada** (con fecha) y **ahora**, para no ocultar saldos históricos.
@@ -126,7 +169,7 @@ Reponer un objeto a mano es una operación administrativa externa al comercio, a
 5. Asentarla en un diario visible sólo para GM: autorización y enlace, quién la hizo, fecha, comercio, objeto y UUID, saldo antes del comercio, saldo encontrado, saldo final y motivo. Una corrección posterior agrega otro registro; nunca reemplaza el anterior.
 6. Verificar que la sesión y las reservas siguen retenidas. Si cambiaron, detenerse y avisar a Dirección.
 
-No se usa antes de integrar R5: con R4 el paso 4 libera las reservas. Liberar una sesión sin evidencia no está previsto y requiere otra decisión expresa.
+No se usa antes de integrar #41 (R5 o posterior): con R4 el paso 4 libera las reservas. Liberar una sesión sin evidencia no está previsto y requiere otra decisión expresa.
 
 ## 8. UI mínima [D]
 
@@ -143,8 +186,8 @@ Maqueta: [`docs/design/trade-gm-recovery/maqueta.png`](../design/trade-gm-recove
 ## 9. Archivos previstos
 
 Nuevos: `scripts/trade/trade-recovery-diagnosis.js`, `scripts/ui/trade-recovery-app.js`, `templates/apps/trade-recovery-app.html`, `tests/trade-gm-recovery.test.mjs`.
-Editados: `trade-authority.js` (una función exportada y la exclusión con el pase), `trade-commands.js`, `trade-api.js`, `trade-gm-runtime.js`, `trade-gm-view-model.js`, `trade-audit-service.js` (evento con el GM que actuó), registro del menú y `trade-dialog.css`.
-Sin tocar: `trade-execution-correspondence.js`, `trade-session-service.js`, `trade-transfer-service.js`, `trade-runtime-repository.js`, `shared-reservation-ledger.js`, `authority-boundary.js`.
+Editados: `trade-authority.js` (una función exportada y la exclusión con el pase), `trade-transfer-service.js` (sólo el `beforeEffect` opcional de §5.1), `trade-commands.js`, `trade-api.js`, `trade-gm-runtime.js`, `trade-gm-view-model.js`, `trade-audit-service.js` (evento con el GM que actuó), registro del menú y `trade-dialog.css`.
+Sin tocar: `trade-execution-correspondence.js`, `trade-session-service.js`, `trade-runtime-repository.js`, `shared-reservation-ledger.js`, `authority-boundary.js`.
 
 La rama se apoya hoy en `develop`. Para implementar se incorpora #41 una vez que tenga PASS; el PR no puede integrarse antes que #41. `trade-authority.js` también cambia en #24: hay que probar la composición.
 
@@ -162,7 +205,7 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 | T06 | Plan ausente; receipt ajeno | Sin acción; el comando directo también se rechaza |
 | T07 | `failExecution` directo sin prueba | Rechazado por el store |
 | T08 | La evidencia cambia entre diagnóstico y confirmación | `TRADE_EVIDENCE_CHANGED`; cero escrituras |
-| T09 | La evidencia cambia entre validación y escritura | La guarda de #41 detiene el cierre |
+| T09 | Con el mismo veredicto, cambia un checkpoint, el plan, una reserva, el origen o el destino: tras el diálogo, durante la espera del pase, antes de cada efecto y antes de cada escritura de cierre | `TRADE_EVIDENCE_CHANGED` o `held`; ningún efecto posterior al cambio |
 | T10 | Doble click; reintento con otro `operationId` | Un solo cierre |
 | T11 | A→B→A en cada frontera de escritura | A no escribe tras el relevo; un solo cierre |
 | T12 | Acción durante un pase, y pase durante una acción | Se ordenan; el pase procesa las demás sesiones |
@@ -173,7 +216,9 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 | T17 | Informe | Sólo campos permitidos, con datos señuelo en usuarios, flags y notas |
 | T18 | `canCancel` en RECOVERY_REQUIRED | `false` con motivo |
 | T20 | Discrepancia registrada y luego corregida | El detalle muestra antes, discrepancia y ahora; sin acción de cierre |
-| T21 | Plan distinto de la línea de base | `baseline.*`; sin acción, tampoco en reanudables |
+| T21 | Plan distinto de la línea de base; origen repetido u omitido en plan o línea de base | `INSUFFICIENT` con `baseline.*`; sin acción en revertidos, completados ni reanudables |
+| T22 | Mismo `operationId` con otra `evidence`; respuesta perdida y repetida | Rechazo; un solo efecto |
+| T23 | Reanudación que falla con y sin rollback completo; escritura tardía de A en A→B→A | `held`, nunca `closed`; B diagnostica desde lo durable |
 | T19 | Guardrail | Ningún archivo del paquete llama a `transition`, `release`, `rollback` del ledger ni a `item.update` |
 
 **Runtime Foundry**, además de U1–U6 de #41, que siguen pendientes:
@@ -188,6 +233,6 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 
 ## 12. Criterios de aceptación
 
-1. T01–T21 en verde y suite completa por CI, con #41 y en composición con #24.
-2. Ningún archivo de "Sin tocar" cambia.
+1. T01–T23 en verde y suite completa por CI, con #41 y en composición con #24.
+2. Ningún archivo de "Sin tocar" cambia, y las pruebas de #41 pasan sin modificarse.
 3. GM-REC-01 y GM-REC-02 ejecutadas en Foundry antes de declarar el paquete certificado.
