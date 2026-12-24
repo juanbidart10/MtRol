@@ -546,3 +546,27 @@ test("HUD-API-01 R2 control: lectura válida completa conserva Dharma de atribut
   const s2 = actions.createActionHudService({ engine: nativeEngine(), user: game.user });
   assert.ok(s2.resolveDharmaAction(fx.actor, s2.resolveSlot(fx.actor, { kind: "item", itemId: fx.item.id })), "ítem elegible conserva Dharma");
 });
+
+// HUD-API-01 R3 (Codex, PR #23 comentario 8050019011): previewFormula no cadena (text() la convertía en texto no vacío).
+for (const [label, value] of [["objeto", {}], ["array", ["1d10"]], ["número", 8], ["booleano", true], ["cadena en blanco", "   "]]) {
+  test(`HUD-API-01 R3 atributo: previewFormula ${label} → sin preparación Dharma`, () => {
+    const actor = makeActor();
+    const slot = { kind: "attribute", attribute: "fuerza" };
+    const base = nativeEngine();
+    const service = actions.createActionHudService({ engine: nativeEngine({ describeAction: input => {
+      const read = base.describeAction(input);
+      return { ...read, dharma: { ...read.dharma, previewFormula: value } };
+    } }), user: game.user });
+    assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, slot)), null);
+  });
+  test(`HUD-API-01 R3 ítem: previewFormula ${label} → sin preparación Dharma`, () => {
+    const { actor, item } = attackFixture();
+    const slot = { kind: "item", itemId: item.id };
+    const base = nativeEngine();
+    const service = actions.createActionHudService({ engine: nativeEngine({ describeAction: input => {
+      const read = base.describeAction(input);
+      return { ...read, dharma: { ...read.dharma, previewFormula: value } };
+    } }), user: game.user });
+    assert.equal(service.resolveDharmaAction(actor, service.resolveSlot(actor, slot)), null);
+  });
+}
