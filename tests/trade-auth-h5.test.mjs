@@ -1159,14 +1159,12 @@ test("H5-R5-07b: plan reanudable que contradice la línea de base: ningún efect
   assert.equal(persisted.recovery.reviews[session.id].detail.field, "baseline.quantity");
 });
 
-test("H5-R5-08c: rollback en vivo que dice haber restituido y dejó 7: reponer a mano no lo cierra al recargar", async () => {
+test("H5-R5-08c: receipt revertido en vivo y origen en 7 al cerrar: reponer a mano no lo cierra al recargar", async () => {
   const session = await negotiateReadyForLastConfirm();
   failFirstDelete();
-  onActorWrite = (kind, actor) => {
-    if (actorWrites.at(-1).rollback && kind === "update" && actor === actorA) debitWithoutRestitution();
-  };
+  onSet = () => { if (tradeReceipt()?.failureSafety === "rolled-back" && persisted.sessions[session.id].state === "EXECUTING") debitWithoutRestitution(); };
   await lastConfirm(session).catch(() => null);
-  onActorWrite = null;
+  onSet = null;
   assert.equal(tradeReceipt().failureSafety, "rolled-back");
   assert.equal(quantityOf(actorA, "potion"), 7);
   assert.equal(persisted.recovery.reviews[session.id].detail.field, "debit");

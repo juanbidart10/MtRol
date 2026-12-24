@@ -5,7 +5,7 @@ TASK: TRADE-AUTH-01
 REVISION: R5
 RIESGO: CRÍTICO (autoridad y persistencia)
 BASE_SHA: develop 1863e64
-HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; HEAD R4: e35f851; RED R5: 36452a2; GREEN R5: commit siguiente)
+HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; HEAD R4: e35f851; RED R5: 36452a2; GREEN R5: 5ce9ecd; HEAD R5: ver PR)
 STATUS: TRADE-AUTH-01_READY_FOR_QA (QA focalizada; no integrar antes)
 ```
 
@@ -59,6 +59,8 @@ DEPENDENCIAS
 - Composición triple R2, local y sin integrar: develop `ce36883` + #24 `9f2fa59` + #21 `548db17` + este PR + delta P2-INT-01. Suite completa 2580: 2579 PASS, 0 FAIL, 1 SKIP. Con scope, los marcadores legados de #24 quedan inertes y su inventario exacto no cambia.
 - Composición triple R3: la misma resolución, con #24 `cd57739` y este PR en R3. Resultado en la entrega del PR.
 - Composición triple R4: develop `ce36883` + #24 `cd57739` + #21 `548db17` + este PR en R4. Único conflicto adicional: `trade-runtime-repository.js` (se conservan `holdTransitionGuard` y el `write` de #24). Suite completa 2649: 2648 PASS, 0 FAIL, 1 SKIP.
+- Composición triple R5: develop `6d6bc17` + #24 `cd57739` + #21 `548db17` + este PR. Único conflicto nuevo: el final de `#persistRuntime` (se conserva la marca de escritor legado de #24 junto a la limpieza de revisiones). Suite 2816: 2814 PASS, 1 SKIP y 1 FAIL propio de un fixture (R5-08c alteraba el Item durante el rollback y #21 lo detecta antes). Corregido el fixture, H5 136/136 en este PR y en la triple.
+- Con #21, un rollback que no pudo restituir deja el receipt en `recovery-required`; comprobado aparte que reponer a mano tampoco lo cierra.
 
 RISKS
 - Una discrepancia registrada no tiene salida automática, tampoco si la causó el dueño al usar su Item. Es la consecuencia de DEC-GMR-01; la revisión se trata en TRADE-GM-RECOVERY-01 (#45).
