@@ -76,6 +76,7 @@
       "Reason": {
         "OnCooldown": "En enfriamiento",
         "ActionUnavailable": "Acción no disponible.",
+        "EvaluationUnavailable": "Evaluación del motor no disponible.",
         "ConsumableNotOwner": "El usuario no posee OWNER sobre el personaje.",
         "ConsumableInvalid": "Consumible no válido."
       },

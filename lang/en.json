@@ -76,6 +76,7 @@
       "Reason": {
         "OnCooldown": "On cooldown",
         "ActionUnavailable": "Action unavailable.",
+        "EvaluationUnavailable": "Engine evaluation unavailable.",
         "ConsumableNotOwner": "The user does not have OWNER on the character.",
         "ConsumableInvalid": "Invalid consumable."
       },
