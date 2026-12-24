@@ -176,7 +176,7 @@ export const receiptOf = transactionId => receipts.getReceiptFromRuntime(runtime
 export const mpOf = actor => actor.system.vitales.mp.value;
 
 /** Oposición en espera con dos respuestas: Contraataque (5 MP) y Esquiva. */
-export async function openOpposition(t, { mp = 10, attackSystem = {}, counterSystem = {}, attackerMp = 30 } = {}) {
+export async function openOpposition(t, { mp = 10, attackSystem = {}, counterSystem = {}, attackerMp = 30, attackerRoll = { total: 8 }, declaredMode = null, create = {} } = {}) {
   const id = `case-${++counter}`;
   Object.assign(state, { dead: false, rolls: [], rolled: 0, onRuntime: null, beforeRoll: null, onWrite: null });
   users.gm.active = true;
@@ -204,7 +204,7 @@ export async function openOpposition(t, { mp = 10, attackSystem = {}, counterSys
   });
   await turn.startCombatantTurnAuthoritative(combatant, turn.getTurnContext());
   const pending = await actions.createPendingActionAuthoritative({
-    id: `pending-${id}`, sourceActorUuid: attacker.uuid, sourceItemId: attack.id, targetActorUuid: defender.uuid, attackerRoll: { total: 8 }
+    id: `pending-${id}`, sourceActorUuid: attacker.uuid, sourceItemId: attack.id, targetActorUuid: defender.uuid, attackerRoll, declaredMode, ...create
   }, { requestingUserId: users.attacker.id });
   t.after(() => { state.dead = false; state.onRuntime = null; state.beforeRoll = null; state.onWrite = null; users.relief.active = false; game.user = users.gm; });
 
@@ -216,7 +216,7 @@ export async function openOpposition(t, { mp = 10, attackSystem = {}, counterSys
     respond: (transactionId, options = {}) => actions.attachDefenseRollAuthoritative({
       pendingActionId: pending.id, defenderActorUuid: defender.uuid, defenseItemId: (options.item ?? counter5).id,
       executeRoll: options.defenderRoll == null, defenderRoll: options.defenderRoll ?? null, transactionId,
-      selectedCapability: options.selectedCapability ?? null, requestingUserId: options.userId ?? users.defender.id
+      selectedCapability: options.selectedCapability ?? null, mode: options.mode ?? null, requestingUserId: options.userId ?? users.defender.id
     }),
     decide: options => actions.decideResponseAttempt(pending.id, options),
     recover: (user = game.user) => foundation.recoveryCoordinator.recover(combat, { isPrimaryGM: true, authorityUserId: user.id }),
