@@ -34,8 +34,9 @@ TESTS
 
 DEPENDENCIAS
 - #24: no es necesario para cerrar H5. La escritura propia del ledger cruza la frontera sólo con #24; hasta entonces conserva sus guardas internas. Conflicto textual en `trade-authority`, `trade-runtime-repository` y `trade-session-service`. Resolución: firmas de #24 + `authority` de este PR; los marcadores legados quedan inertes cuando hay scope. Retirar los tres ids del inventario es un cambio posterior, porque el guardrail de #24 exige la lista exacta.
-- #21: conflicto textual en `trade-transfer-service.js` (`#reconcile` y `catch` de `#commit`). Resolución: pasar `context` y `authority`; la comprobación de primacía va primera en el `catch`.
-- Composiciones locales, tests relacionados: con #24 1070/1070; con #21 994/994. No se publicaron ramas de composición.
+- #21: conflicto textual en `trade-transfer-service.js`. Resolución: se conservan identidad, fidelidad y restitución probada de #21; se agregan `authority` en cada compensación, el checkpoint `rollback` y `beforeEffect`. `mutations` y el rechazo del crédito v2 ausente usan `confirmed(...)`.
+- Composición triple R2, local y sin integrar: develop `ce36883` + #24 `9f2fa59` + #21 `548db17` + este PR + delta P2-INT-01. Suite completa 2580: 2579 PASS, 0 FAIL, 1 SKIP. Con scope, los marcadores legados de #24 quedan inertes y su inventario exacto no cambia.
+- El guardrail de inventario se probó con rutas `path.win32` en Linux. Falta correrlo en un Windows real.
 
 RISKS
 - Fencing local + recovery durable: sin CAS ni fencing de servidor. Una escritura ya enviada antes del relevo no se cancela.
