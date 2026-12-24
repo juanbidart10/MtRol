@@ -6,10 +6,19 @@ const clone = value => structuredClone(value);
 let ids = 0;
 let dropped = null;
 globalThis.foundry = { utils: { deepClone: clone, randomID: () => `copy${String(++ids).padStart(12, "0")}` } };
-globalThis.game = { user: { id: "gm", isGM: true } };
-globalThis.Item = { implementation: { async fromDropData() { return dropped; } } };
+const gm = { id: "gm-a", isGM: true, active: true };
+const secondGM = { id: "gm-b", isGM: true, active: true };
+const player = { id: "jugador", isGM: false, active: true };
+const sent = [];
+globalThis.game = { user: gm, users: [gm, secondGM, player], socket: { emit: (_channel, message) => sent.push(message) } };
+globalThis.ui = { notifications: { info() {}, warn() {}, error() {} } };
+globalThis.Item = { implementation: { async fromDropData(data) { return data?.data ?? dropped; } } };
+const actors = new Map();
+globalThis.fromUuid = async uuid => actors.get(uuid) ?? null;
 
 const { importDroppedItem } = await import("../scripts/sheets/actors/personaje-inventory-controller.js");
+const { dispatchCompetenceSocketCommand } = await import("../scripts/runtime/competence-commands.js");
+const { handleSocketResponse } = await import("../scripts/core/socket-requests.js");
 
 const ABILITY = {
   technicalId: "", nivel: 4, categoria: "combate", rol: "offensive", orbType: null, specialAbilityKey: "clave",
@@ -39,14 +48,43 @@ function makeItem({ uuid = "Item.source", type = "competencia", system = {}, ...
   return { id: source._id, uuid, name: source.name, type, system: source.system, toObject: () => clone(source), source };
 }
 
-function makeActor(items = []) {
+/** Como en Foundry, lo creado aparece en `items` recién cuando el servidor responde. */
+function makeActor(items = [], { id = "pj" } = {}) {
   const writes = [];
-  return { id: "pj", uuid: "Actor.pj", items, writes,
+  const actor = { id, uuid: `Actor.${id}`, items, writes,
     async createEmbeddedDocuments(kind, data, options = {}) {
       writes.push({ kind, data: clone(data), options });
+      await new Promise(resolve => setImmediate(resolve));
+      items.push(...clone(data));
       return data;
     } };
+  actors.set(actor.uuid, actor);
+  return actor;
 }
+
+const magic = (technicalId = "magia") => makeItem({ name: technicalId, system: { technicalId } });
+const copies = (actor, technicalId = "magia") => actor.items.filter(item => item.system.technicalId === technicalId).length;
+const flush = async () => { for (let index = 0; index < 5; index += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+/** El Primary atiende un pedido que llegó por socket y devuelve la respuesta. */
+async function serve(message, senderId) {
+  let reply;
+  try {
+    const { handled, result } = await dispatchCompetenceSocketCommand({ ...message, requestingUserId: senderId });
+    assert.equal(handled, true, message.action);
+    reply = { ok: true, result };
+  } catch (error) {
+    reply = { ok: false, error: error.message, reasonCode: error.reasonCode };
+  }
+  return { action: "mtrolSocketResponse", requestId: message.requestId, targetUserId: senderId, ...reply };
+}
+
+test.beforeEach(() => {
+  Object.assign(gm, { isGM: true, active: true });
+  Object.assign(secondGM, { isGM: true, active: true });
+  game.user = gm;
+  sent.length = 0;
+});
 
 async function drop(item, actor = makeActor(), options) {
   dropped = item;
@@ -126,6 +164,105 @@ test("un jugador no puede copiar una habilidad", async () => {
   dropped = makeItem();
   await assert.rejects(importDroppedItem(actor, {}, { user: { id: "p", isGM: false } }), /exclusiva para GM/);
   assert.equal(actor.writes.length, 0);
+});
+
+test("dos copias simultáneas de la misma competencia: una creación y un rechazo explicado", async () => {
+  const actor = makeActor();
+  dropped = magic();
+  const results = await Promise.allSettled([importDroppedItem(actor, {}), importDroppedItem(actor, {})]);
+  assert.deepEqual(results.map(result => result.status).sort(), ["fulfilled", "rejected"]);
+  assert.match(results.find(result => result.status === "rejected").reason.userMessage, /ya tiene la competencia/);
+  assert.equal(copies(actor), 1);
+  // Pasada la carrera, un tercer intento también se rechaza.
+  await assert.rejects(importDroppedItem(actor, {}), /ya tiene/);
+  assert.equal(actor.writes.length, 1);
+});
+
+test("simultáneas en dos personajes, o de competencias distintas: entran todas", async () => {
+  const [first, second] = [makeActor(), makeActor([], { id: "otro" })];
+  dropped = magic();
+  await Promise.all([importDroppedItem(first, {}), importDroppedItem(second, {})]);
+  assert.deepEqual([copies(first), copies(second)], [1, 1]);
+  const third = makeActor([], { id: "tercero" });
+  await Promise.all([magic(), magic("evasion")].map(data => importDroppedItem(third, { data })));
+  assert.deepEqual([copies(third), copies(third, "evasion")], [1, 1]);
+});
+
+test("dos GM a la vez: el secundario no escribe, el Primary crea una sola", async () => {
+  const actor = makeActor();
+  dropped = magic();
+  game.user = secondGM;
+  const remote = importDroppedItem(actor, { type: "Item", uuid: "Item.source" });
+  const outcome = remote.then(() => null, error => error);
+  await flush();
+  assert.equal(actor.writes.length, 0, "el GM secundario pide, no crea");
+  assert.equal(sent.length, 1);
+
+  game.user = gm;
+  const [local, response] = await Promise.allSettled([importDroppedItem(actor, {}), serve(sent[0], secondGM.id)]);
+  assert.equal(local.status, "fulfilled");
+  assert.equal(copies(actor), 1);
+  assert.equal(response.value.ok, false);
+
+  game.user = secondGM;
+  handleSocketResponse(response.value);
+  assert.match((await outcome).userMessage, /ya tiene la competencia/);
+});
+
+test("el GM secundario agrega una competencia por medio del Primary, completa", async () => {
+  const actor = makeActor();
+  dropped = magic();
+  game.user = secondGM;
+  const remote = importDroppedItem(actor, { type: "Item", uuid: "Item.source" });
+  await flush();
+  assert.equal(sent.length, 1);
+  game.user = gm;
+  const response = await serve(sent[0], secondGM.id);
+  assert.equal(response.ok, true, response.error);
+  game.user = secondGM;
+  handleSocketResponse(JSON.parse(JSON.stringify(response)));
+  assert.equal((await remote).sourceName, "magia");
+  assert.deepEqual(actor.writes[0].data[0].system, { ...ABILITY, technicalId: "magia" });
+});
+
+for (const [name, item] of [["competencia de catálogo", () => magic()], ["habilidad común", () => makeItem()],
+  ["objeto", () => makeItem({ type: "objeto", system: { tipoObjeto: "arma" } })]]) {
+  test(`el GM pierde el rol mientras se lee el origen (${name}): cero escrituras`, async t => {
+    const actor = makeActor();
+    t.mock.method(Item.implementation, "fromDropData", async () => { gm.isGM = false; return item(); });
+    await assert.rejects(importDroppedItem(actor, {}), /GM/);
+    assert.equal(actor.writes.length, 0);
+  });
+}
+
+test("el Primary revalida a quien pide y su propia primacía antes de crear", async t => {
+  const actor = makeActor();
+  dropped = magic();
+  game.user = secondGM;
+  const remote = importDroppedItem(actor, { type: "Item", uuid: "Item.source" }).catch(() => {});
+  await flush();
+  const [request] = sent;
+  assert.ok(request);
+  game.user = gm;
+
+  assert.equal((await serve(request, player.id)).ok, false, "un jugador no puede pedirlo");
+  const during = effect => t.mock.method(Item.implementation, "fromDropData", async () => { effect(); return magic(); });
+  let mock = during(() => { secondGM.isGM = false; });
+  assert.equal((await serve(request, secondGM.id)).ok, false, "el solicitante dejó de ser GM");
+  secondGM.isGM = true;
+  mock.mock.restore();
+  mock = during(() => { gm.active = false; });
+  assert.equal((await serve(request, secondGM.id)).ok, false, "dejó de ser Primary");
+  gm.active = true;
+  mock.mock.restore();
+  assert.equal(actor.writes.length, 0);
+
+  const response = await serve(request, secondGM.id);
+  assert.equal(response.ok, true);
+  game.user = secondGM;
+  handleSocketResponse(response);
+  await remote;
+  assert.equal(copies(actor), 1);
 });
 
 test("equipamiento y otros Items: los datos creados no cambian", async () => {
