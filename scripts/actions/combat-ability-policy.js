@@ -1,6 +1,10 @@
 import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
 import {
-  evaluateOppositionResponsePolicy
+  evaluateOppositionResponsePolicy,
+  getUseResolution,
+  isReactiveUse,
+  listValidResponseUses,
+  USE_RESOLUTIONS
 } from "./opposition-policy.js";
 
 const ATTRIBUTE_REFERENCE = /@atributos\.([A-Za-z0-9_]+)/g;
@@ -147,8 +151,17 @@ export function appendModifiersToFormula(formula, modifiers = []) {
 
 export function findTechnicallyCompatibleResponses(targetActor, actionDefinition) {
   return Array.from(targetActor?.items ?? []).filter(item =>
-    evaluateOppositionResponsePolicy({ actionDefinition, actor: targetActor, item }).valid
+    getUseResolution(item) === USE_RESOLUTIONS.BY_USE
+      ? hasExecutableResponseUse(item, targetActor, actionDefinition)
+      : evaluateOppositionResponsePolicy({ actionDefinition, actor: targetActor, item }).valid
   );
+}
+
+// Un contraataque sin fórmula normal se rechazaría al declararlo.
+function hasExecutableResponseUse(item, actor, actionDefinition) {
+  const mode = item.system.responseMode ?? null;
+  return listValidResponseUses({ actionDefinition, actor, item, mode })
+    .some(use => use !== "COUNTERATTACK" || resolveDamageFormula(item, mode).formula !== "");
 }
 
 export function assertCanonicalOffensiveConfiguration({ item, targetActor, definition, declaredMode = null, strictMode = false }) {
@@ -164,6 +177,8 @@ export function assertCanonicalOffensiveConfiguration({ item, targetActor, defin
   if (!initial.valid) throw new Error(`Configuración inválida de ${item?.name}: ${initial.errors.join(" ")}`);
   if (!damage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${damage.errors.join(" ")}`);
   if (!counterDamage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${counterDamage.errors.join(" ")}`);
+  // Al responder con `by-use`, dominio y uso ya los validó la política de respuesta.
+  if (isReactiveUse(definition.use)) return true;
   if (!definition.actionDomain) throw new Error(`${item?.name} no tiene actionDomain válido.`);
   if (!Array.isArray(definition.allowedResponses) || definition.allowedResponses.length === 0) {
     throw new Error(`${item?.name} no declara allowedResponses.`);

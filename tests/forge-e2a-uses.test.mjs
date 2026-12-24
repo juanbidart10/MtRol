@@ -258,8 +258,7 @@ test("la respuesta interrumpida conserva uso y regla tras recuperar, con un solo
   assert.equal(f.persisted().responseDeclaration.useResolution, "by-use");
   f.counter.system.useResolution = "legacy";
   const mp = mpOf(f.defender);
-  await f.decide({ decision: "continue", generation: f.persisted().responseAttempt?.generation });
-  await f.respond("r2", { selectedCapability: "DODGE" }).catch(error => { if (f.persisted().status !== "resolved") throw error; });
+  await f.decide({ decision: "resume" });
   assert.deepEqual([granted(f).consequence, granted(f).damage, mpOf(f.defender), state.rolled], ["movement", 0, mp, 1]);
 });
 
