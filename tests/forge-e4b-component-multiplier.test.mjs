@@ -1,7 +1,7 @@
 // FORGE-01 E3 (integración) + E4b — `@atributosTirada` habilitado y multiplicador
 // por componente (contrato §9, §9.1, §10 y §10.2; matriz M5; AC-13, 14, 16 y 38).
-// Dobles de FG-H12 con un Roll que respeta etiquetas y paréntesis. Falta comprobar
-// en Foundry 14 que la etiqueta sobrevive dentro del paréntesis.
+// Dobles de FG-H12 con un Roll que respeta etiquetas y paréntesis. Como en Foundry 14,
+// `actor.system` es un DataModel: `getRollData` lo devuelve tal cual y `deepClone` no lo copia.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { actions, damage, mpOf, openOpposition, state, users } from "./helpers/opposition-response-fixture.mjs";
@@ -41,6 +41,19 @@ SumRoll.validate = () => true;
 globalThis.Roll = SumRoll;
 damage.configureResolvedDamageDiceOptions({ sleep: async ms => { sleeps.push(ms); } });
 
+/** `deepClone` de Foundry: un objeto que no es plano se devuelve sin copiar. */
+const isPlain = value => [Object.prototype, null].includes(Object.getPrototypeOf(value));
+globalThis.foundry.utils.deepClone = function deepClone(value) {
+  if (typeof value !== "object" || value === null) return value;
+  if (Array.isArray(value)) return value.map(deepClone);
+  return isPlain(value) ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, deepClone(entry)])) : value;
+};
+class SystemModel { constructor(data) { Object.assign(this, data); } }
+function useDataModel(actor) {
+  actor.system = new SystemModel(actor.system);
+  actor.getRollData = () => actor.system;
+}
+
 const warnings = [];
 globalThis.ui.notifications.warn = message => warnings.push(message);
 test.beforeEach(() => { evaluated.length = 0; sleeps.length = 0; warnings.length = 0; distort = dice => dice; });
@@ -51,6 +64,7 @@ async function launch(t, formula, dice, { raceId = "orco", attackSystem = {}, pr
   Object.assign(f.attacker.system.atributos, { fuerza: 5, aura: 3 });
   f.attacker.system.identidad.raceId = raceId;
   f.defender.system.vitales.hp = { value: 200, max: 200 };
+  useDataModel(f.attacker);
   state.rolls = [3];
   await f.respond("r1", { item: f.dodge });
   prepare(f);
@@ -109,6 +123,7 @@ for (const [id, formula, dice, expected] of [
   test(`${id}: ${formula} con [${dice}] = ${expected}`, async t => {
     const f = await launch(t, formula, dice);
     assert.equal(f.total, expected);
+    assert.equal(f.attacker.system.atributos.fuerza, 5, "la pasiva no modifica al personaje en memoria");
     if (dice.includes(1)) assert.ok(sleeps.length > 0 && sleeps.every(ms => ms === 2000), "la cadena conserva sus pausas");
   });
 }
@@ -154,8 +169,11 @@ test("el ajuste queda en la evidencia y en la tarjeta", async t => {
   const f = await launch(t, "@atributosTirada.fuerza", [4]);
   assert.equal(f.dealt, 13);
   assert.deepEqual(f.persisted().damage.execution.roll.breakdown.attributeAdjustments, [{ attribute: "fuerza", value: 9, adjusted: 13, adjustment: 4 }]);
-  const card = state.messages.findLast(message => message.flags?.mtrol?.damageTransactionId)?.content ?? "";
-  assert.match(card, /Fuerza[^<]*9[^<]*13/i);
+  const message = state.messages.findLast(entry => entry.flags?.mtrol?.damageTransactionId);
+  assert.match(message.content, /Fuerza[^<]*9[^<]*13/i);
+  // La tarjeta visible se arma sólo con estos metadatos: el contenido se reemplaza.
+  assert.deepEqual(message.flags.mtrol.rollCard.attributeAdjustments, [{ attribute: "fuerza", value: 9, adjusted: 13, adjustment: 4 }]);
+  assert.equal(message.flags.mtrol.rollCard.formula, "(1D10 + 5)");
   const plain = await launch(t, "@atributos.fuerza", [], { raceId: "" });
   assert.equal(Object.hasOwn(plain.persisted().damage.execution.roll.breakdown, "attributeAdjustments"), false);
 });
@@ -170,4 +188,18 @@ test("AC-14 y variante: el contraataque ajusta su propia fórmula", async t => {
   state.rolls = [4, 5];
   await damage.executeResolvedDamageAuthoritative(f.id, { requestingUserId: users.defender.id });
   assert.deepEqual([f.persisted().damage.total, f.persisted().damage.damageVariant], [13, "COUNTERATTACK"]);
+});
+
+test("dos daños seguidos con @atributos dan lo mismo y la Fuerza en memoria no cambia", async t => {
+  const f = await launch(t, "2 * @atributos.fuerza", []);
+  const { MTROL_EFFECT_PHASES } = await import("../scripts/effects/effect-types.js");
+  const { resolveEffects } = await import("../scripts/effects/effect-resolver.js");
+  const { createEffectContext } = await import("../scripts/effects/effect-context.js");
+  for (let round = 0; round < 3; round++) {
+    const { formulaData } = resolveEffects(createEffectContext({ phase: MTROL_EFFECT_PHASES.DAMAGE_FORMULA_BUILD, sourceActor: f.attacker,
+      formula: "2 * @atributos.fuerza", formulaData: mtrolPrepararRollData(f.attacker).data, isCombat: true }));
+    assert.equal(formulaData.atributos.fuerza, 7.5);
+    assert.equal(formulaData.vitales, f.attacker.system.vitales, "el resto de los datos sigue disponible");
+  }
+  assert.equal(f.attacker.system.atributos.fuerza, 5);
 });

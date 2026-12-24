@@ -343,6 +343,32 @@ test("cada card usa un solo arte y ninguna capa estática duplicada", () => {
   assert.equal(rendererModule.enhanceMtrolChatRollCard(message, dom.root, { documentRef: fakeDocument }), false);
 });
 
+test("la tarjeta visible muestra el ajuste de la pasiva y no la etiqueta interna del dado", () => {
+  const roll = {
+    formula: "1d8 + (1d10[mtrol:attr:fuerza] + 5) + 2", total: 19,
+    terms: [{ faces: 8, results: [{ result: 3 }] }, { operator: "+" }, { roll: {} }, { operator: "+" }, { number: 2, options: { flavor: "Aura" } }]
+  };
+  const render = attributeAdjustments => {
+    const dom = createMessageDom([3]);
+    const rollCard = assetModule.buildMtrolCardMetadata({ family: "damage", title: "Golpe", formula: roll.formula, total: 23, attributeAdjustments }, [roll]);
+    // Los metadatos se guardan en el mensaje y se vuelven a normalizar al mostrarlo.
+    rendererModule.enhanceMtrolChatRollCard({ rolls: [roll], flags: { mtrol: { rollCard: structuredClone(rollCard) } } }, dom.root, { documentRef: fakeDocument });
+    return dom.content.querySelector(".mtrol-roll-card");
+  };
+  const slots = card => card.querySelectorAll(".mtrol-roll-card__modifier-slot")
+    .filter(slot => slot.dataset.mtrolModifierCount !== "0").map(slot => [slot.textContent, slot.attributes.get("title")]);
+
+  const card = render([{ attribute: "fuerza", value: 9, adjusted: 13, adjustment: 4 }]);
+  assert.equal(card.querySelector(".mtrol-roll-card__formula").textContent, "1D8 + (1D10 + 5) + 2");
+  assert.doesNotMatch(card.querySelector(".mtrol-roll-card__formula").attributes.get("aria-label"), /mtrol:/i);
+  assert.deepEqual(slots(card), [["+2", "Aura: +2"], ["+4", "Pasiva sobre FUERZA (9 pasa a 13): +4"]]);
+
+  assert.deepEqual(slots(render([{ attribute: "fuerza", value: 9, adjusted: 4, adjustment: -5 }])).at(-1), ["-5", "Pasiva sobre FUERZA (9 pasa a 4): -5"]);
+  for (const invalid of [undefined, [], [{ attribute: "fuerza", value: 9, adjusted: 13, adjustment: 99 }], [{ attribute: "<b>", value: 1, adjusted: 2, adjustment: 1 }]]) {
+    assert.deepEqual(slots(render(invalid)), [["+2", "Aura: +2"]]);
+  }
+});
+
 const resultVisibilityScenarios = [
     {
       name: "1d10",
