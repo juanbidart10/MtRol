@@ -36,7 +36,7 @@ function makeItem({ uuid = "Item.source", type = "competencia", system = {}, ...
   const source = { _id: "source", name: "Llamarada", type, img: "llama.webp", folder: "carpeta", sort: 9,
     ownership: { default: 3 }, _stats: { systemVersion: "1.4.4" }, effects: [], flags: {},
     system: type === "competencia" ? { ...clone(ABILITY), ...system } : system, ...rest };
-  return { id: source._id, uuid, name: source.name, type, toObject: () => clone(source), source };
+  return { id: source._id, uuid, name: source.name, type, system: source.system, toObject: () => clone(source), source };
 }
 
 function makeActor(items = []) {
@@ -114,7 +114,7 @@ test("competencia canónica repetida: se rechaza con explicación y sin escribir
   await assert.rejects(importDroppedItem(actor, {}), error => /ya tiene/.test(error.userMessage) && /Magia/.test(error.userMessage));
   assert.equal(actor.writes.length, 0);
   // Sin esa competencia, o con otra distinta, entra con su identificador.
-  const other = makeActor([{ type: "competencia", name: "Sigilo", system: { technicalId: "sigilo" } }]);
+  const other = makeActor([{ type: "competencia", name: "Evasión", system: { technicalId: "evasion" } }]);
   assert.equal((await drop(magia, other)).data.system.technicalId, "magia");
   // Las habilidades sin identificador pueden repetirse.
   const repeated = makeActor([{ type: "competencia", name: "Llamarada", system: { technicalId: "" } }]);
