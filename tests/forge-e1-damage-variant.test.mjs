@@ -226,7 +226,9 @@ test("F-06: el selector de modalidad y su recibo conservan la segunda, y si est�
 });
 
 test("F-06: nadie más lee counterDamageFormula", () => {
-  const allowed = ["scripts/actions/combat-ability-policy.js", "scripts/actions/competence-mode-service.js"];
+  // El contrato admite también a la Forja, que muestra el campo y no resuelve daño.
+  const allowed = ["scripts/actions/combat-ability-policy.js", "scripts/actions/competence-mode-service.js",
+    "scripts/sheets/items/competencia-forge-view-model.js"];
   const files = readdirSync(new URL("../scripts", import.meta.url), { recursive: true })
     .map(name => `scripts/${String(name).replaceAll("\\", "/")}`).filter(name => name.endsWith(".js") && !name.startsWith("scripts/competencies/"));
   const readers = files.filter(name => readFileSync(new URL(`../${name}`, import.meta.url), "utf8").includes("counterDamageFormula"));
