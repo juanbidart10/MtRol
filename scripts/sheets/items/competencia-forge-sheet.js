@@ -4,7 +4,7 @@
 // comando de la autoridad; Cancelar y cerrar descartan.
 import { requestCompetenceForgeSave } from "../../competencies/competence-forge-client.js";
 import { logger } from "../../utils/logger.js";
-import { syncCompetenceForgeForm } from "./competencia-forge-dom.js";
+import { captureForgeCaret, restoreForgeCaret, syncCompetenceForgeForm } from "./competencia-forge-dom.js";
 import { CompetenceForgeSession } from "./competencia-forge-session.js";
 import { buildCompetenceForgeViewModel, describeForgeConflicts } from "./competencia-forge-view-model.js";
 
@@ -21,10 +21,14 @@ function initialSize() {
 }
 
 export class CompetenciaForgeSheet extends ItemSheet {
+  // Un borrador por apertura. Cerrar lo suelta: todo lo que llegue después con
+  // el borrador anterior (eventos, imagen elegida, respuestas) se ignora.
   #session = null;
+  #captured = null;
+  #renderedEditable = null;
   #openSections = [];
   #refreshId = 0;
-  #saving = false;
+  #savingSession = null;
 
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
@@ -57,10 +61,22 @@ export class CompetenciaForgeSheet extends ItemSheet {
   }
 
   getData() {
-    const editable = this.#canEdit;
+    const editable = this.#canEdit, session = this.#draft;
+    this.#captured = session.capture();
     return buildCompetenceForgeViewModel(this.item, {
-      draft: this.#draft.draft, editable, errors: editable ? this.#draft.validate() : null
+      draft: session.draft, editable, errors: editable ? session.validate() : null
     });
+  }
+
+  // Un cambio ajeno actualiza la ventana abierta sin reconstruirla. Si hay que
+  // reconstruirla, se devuelve el cursor a su lugar.
+  async _render(force, options) {
+    if (!force && this.rendered && this.form && this.#session && this.#renderedEditable === this.#canEdit) {
+      return this.#refresh(this.#session);
+    }
+    const caret = captureForgeCaret(this.form);
+    await super._render(force, options);
+    restoreForgeCaret(this.form, caret);
   }
 
   _getHeaderButtons() {
@@ -72,7 +88,9 @@ export class CompetenciaForgeSheet extends ItemSheet {
   _disableFields() {}
 
   activateListeners(html) {
-    const form = html[0] ?? html;
+    const form = html[0] ?? html, session = this.#draft;
+    session.show(this.#captured ?? session.capture());
+    this.#renderedEditable = this.#canEdit;
     // El borrador reemplaza al selector de imagen de Foundry, que guarda directo.
     form.querySelector("[data-edit]")?.removeAttribute("data-edit");
     super.activateListeners(html);
@@ -86,71 +104,84 @@ export class CompetenciaForgeSheet extends ItemSheet {
     }
     form.addEventListener("click", event => {
       const action = event.target.closest?.("[data-action]")?.dataset.action;
-      if (action) this.#runAction(action);
+      if (action) this.#runAction(action, session);
     });
     if (!this.#canEdit) return;
-    form.addEventListener("input", event => this.#edit(event.target));
-    form.addEventListener("change", event => this.#edit(event.target));
+    form.addEventListener("input", event => this.#edit(event.target, session));
+    form.addEventListener("change", event => this.#edit(event.target, session));
   }
 
-  #edit(control) {
-    if (this.#canEdit && this.#draft.editControl(control)) return this.#refresh();
+  #isLive(session) {
+    return this.#session === session;
   }
 
-  #runAction(action) {
+  #edit(control, session) {
+    if (this.#isLive(session) && this.#canEdit && session.editControl(control)) return this.#refresh(session);
+  }
+
+  #runAction(action, session) {
+    if (!this.#isLive(session)) return undefined;
     if (action === "cancel") return this.close();
     if (!this.#canEdit) return undefined;
     switch (action) {
-      case "save": return this.#save();
-      case "edit-image": return this.#pickImage();
-      case "level-up": return this.#changeLevel(1);
-      case "level-down": return this.#changeLevel(-1);
+      case "save": return this.#save(session);
+      case "edit-image": return this.#pickImage(session);
+      case "level-up": return this.#changeLevel(1, session);
+      case "level-down": return this.#changeLevel(-1, session);
       default: return undefined;
     }
   }
 
-  #changeLevel(step) {
-    const level = Number(this.#draft.projected.system.nivel) || 1;
-    this.#draft.setField("system.nivel", Math.min(5, Math.max(1, level + step)));
-    return this.#refresh();
+  #changeLevel(step, session) {
+    const level = Number(session.projected.system.nivel) || 1;
+    session.setField("system.nivel", Math.min(5, Math.max(1, level + step)));
+    return this.#refresh(session);
   }
 
-  #pickImage() {
+  #pickImage(session) {
     const picker = new foundry.applications.apps.FilePicker.implementation({
       type: "image",
-      current: this.#draft.projected.img,
+      current: session.projected.img,
       callback: path => {
-        this.#draft.setField("img", path);
-        this.#refresh();
+        if (!this.#isLive(session)) return;
+        session.setField("img", path);
+        this.#refresh(session);
       }
     });
     return picker.browse();
   }
 
   // Actualiza la pantalla sin reconstruirla: conserva el foco y el cursor.
-  async #refresh() {
+  async #refresh(session) {
     const id = ++this.#refreshId;
-    const html = await foundry.applications.handlebars.renderTemplate(this.template, this.getData());
-    if (id !== this.#refreshId || !this.form) return;
+    const data = this.getData(), captured = this.#captured;
+    const html = await foundry.applications.handlebars.renderTemplate(this.template, data);
+    if (id !== this.#refreshId || !this.#isLive(session) || !this.form) return;
     const next = document.createElement("template");
     next.innerHTML = html;
-    syncCompetenceForgeForm(this.form, next.content.querySelector("form"));
+    syncCompetenceForgeForm(this.form, next.content.querySelector("form"), field => session.hasEdited(field));
+    session.show(captured);
   }
 
   // Cualquier envío del formulario termina en la misma ruta de guardado.
   async _updateObject() {
-    return this.#save();
+    return this.#session ? this.#save(this.#session) : false;
   }
 
-  async #save() {
-    if (this.#saving || !this.#canEdit) return false;
-    if (!this.#draft.dirty) return this.close();
-    if (this.#draft.validate().length) return false;
-    this.#saving = true;
+  async #save(session) {
+    if (this.#savingSession === session || !this.#canEdit) return false;
+    if (!session.dirty) return this.close();
+    const errors = session.validate();
+    if (errors.length) {
+      ui.notifications.warn(errors.join(" "));
+      return false;
+    }
+    this.#savingSession = session;
     try {
-      const result = await requestCompetenceForgeSave(this.item.uuid, this.#draft.changes);
+      const result = await requestCompetenceForgeSave(this.item.uuid, session.changes);
       if (result.status === "conflict") {
-        await this.#resolveConflicts(result.conflicts);
+        if (this.#isLive(session)) await this.#resolveConflicts(result.conflicts, session);
+        else ui.notifications.warn("No se guardó la habilidad: otra persona la modificó.");
         return false;
       }
       if (result.status === "invalid") {
@@ -158,18 +189,19 @@ export class CompetenciaForgeSheet extends ItemSheet {
         return false;
       }
       ui.notifications.info("Habilidad guardada.");
-      return await this.close();
+      // Si la ventana ya se cerró, y quizá se reabrió, no hay nada que cerrar.
+      return this.#isLive(session) ? await this.close() : true;
     } catch (error) {
       // El borrador queda intacto: reintentar no guarda dos veces.
       logger.error("SHEET", "competence forge save failed", { itemUuid: this.item.uuid, error });
       ui.notifications.error(error.message);
       return false;
     } finally {
-      this.#saving = false;
+      if (this.#savingSession === session) this.#savingSession = null;
     }
   }
 
-  async #resolveConflicts(conflicts) {
+  async #resolveConflicts(conflicts, session) {
     const escape = value => foundry.utils.escapeHTML(String(value));
     const rows = describeForgeConflicts(this.item, conflicts).map(({ label, current, draft }) =>
       `<li><strong>${escape(label)}</strong><br>Actual: ${escape(current)}<br>Tuyo: ${escape(draft)}</li>`).join("");
@@ -182,9 +214,10 @@ export class CompetenciaForgeSheet extends ItemSheet {
         { action: "draft", label: "Usar los míos" }
       ]
     });
-    if (choice === "current") this.#draft.discard(conflicts.map(({ field }) => field));
-    if (choice === "draft") this.#draft.confirmConflicts(conflicts);
-    await this.#refresh();
+    if (!this.#isLive(session)) return;
+    if (choice === "current") session.discard(conflicts.map(({ field }) => field));
+    if (choice === "draft") session.confirmConflicts(conflicts);
+    await this.#refresh(session);
   }
 
   async close(options) {

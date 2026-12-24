@@ -9,10 +9,8 @@ import { getCanonicalDamageFormula } from "../../actions/combat-ability-policy.j
 import {
   DEFAULT_ALLOWED_RESPONSES,
   getOppositionActionDefinition,
-  getUseResolution,
   OPPOSITION_CAPABILITIES,
-  OPPOSITION_DOMAINS,
-  USE_RESOLUTIONS
+  OPPOSITION_DOMAINS
 } from "../../actions/opposition-policy.js";
 import { calcularConsumoMP } from "../../combat/mp-engine.js";
 import { MTROL_ORB_REGISTRY } from "../../progression/orb-registry.js";
@@ -277,17 +275,16 @@ export function buildCompetenceForgeViewModel(item, {
   const level = Number(system.nivel ?? MIN_LEVEL);
   const categoryOptions = options(CATEGORIES, system.categoria);
   const categoryLabel = categoryOptions.find(option => option.selected).label;
-  const byUse = getUseResolution(projected) === USE_RESOLUTIONS.BY_USE;
   const uses = USE_GROUPS.map(group => ({
     label: group.label,
     options: group.uses.map(use => {
-      // Sin consecuencia por uso, el motor no distingue Movimiento: no se ofrece un control sin efecto.
-      const inert = use.value === OPPOSITION_CAPABILITIES.MOVEMENT && !byUse;
+      // Elegir Movimiento necesita el selector de la ficha (E2b): se muestra y se conserva, no se edita.
+      const locked = use.value === OPPOSITION_CAPABILITIES.MOVEMENT;
       return {
         ...use,
         selected: capabilities.includes(use.value),
-        disabled: !editable || inert,
-        title: inert ? "Todavía no se puede combinar Movimiento con otros usos" : ""
+        disabled: !editable || locked,
+        title: locked ? "Todavía no se puede combinar Movimiento con otros usos" : ""
       };
     })
   }));
@@ -301,7 +298,8 @@ export function buildCompetenceForgeViewModel(item, {
     name: projected.name,
     img: projected.img,
     level: {
-      value: level,
+      // Vacío mientras se escribe: no es un cero.
+      value: system.nivel === "" ? "" : level,
       canDecrease: editable && level > MIN_LEVEL,
       canIncrease: editable && level < MAX_LEVEL
     },

@@ -15,21 +15,39 @@ function replaceContent(current, next) {
   if (current && next && current.innerHTML !== next.innerHTML) current.innerHTML = next.innerHTML;
 }
 
-function syncControl(current, next, focused) {
+export function captureForgeCaret(form) {
+  const control = form?.ownerDocument.activeElement;
+  if (!control?.name || !form.contains(control)) return null;
+  const { name, selectionStart, selectionEnd, selectionDirection } = control;
+  return { name, selectionStart, selectionEnd, selectionDirection };
+}
+
+// Los controles numéricos y los desplegables no tienen cursor: vale sólo el foco.
+export function restoreForgeCaret(form, caret) {
+  const control = caret && form?.elements.namedItem(caret.name);
+  if (!control) return;
+  if (form.ownerDocument.activeElement !== control) control.focus({ preventScroll: true });
+  if (Number.isInteger(caret.selectionStart)) {
+    control.setSelectionRange(caret.selectionStart, caret.selectionEnd, caret.selectionDirection);
+  }
+}
+
+function syncControl(current, next, keepValue) {
   copyAttributes(current, next);
   if (current.type === "checkbox") {
     current.checked = next.checked;
     return;
   }
   if (current.tagName === "SELECT" && current.innerHTML !== next.innerHTML) current.innerHTML = next.innerHTML;
-  if (!focused && current.value !== next.value) current.value = next.value;
+  if (!keepValue && current.value !== next.value) current.value = next.value;
 }
 
-export function syncCompetenceForgeForm(form, next) {
-  const focused = form.ownerDocument.activeElement;
+/** `isEdited`: campos con borrador; el que se está escribiendo no se toca. */
+export function syncCompetenceForgeForm(form, next, isEdited) {
+  const focused = form.ownerDocument.activeElement, caret = captureForgeCaret(form);
   for (const control of next.querySelectorAll("[name]")) {
     const current = form.elements.namedItem(control.name);
-    if (current) syncControl(current, control, current === focused && current.tagName !== "SELECT");
+    if (current) syncControl(current, control, current === focused && current.tagName !== "SELECT" && isEdited(control.name));
   }
   for (const button of next.querySelectorAll("button[data-action]")) {
     const current = form.querySelector(`button[data-action="${button.dataset.action}"]`);
@@ -50,6 +68,7 @@ export function syncCompetenceForgeForm(form, next) {
     if (block.hasAttribute("title")) current.title = block.title;
     replaceContent(current, block);
   }
+  restoreForgeCaret(form, caret);
 }
 
 function syncHelp(current, section) {

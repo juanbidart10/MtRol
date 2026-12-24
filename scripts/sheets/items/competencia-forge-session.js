@@ -1,11 +1,12 @@
 // FORGE-01 V1b — Borrador de la Forja mientras la ventana está abierta.
 //
 // Traduce cada control de la pantalla al campo guardado y recuerda el valor que
-// tenía al empezar a editarlo. No escribe ni consulta el DOM: la autoridad
+// se veía al empezar a editarlo. No escribe ni consulta el DOM: la autoridad
 // compara, valida y guarda.
 import { getOppositionActionDefinition, isReactiveUse, OPPOSITION_CAPABILITIES } from "../../actions/opposition-policy.js";
 import {
   COMPETENCE_FORGE_FIELDS,
+  describeInvalidForgeValue,
   isSameForgeValue,
   isValidForgeValue,
   normalizeForgeValue
@@ -43,9 +44,25 @@ function parseControlValue(field, { value, checked }) {
 export class CompetenceForgeSession {
   #item;
   #edits = new Map();
+  #shown;
 
   constructor(item) {
     this.#item = item;
+    this.#shown = this.capture();
+  }
+
+  /** Valores guardados ahora, para generar la pantalla. */
+  capture() {
+    return Object.fromEntries(Object.keys(COMPETENCE_FORGE_FIELDS).map(field => [field, readPersisted(this.#item, field)]));
+  }
+
+  /** La pantalla ya muestra esos valores: contra ellos se detectan los conflictos. */
+  show(values) {
+    this.#shown = values;
+  }
+
+  hasEdited(field) {
+    return this.#edits.has(field);
   }
 
   get draft() {
@@ -67,7 +84,7 @@ export class CompetenceForgeSession {
 
   setField(field, draft) {
     if (!Object.hasOwn(COMPETENCE_FORGE_FIELDS, field)) return false;
-    const original = this.#edits.has(field) ? this.#edits.get(field).original : readPersisted(this.#item, field);
+    const original = this.#edits.has(field) ? this.#edits.get(field).original : this.#shown[field];
     if (isSameForgeValue(original, draft)) this.#edits.delete(field);
     else this.#edits.set(field, { original, draft });
     return true;
@@ -85,7 +102,7 @@ export class CompetenceForgeSession {
   }
 
   #toggleUse(use, enabled) {
-    if (!Object.hasOwn(OPPOSITION_CAPABILITIES, use)) return false;
+    if (!Object.hasOwn(OPPOSITION_CAPABILITIES, use) || use === OPPOSITION_CAPABILITIES.MOVEMENT) return false;
     const { projected } = this;
     this.setField("system.capabilities", withReaction(
       toggle(getOppositionActionDefinition(projected).capabilities, use, enabled)
@@ -115,7 +132,7 @@ export class CompetenceForgeSession {
   /** Mismo validador que usa la autoridad, sobre la habilidad completa. */
   validate() {
     const invalid = [...this.#edits].filter(([field, { draft }]) => !isValidForgeValue(field, normalizeForgeValue(field, draft)));
-    if (invalid.length) return ["Hay un número vacío o inválido."];
+    if (invalid.length) return invalid.map(([field]) => describeInvalidForgeValue(field));
     return validateCompetenceForgeResult(this.projected);
   }
 }

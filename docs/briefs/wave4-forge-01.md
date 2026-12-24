@@ -1298,7 +1298,9 @@ La Forja reemplaza a la hoja anterior en v1.4.5. Reparto:
 | Usos y daño en contraataque en la descripción del HUD | V2 |
 
 - `competencia-sheet.js` y su plantilla quedan en el código sin registrar, sólo para revertir. Se eliminan al certificar el reemplazo.
-- Mientras la habilidad tenga consecuencia única, Movimiento se muestra y conserva, pero no se edita: el motor no lo distingue.
+- Hasta E2b, Movimiento se muestra y se conserva si la habilidad ya lo tenía, pero no se agrega ni se quita desde la Forja, tampoco con `by-use`. La autoridad rechaza agregarlo.
+- Un número vacío o fuera de los límites del modelo se rechaza con su motivo, en la pantalla y en la autoridad. No se ajusta ni se escribe.
+- Cerrar por cualquier vía suelta el borrador: eventos, imágenes o respuestas posteriores se ignoran.
 
 ### 25.6 E1 · Arranque — `wave4/forge-e1-counter-damage`
 
