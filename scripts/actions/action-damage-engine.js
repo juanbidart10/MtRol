@@ -2464,13 +2464,14 @@ function activateDamageTurnButtons(html) {
 
 // Al recargar, el chat se dibuja antes de que `ready` cargue la memoria local:
 // el derecho se busca en el runtime persistido de los Combat. Sin registro
-// persistido no hay derecho. La copia local sólo cuenta si es más nueva (el
-// Primary la difunde después de persistir). Sólo lectura.
+// persistido, o si éste contradice al Combat que lo contiene, no hay derecho.
+// Sólo lectura.
 function readPersistedPendingAction(pendingActionId) {
   for (const combat of game.combats?.values?.() ?? []) {
     if (!combat.flags?.mtrol?.runtime?.pendingActions?.[pendingActionId]) continue;
     try {
-      return runtimeRepository.read(combat)?.pendingActions?.[pendingActionId] ?? null;
+      const persisted = runtimeRepository.read(combat)?.pendingActions?.[pendingActionId];
+      if (persisted?.id === pendingActionId && persisted.combatId === combat.id) return persisted;
     } catch (error) {
       logger.warn("DAMAGE", "persisted damage right unreadable", {
         pendingActionId, combatId: combat.id, reasonCode: "RUNTIME_UNREADABLE", error: error.message
@@ -2483,10 +2484,14 @@ function readPersistedPendingAction(pendingActionId) {
 
 function readAvailableDamageRight(pendingActionId) {
   const persisted = readPersistedPendingAction(pendingActionId);
-  if (!persisted) return null;
+  if (!persisted || !canShowDamageButton(persisted)) return null;
+  // El Primary persiste antes de difundir: una copia local más nueva sólo puede
+  // retirar el botón, nunca devolver un derecho que lo persistido niega.
   const local = actions().getPendingAction(pendingActionId);
-  const current = Number(local?.updatedAt ?? 0) > Number(persisted.updatedAt ?? 0) ? local : persisted;
-  return canShowDamageButton(current) ? current : null;
+  if (Number(local?.updatedAt ?? 0) <= Number(persisted.updatedAt ?? 0)) return persisted;
+  const agrees = canShowDamageButton(local) && local.combatId === persisted.combatId &&
+    getDamageOperationId(local) === getDamageOperationId(persisted);
+  return agrees ? persisted : null;
 }
 
 async function canOfferResolvedDamage(pendingActionId) {
