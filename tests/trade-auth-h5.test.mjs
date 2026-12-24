@@ -1253,6 +1253,100 @@ test("H5-R5-06b: un GM relevado no registra el rechazo", async () => {
   assert.deepEqual(persisted, before);
 });
 
+// ------------------------------- R6 · P1-H5-07, correspondencia uno a uno
+async function completedReceipt() {
+  const session = await negotiateReadyForLastConfirm();
+  onSet = () => { if (!relayed && tradeReceipt()?.status === "completed") relayToB(); };
+  await lastConfirm(session).catch(() => null);
+  onSet = null;
+  return session;
+}
+const repeatFirst = rows => { rows[1] = structuredClone(rows[0]); };
+const DUPLICATES = [
+  ["el plan repite un origen y omite otro", () => repeatFirst(tradeReceipt().prepared.plan.entries)],
+  ["la línea de base repite un origen y omite otro", session => repeatFirst(baselineOf(session))],
+  ["ambos repiten el mismo origen", session => {
+    repeatFirst(tradeReceipt().prepared.plan.entries);
+    repeatFirst(baselineOf(session));
+  }]
+];
+for (const [name, duplicate] of DUPLICATES) {
+  for (const state of ["EXECUTING", "RECOVERY_REQUIRED"]) {
+    for (const [ended, prepare] of [
+      ["revertido", () => endedReceipt("rolled-back")],
+      ["completado", completedReceipt],
+      ["reanudable", interruptedAfterFirstCredit]
+    ]) {
+      test(`H5-R6-07: ${state}, receipt ${ended}, ${name}: retiene en store, recovery y relevo`, async () => {
+        const session = await prepare();
+        sessionIn(state, session);
+        duplicate(session);
+        // El origen omitido cambió: nadie lo estaría comprobando.
+        const coin = actorB.items.get("coin");
+        if (ended === "revertido") coin.system.cantidad = coin._source.system.cantidad = 17;
+        const writes = actorWrites.length;
+        const receipts = structuredClone(persisted.receipts);
+        await as(gmB, async () => {
+          await B.initializeTradeAuthority();
+          await assert.rejects(directOrder(session, "failExecution"), INSUFFICIENT);
+          await assert.rejects(directOrder(session, "completeSession"), INSUFFICIENT);
+          await B.reconcileTradeAuthority();
+          await B.recoverTradeTransactionsAuthoritative();
+        });
+        assertUnderReview(session);
+        assert.equal(persisted.recovery.reviews[session.id].detail.field, "baseline.entries");
+        relayBackToA();
+        await A.reconcileTradeAuthority();
+        assertUnderReview(session);
+        assert.equal(actorWrites.length, writes);
+        assert.deepEqual(persisted.receipts, receipts);
+      });
+    }
+  }
+}
+
+// Sin plan, la línea de base es la única lista de orígenes por comprobar.
+for (const [name, alter] of [
+  ["repite un origen", repeatFirst],
+  ["omite un origen", rows => rows.pop()]
+]) {
+  for (const [ended, prepare] of [
+    ["sin efectos y sin plan", session => session],
+    ["ausente", () => {
+      for (const [key, entry] of Object.entries(persisted.receipts)) if (entry.command === "trade.commit") delete persisted.receipts[key];
+    }]
+  ]) {
+    test(`H5-R6-07b: receipt ${ended}, la línea de base ${name}: no demuestra ausencia de efectos`, async () => {
+      const session = await endedReceipt("no-effects");
+      prepare(session);
+      delete tradeReceipt()?.prepared;
+      alter(baselineOf(session));
+      const coin = actorB.items.get("coin");
+      coin.system.cantidad = coin._source.system.cantidad = 17;
+      const writes = actorWrites.length;
+      await as(gmB, async () => {
+        await B.initializeTradeAuthority();
+        await assert.rejects(directOrder(session, "failExecution"), INSUFFICIENT);
+        await B.reconcileTradeAuthority();
+      });
+      assertUnderReview(session);
+      assert.equal(persisted.recovery.reviews[session.id].detail.field, "baseline.entries");
+      assert.equal(actorWrites.length, writes);
+    });
+  }
+}
+
+test("H5-R6-02: sin línea de base, un plan reanudable con un origen repetido tampoco produce efectos", async () => {
+  const session = await interruptedAfterFirstCredit();
+  persisted.sessions[session.id].execution.sourceQuantities = null;
+  repeatFirst(tradeReceipt().prepared.plan.entries);
+  const writes = actorWrites.length;
+  await as(gmB, () => B.reconcileTradeAuthority());
+  assert.equal(actorWrites.length, writes);
+  assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_RESERVATION_MISMATCH");
+  assert.equal(persisted.recovery.reviews[session.id].detail.field, "entries");
+});
+
 // ---------------------------------------------------------------- guardrail
 const source = path => readFileSync(new URL(`../scripts/${path}`, import.meta.url), "utf8");
 function repositoryIsBounded(text) {
