@@ -1383,6 +1383,9 @@ async function cleanup(env, run, scenario, instruments) {
 // Recalcula una sola vez, al final, todo el contenido obligatorio para READY desde la evidencia congelada. No usa
 // el estado de los pasos: un paso COMPLETED_NO_ABORT sin su evidencia no es READY. Una contradicción posterior
 // (receipt adicional vinculado al trayecto de un paso) invalida ese paso.
+// verifyRun es la capa de COHERENCIA INTERNA de la evidencia (R6–R10): no liga la corrida a identidades autorizadas y su
+// `ready` no es un READY certificable. El único veredicto de Gate 1 es verifyGate1 (finishReport). Consumidores de
+// verifyRun en el repo (R10): finishReport vía verifyGate1 y los tests de coherencia R6–R9; ningún otro módulo.
 export function verifyRun(evidence, { runId: expectedRunId = null } = {}) {
   const causes = [];
   const invalidated = [];
@@ -1469,6 +1472,19 @@ function verifyChain(evidence, { cfg, moves, res, f }, reject) {
   const b = f?.binding ?? null;
   if (!(b && BINDING_KEYS.every(k => str(b[k])) && Number.isInteger(b.round) && Number.isInteger(b.turn)))
     no("fixture", "F", "BINDING_DRIFT", "BINDING_INCOMPLETE", `binding de F incompleto (${BINDING_KEYS.filter(k => !str(b?.[k])).join(", ") || "round/turn"})`);
+  // R10 (A-R9-P1-01): binding.targetId es el target efectivo del mover (P1) en todas sus representaciones:
+  // B_HIDDEN, M1, M2, M3_CALL, M3_REJECTION, VIS_CUTOFF y las sesiones instrumentadas de P1 (traza y visibilidad);
+  // nunca el target del Primary (F, V, RESIDUAL) ni un valor ajeno.
+  const tgtOf = (kind, step) => evidence.find(e => e && e.kind === kind && (step === undefined || e.step === step))?.target ?? null;
+  const moverTargets = [tgtOf("B_HIDDEN", "B"), tgtOf("MOVE", "M1"), tgtOf("MOVE", "M2"), tgtOf("M3_CALL", "M3"), tgtOf("M3_REJECTION", "M3"), tgtOf("VIS_CUTOFF", "M3")];
+  const primaryTargets = [tgtOf("F_BASELINE", "F"), tgtOf("V", "V"), tgtOf("RESIDUAL", "RESIDUAL")];
+  const moverProfile = moverTargets[1]?.profile;
+  const clean = evidence.find(e => e && e.kind === "CLEANUP" && e.step === "CLEANUP")?.value ?? null;
+  const p1Sessions = (Array.isArray(clean?.sessions) ? clean.sessions : []).filter(x => x?.profile === moverProfile);
+  const moverOk = !!b && str(b.targetId) && str(moverProfile) && moverTargets.every(t => t && t.profile === moverProfile && t.targetId === b.targetId) &&
+    primaryTargets.every(t => t && t.targetId !== b.targetId) && p1Sessions.length === 2 && p1Sessions.every(x => x.targetId === b.targetId);
+  if (!moverOk) no("fixture", "F", "BINDING_DRIFT", "MOVER_TARGET_MISMATCH",
+    "binding.targetId distinto del target efectivo de P1 (B_HIDDEN, M1–M3, VIS_CUTOFF, sesiones de traza y visibilidad) o igual al del Primary");
   const txs = [moves.M1?.transactionId, moves.M2?.transactionId].filter(str);
   const fIds = Array.isArray(f?.ids) ? f.ids : [];
   const hist = Array.isArray(res?.receipts?.historical) ? res.receipts.historical : null;
