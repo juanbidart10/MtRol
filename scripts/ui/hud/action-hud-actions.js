@@ -242,13 +242,17 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       const attribute = resolved.descriptor.attribute;
       const read = readEngineDescription(actor, resolved);
       if (read === ENGINE_READ_FAILED) return null;
-      if (read?.dharma) {
-        if (read.dharma.eligible !== true || !text(read.dharma.previewFormula)) return null;
-        return { actionKey: read.dharma.actionKey, formula: read.dharma.previewFormula, section: "atributos" };
+      // HUD-API-01 R2: con la API presente, Dharma sale sólo de read.dharma bien formado; el respaldo de la
+      // plantilla queda limitado al adaptador sin describeAction (read === null).
+      if (read) {
+        const prep = engineDharma(read, `attribute:${attribute}`);
+        return prep ? { actionKey: prep.actionKey, formula: prep.previewFormula, section: "atributos" } : null;
       }
       return { actionKey: `attribute:${attribute}`, formula: attributeSheetDharmaFormula(actor, attribute), section: "atributos" };
     }
-    if (readEngineDescription(actor, resolved) === ENGINE_READ_FAILED) return null;
+    const read = readEngineDescription(actor, resolved);
+    if (read === ENGINE_READ_FAILED) return null;
+    if (read && !engineDharma(read, `item:${resolved.item.id}`)) return null;
     const view = safe(() => engine.prepareExecutableItemData(resolved.item, null, actor), null);
     const formula = text(view?.mtrolRollFormula);
     if (view?.mtrolDharmaEligible !== true || !formula) return null;
@@ -357,8 +361,9 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
 
   // HUD-ENGINE-API: lectura pura del motor (misma preparación y puertas que la ejecución).
   // null sólo si el motor NO ofrece la API (adaptador antiguo): entonces se usa la descripción R5 (HUD-01 Gate 1).
-  // HUD-API-01: si la API existe pero lanza o devuelve una descripción sin `availability`, se devuelve
-  // ENGINE_READ_FAILED; nunca se cae al respaldo local (no acredita disponibilidad, fórmula ni Dharma).
+  // HUD-API-01: si la API existe pero lanza o devuelve una descripción sin `availability.allowed` booleano
+  // (R2: `{}`, `{availability:{}}`, allowed no booleano, availability no objeto), se devuelve ENGINE_READ_FAILED;
+  // nunca se cae al respaldo local (no acredita disponibilidad, fórmula ni Dharma).
   function readEngineDescription(actor, resolved) {
     if (typeof engine.describeAction !== "function") return null;
     const input = { actor, user: user ?? globalThis.game?.user ?? null };
@@ -372,7 +377,21 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       input.targetToken = safe(() => engine.getTargetToken?.(), null) ?? null;
     }
     const description = safe(() => engine.describeAction(input), null);
-    return description?.availability ? description : ENGINE_READ_FAILED;
+    return isEngineRead(description) ? description : ENGINE_READ_FAILED;
+  }
+
+  function isEngineRead(description) {
+    const availability = description?.availability;
+    return !!description && typeof description === "object" &&
+      !!availability && typeof availability === "object" && typeof availability.allowed === "boolean";
+  }
+
+  // HUD-API-01 R2: preparación Dharma de una lectura válida, o null si falta, no es elegible o no es de esta acción.
+  function engineDharma(read, expectedActionKey) {
+    const dharma = read?.dharma;
+    if (!dharma || typeof dharma !== "object" || typeof dharma.eligible !== "boolean") return null;
+    if (dharma.eligible !== true || dharma.actionKey !== expectedActionKey || !text(dharma.previewFormula)) return null;
+    return dharma;
   }
 
   // HUD-API-01: evaluación del motor no disponible → acción no disponible, sin fórmula ni Dharma.
