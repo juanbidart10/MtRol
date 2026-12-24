@@ -10,6 +10,8 @@ import {
   moveSlot,
   parseHudDropData,
   renameBank as renameBankInConfig,
+  resetBankLabel as resetBankLabelInConfig,
+  bankDisplayLabel,
   setActiveBank,
   setSlot,
   setThemeOverride,
@@ -30,6 +32,52 @@ import {
 } from "./action-hud-theme.js";
 import { ACTION_HUD_DRAG_TYPES } from "./action-hud-constants.js";
 import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
+import { ASTROLABIO_GEOMETRY } from "./astrolabio/astrolabio-geometry.js";
+import { ASTROLABIO_COMMON_ASSETS, projectAstrolabioSlots } from "./astrolabio/astrolabio-theme.js";
+import { describeResourceBar, resolveSlotOverlay } from "./astrolabio/astrolabio-gauges.js";
+
+// ── Astrolabio Fase 2 (presentación) ─────────────────────────────────────────────────────────────
+// Estilo absoluto de cada hijo del contenedor 1280 × 400, tomado tal cual de geometria.json (vía
+// ASTROLABIO_GEOMETRY). El z-index es el índice de pintura + 1: el orden visual es exactamente el de la
+// geometría aunque el DOM siga el orden de Tab (pestañas → ranuras → ajustes → visibilidad).
+const geometryStyle = index => {
+  const { x, y, w, h } = ASTROLABIO_GEOMETRY[index];
+  return `left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${index + 1}`;
+};
+const GEOMETRY_INDEX = Object.freeze({
+  conectorIzquierdo: 0, marcoIzquierdo: 1, conectorDerecho: 2, marcoDerecho: 3, retrato: 4, astrolabio: 5,
+  medallon: 6, hp: 7, valHp: 8, ajustes: 9, mp: 10, valMp: 11, visibilidad: 12, soporte: 13, tab0: 14, gema: 17, slot0: 18
+});
+const ASTROLABIO_LAYOUT = Object.freeze(Object.fromEntries(
+  Object.entries(GEOMETRY_INDEX).filter(([key]) => key !== "tab0" && key !== "slot0").map(([key, index]) => [key, geometryStyle(index)])
+));
+const TAB_ICONS = Object.freeze([ASTROLABIO_COMMON_ASSETS.tabCombate, ASTROLABIO_COMMON_ASSETS.tabCompetencias, ASTROLABIO_COMMON_ASSETS.tabUtilidades]);
+const finiteOrNull = value => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+function readVital(actor, key) {
+  const vital = actor?.system?.vitales?.[key] ?? null;
+  return describeResourceBar({ value: finiteOrNull(Number(vital?.value)), max: finiteOrNull(Number(vital?.max)) });
+}
+
+// Superposición de la ranura (una sola): datos estructurados del motor (AST-04) o, si la ranura no es
+// ejecutable (ítem ausente, acción no admitida), candado con el motivo de la resolución.
+function slotOverlay({ empty, structured, inert, reason }) {
+  const overlay = resolveSlotOverlay({
+    empty,
+    cooldown: structured?.cooldown ?? null,
+    availability: structured?.availability ?? null
+  });
+  if (!empty && inert && overlay.kind === "none") return { kind: "lock", arc: null, counter: null, reason: reason ?? null };
+  return overlay;
+}
+
+function slotStateAria(base, overlay) {
+  if (overlay.kind === "cooldown") return hudFormat("MTROL.ActionHud.UI.SlotCooldownAria", { slot: base, rounds: overlay.counter });
+  if (overlay.kind === "lock") {
+    return hudFormat("MTROL.ActionHud.UI.SlotLockedAria", { slot: base, reason: overlay.reason || hudLocalize("MTROL.ActionHud.UI.SlotLockedNoReason") });
+  }
+  return base;
+}
 
 const themeOverrideLabel = value => hudLocalize(value === "auto" ? ACTION_HUD_THEME_AUTO_LABEL_KEY : ACTION_HUD_THEME_LABEL_KEYS[value]);
 
@@ -46,7 +94,8 @@ function buildLabels() {
     slots: hudLocalize("MTROL.ActionHud.UI.Slots"),
     clearSlot: hudLocalize("MTROL.ActionHud.UI.ClearSlot"),
     theme: hudLocalize("MTROL.ActionHud.UI.Theme"),
-    configHint: hudLocalize("MTROL.ActionHud.UI.ConfigHint")
+    configHint: hudLocalize("MTROL.ActionHud.UI.ConfigHint"),
+    closeConfig: hudLocalize("MTROL.ActionHud.UI.CloseConfig")
   };
 }
 
@@ -70,6 +119,10 @@ export function createActionHudController({
   let configMode = false;
   // Dharma armado para la siguiente activación (estado de sesión, nunca persistido).
   let dharmaArmed = false;
+  // DEC-F2-02 · bloqueo seguro hasta Fase 3 (A-R4-02): mientras una activación con Dharma del HUD está en
+  // curso (selector nativo abierto o handler en ejecución) no se arma ni se lanza otra. Sin esto, dos
+  // preparaciones de la misma clave se pisan en el Map de la hoja (selector tardío y limpieza ajena).
+  let dharmaInFlight = false;
   const pending = new Set();
 
   const track = promise => {
@@ -140,11 +193,16 @@ export function createActionHudController({
     const descriptor = config.banks[config.activeBank]?.slots?.[index] ?? null;
     if (!descriptor) return false;
     if (descriptor.kind === ACTION_HUD_SLOT_KINDS.UTILITY && descriptor.utility === ACTION_HUD_UTILITIES.BURN_DHARMA) {
+      if (dharmaInFlight && !dharmaArmed) {
+        notify?.warn?.(hudLocalize("MTROL.ActionHud.Warn.DharmaBusy"));
+        return false;
+      }
       toggleDharma();
       return true;
     }
     const dharma = dharmaArmed;
     dharmaArmed = false;
+    if (dharma) dharmaInFlight = true;
     try {
       return await service.activate(actor, descriptor, {
         shiftKey,
@@ -152,11 +210,18 @@ export function createActionHudController({
         lockKey: slotLockKey(actor.uuid, config.activeBank, index)
       });
     } finally {
+      if (dharma) dharmaInFlight = false;
       rerender();
     }
   }
 
   function toggleDharma(value = !dharmaArmed) {
+    if (value === true && dharmaInFlight) {
+      notify?.warn?.(hudLocalize("MTROL.ActionHud.Warn.DharmaBusy"));
+      dharmaArmed = false;
+      rerender();
+      return false;
+    }
     dharmaArmed = value === true && Boolean(getActor());
     rerender();
     return dharmaArmed;
@@ -210,6 +275,7 @@ export function createActionHudController({
 
   const clearSlot = (bank, index) => updateConfig(config => clearSlotInConfig(config, bank, index));
   const renameBank = (bank, label) => updateConfig(config => renameBankInConfig(config, bank, label));
+  const resetBankLabel = bank => updateConfig(config => resetBankLabelInConfig(config, bank));
   const setTheme = theme => updateConfig(config => setThemeOverride(config, theme));
   const selectBank = bank => updateConfig(config => setActiveBank(config, bank));
   const cycleBank = delta => updateConfig(config => cycleBankInConfig(config, delta));
@@ -218,6 +284,45 @@ export function createActionHudController({
     configMode = value === true;
     rerender();
     return configMode;
+  }
+
+  // Contexto visual del Astrolabio. Solo lecturas ya disponibles (actor, configuración, descripciones):
+  // ninguna escritura, ejecución, tirada ni Dharma (T9). La familia sale del dominio canónico de clase
+  // y el override del usuario es solo visual (D-03/D-05, projectAstrolabioSlots).
+  function buildAstrolabioContext(actor, config, theme, slots) {
+    const classDomain = resolveActionHudTheme(actor, "auto");
+    const projection = projectAstrolabioSlots(
+      slots.map(slot => (slot.empty ? null : { structured: slot.structured ?? null, overlay: slot.overlay })),
+      { classDomain, override: config.theme }
+    );
+    const visual = projection.theme;
+    const hp = readVital(actor, "hp");
+    const mp = readVital(actor, "mp");
+    return {
+      family: visual.family,
+      visualTheme: visual.visualTheme,
+      assets: { ...visual.assets, ...ASTROLABIO_COMMON_ASSETS },
+      hasGem: Boolean(visual.assets.gema),
+      layout: ASTROLABIO_LAYOUT,
+      portrait: actor.img ?? null,
+      regionLabel: hudFormat("MTROL.ActionHud.UI.HudRegion", { name: actor.name }),
+      hp: { ...hp, ariaText: hudFormat("MTROL.ActionHud.UI.VitalHp", { value: hp.text }) },
+      mp: { ...mp, ariaText: hudFormat("MTROL.ActionHud.UI.VitalMp", { value: mp.text }) },
+      slots: projection.slots.map((entry, index) => {
+        const slot = slots[index];
+        const overlay = entry.engine?.overlay ?? slot.overlay;
+        return {
+          index,
+          overlay: overlay.kind,
+          isCooldown: overlay.kind === "cooldown",
+          isLock: overlay.kind === "lock",
+          arc: overlay.arc,
+          counter: overlay.counter,
+          stateAriaLabel: slotStateAria(slot.ariaLabel, overlay),
+          reason: overlay.reason
+        };
+      })
+    };
   }
 
   function buildContext() {
@@ -231,24 +336,32 @@ export function createActionHudController({
     const activeBank = config.activeBank;
     const slots = config.banks[activeBank].slots.map((descriptor, index) => {
       const keyLabel = keyLabelForSlot(index);
-      const base = { index, bank: activeBank, keyLabel, empty: !descriptor };
-      if (!descriptor) return { ...base, ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotEmptyAria", { key: keyLabel }) };
+      const base = { index, bank: activeBank, keyLabel, empty: !descriptor, style: geometryStyle(GEOMETRY_INDEX.slot0 + index) };
+      if (!descriptor) {
+        return { ...base, overlay: slotOverlay({ empty: true }), ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotEmptyAria", { key: keyLabel }) };
+      }
       const resolved = service.resolveSlot(actor, descriptor);
       const description = service.describe(actor, descriptor);
+      const inert = resolved.status !== "ready";
+      const reason = description?.unavailableReason ?? resolved.reason ?? null;
+      const overlay = slotOverlay({ empty: false, structured: description?.structured ?? null, inert, reason });
       return {
         ...base,
+        structured: description?.structured ?? null,
+        overlay,
         name: resolved.label,
         img: resolved.img,
         typeLabel: resolved.typeLabel ?? "—",
         ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotAria", { key: keyLabel, name: resolved.label, type: resolved.typeLabel ?? "—" }),
         category: resolved.category ?? "unknown",
         status: resolved.status,
-        inert: resolved.status !== "ready",
+        inert,
         armed: dharmaArmed && descriptor.kind === ACTION_HUD_SLOT_KINDS.UTILITY && descriptor.utility === ACTION_HUD_UTILITIES.BURN_DHARMA,
         available: description?.available === true,
-        reason: description?.unavailableReason ?? resolved.reason ?? null
+        reason
       };
     });
+    const astrolabio = buildAstrolabioContext(actor, config, theme, slots);
     return {
       hasActor: true,
       actorName: actor.name,
@@ -262,12 +375,23 @@ export function createActionHudController({
       dharmaTitle: hudLocalize(dharmaArmed ? "MTROL.ActionHud.UI.DharmaArmed" : "MTROL.ActionHud.UI.DharmaIdle"),
       labels: buildLabels(),
       activeBank,
-      banks: config.banks.map((bank, index) => ({
-        index, number: index + 1, label: bank.label, active: index === activeBank,
-        ariaLabel: hudFormat("MTROL.ActionHud.UI.BankAria", { number: index + 1, label: bank.label }),
-        configLabel: hudFormat("MTROL.ActionHud.UI.DefaultBank", { number: index + 1 })
-      })),
-      slots,
+      banks: config.banks.map((bank, index) => {
+        const label = bankDisplayLabel(bank, index);
+        return {
+          index, number: index + 1, label, active: index === activeBank,
+          labelSource: bank.labelSource,
+          isCustom: bank.labelSource === "custom",
+          // El campo de edición muestra solo el rótulo explícito; vacío = default por índice.
+          editLabel: bank.labelSource === "custom" ? bank.label : "",
+          ariaLabel: hudFormat("MTROL.ActionHud.UI.BankAria", { number: index + 1, label }),
+          configLabel: hudFormat("MTROL.ActionHud.UI.DefaultBank", { number: index + 1 }),
+          resetLabel: hudFormat("MTROL.ActionHud.UI.ResetBankLabel", { number: index + 1 }),
+          tabIcon: TAB_ICONS[index] ?? null,
+          tabStyle: geometryStyle(GEOMETRY_INDEX.tab0 + index)
+        };
+      }),
+      astrolabio,
+      slots: slots.map((slot, index) => ({ ...slot, astro: astrolabio.slots[index] })),
       palette: configMode ? service.listPaletteEntries(actor).map(group => ({
         ...group,
         entries: group.entries.map(entry => ({
@@ -292,7 +416,7 @@ export function createActionHudController({
   const controller = Object.freeze({
     isEnabled, setEnabled, toggle: () => setEnabled(!isEnabled()), getActor, getConfig, refresh, rerender, refreshTooltip,
     activateSlot, handleSlotKey, handleBankKey, handleCycleKey, handleToggleKey,
-    assignFromDrop, clearSlot, renameBank, setTheme, selectBank, cycleBank, toggleConfigMode,
+    assignFromDrop, clearSlot, renameBank, resetBankLabel, setTheme, selectBank, cycleBank, toggleConfigMode,
     isConfigMode: () => configMode, toggleDharma, isDharmaArmed: () => dharmaArmed, buildContext, describeSlot, savePosition, getSavedPosition, idle
   });
   return controller;

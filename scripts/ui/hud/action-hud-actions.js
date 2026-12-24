@@ -553,7 +553,8 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
   function describeCompetency(actor, resolved) {
     const read = readEngineDescription(actor, resolved);
     if (read === ENGINE_READ_FAILED) return engineReadFailedDetail();
-    if (read) return describeCompetencyFromEngine(actor, resolved, read);
+    // AST-04 (Astrolabio Fase 2): la misma lectura viaja, sin exponerse, a la proyección `structured`.
+    if (read) return { ...describeCompetencyFromEngine(actor, resolved, read), engineRead: read };
     const item = resolved.item;
     const view = safe(() => engine.prepareExecutableItemData(item, null, actor), {}) ?? {};
     const context = safe(() => engine.getTurnContext(), {}) ?? {};
@@ -725,7 +726,28 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
         ? field("description", L("MTROL.ActionHud.Field.Description"), descriptionText)
         : field("description", L("MTROL.ActionHud.Field.Description"), L("MTROL.ActionHud.Value.NoDescription"), "na")
     ];
-    return Object.freeze({ ...base, available: detail.available, unavailableReason: detail.unavailableReason, fields: Object.freeze(fields) });
+    const structured = structuredProjection(engineRead ?? detail.engineRead ?? null, detail);
+    return Object.freeze({ ...base, available: detail.available, unavailableReason: detail.unavailableReason, fields: Object.freeze(fields), structured });
+  }
+
+  // AST-04 · excepción acotada de Fase 2 (A-R2-03 + A-R3-03): proyección ADITIVA del mismo `read` de
+  // `describeAction` que alimenta el tooltip. Sin parseo de texto ni reglas nuevas; `fields`, disponibilidad,
+  // costes, ejecución y handlers no cambian. Sin lectura del motor → `cooldown: null`.
+  function structuredProjection(read, detail) {
+    const humanReason = read?.availability?.humanReason ?? null;
+    const cooldown = read?.cooldown
+      ? Object.freeze({
+        configured: read.cooldown.configured,
+        roundsRemaining: read.cooldown.roundsRemaining,
+        available: read.cooldown.available,
+        humanReason
+      })
+      : null;
+    const availability = Object.freeze({
+      allowed: detail.available,
+      humanReason: humanReason ?? detail.unavailableReason ?? null
+    });
+    return Object.freeze({ cooldown, availability });
   }
 
   function listPaletteEntries(actor) {
