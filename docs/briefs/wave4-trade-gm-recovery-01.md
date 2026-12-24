@@ -95,7 +95,7 @@ Se compara tres veces:
 
 Al reanudar, la propia acción avanza el receipt. Desde el primer efecto se exige igualdad en todo lo que ella no cambia, y en lo demás sólo se admite su propio avance: los checkpoints confirmados más los suyos, y en cada Item el valor anterior o el que ella escribió. Cualquier otra diferencia detiene el efecto siguiente. Lo ya aplicado se compensa o se retiene según las reglas de #41; no hay otra vía.
 
-Como al reanudar no hay ninguna escritura de runtime antes del primer efecto **[C]**, hace falta un punto de comprobación: `recoverExecution` acepta un `beforeEffect` opcional que se suma a `assertRecoverable` y corre también antes de cada crédito. Sin ese parámetro, su comportamiento es idéntico. Es el único cambio en `trade-transfer-service.js`.
+Como al reanudar no hay ninguna escritura de runtime antes del primer efecto **[C]**, hace falta un punto de comprobación: `recoverExecution` acepta un `beforeEffect` opcional que se suma a `assertRecoverable` en los puntos donde #41 ya la llama: al empezar, antes de cada crédito y antes de cada débito **[C]**. Cuando el débito borra el Item entero, después de ese punto se espera la autorización del ledger (`withReservationOwnerDeleteAuthorization`) **[C]**; en ese camino `beforeEffect` corre otra vez dentro de `deleteEffect`, justo antes de borrar. Sin el parámetro, el comportamiento es idéntico. Son los únicos cambios en `trade-transfer-service.js`.
 
 `operationId` queda ligado a la solicitud completa, incluida `evidence`: repetirlo con el mismo contenido devuelve el mismo resultado y con otro contenido se rechaza, como ya hace el almacén de receipts **[C]**.
 
@@ -205,7 +205,7 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 | T06 | Plan ausente; receipt ajeno | Sin acción; el comando directo también se rechaza |
 | T07 | `failExecution` directo sin prueba | Rechazado por el store |
 | T08 | La evidencia cambia entre diagnóstico y confirmación | `TRADE_EVIDENCE_CHANGED`; cero escrituras |
-| T09 | Con el mismo veredicto, cambia un checkpoint, el plan, una reserva, el origen o el destino: tras el diálogo, durante la espera del pase, antes de cada efecto y antes de cada escritura de cierre | `TRADE_EVIDENCE_CHANGED` o `held`; ningún efecto posterior al cambio |
+| T09 | Con el mismo veredicto, cambia un checkpoint, el plan, una reserva, el origen o el destino: tras el diálogo, durante la espera del pase, antes de cada efecto, durante la autorización de una baja completa y antes de cada escritura de cierre | `TRADE_EVIDENCE_CHANGED` o `held`; ningún efecto posterior al cambio |
 | T10 | Doble click; reintento con otro `operationId` | Un solo cierre |
 | T11 | A→B→A en cada frontera de escritura | A no escribe tras el relevo; un solo cierre |
 | T12 | Acción durante un pase, y pase durante una acción | Se ordenan; el pase procesa las demás sesiones |
