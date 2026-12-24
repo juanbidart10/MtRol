@@ -14,6 +14,9 @@ const KNOWN_ROOTS = Object.freeze([
 
 export const DAMAGE_VARIANTS = Object.freeze({ NORMAL: "NORMAL", COUNTERATTACK: "COUNTERATTACK" });
 
+// Usos del slot contextual de Orbe: viajan como modo declarado sin ser modalidades.
+const CONTEXTUAL_USE_MODES = Object.freeze(["attack", "movement"]);
+
 function findExecutionMode(item, declaredMode) {
   return Array.from(item?.system?.executionModes ?? []).find(candidate => candidate?.modeId === declaredMode);
 }
@@ -29,7 +32,7 @@ export function resolveDamageFormula(item, declaredMode = null, {
   strictMode = false
 } = {}) {
   const mode = findExecutionMode(item, declaredMode);
-  if (strictMode && declaredMode && !mode) {
+  if (strictMode && declaredMode && !mode && !CONTEXTUAL_USE_MODES.includes(declaredMode)) {
     throw Object.assign(new Error(`${item?.name ?? "La habilidad"} ya no tiene la modalidad declarada.`), {
       reasonCode: "DECLARED_MODE_MISSING"
     });
