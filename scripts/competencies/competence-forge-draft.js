@@ -13,8 +13,8 @@ const FLAG = Object.freeze({ type: "boolean" });
 const TEXT_LIST = Object.freeze({ type: "list", element: "string" });
 const RECORD_LIST = Object.freeze({ type: "list", element: "object" });
 
-// Los campos de la hoja actual. `counterDamageFormula` y `useResolution` se
-// agregarán con E1 y E2; hasta entonces son desconocidos.
+// Campos que la Forja puede cambiar. `useResolution` sigue siendo desconocido:
+// activar la consecuencia por uso necesita el selector de E2b.
 export const COMPETENCE_FORGE_FIELDS = Object.freeze({
   name: TEXT,
   img: TEXT,
@@ -41,6 +41,7 @@ export const COMPETENCE_FORGE_FIELDS = Object.freeze({
   "system.effectIntensity": NUMBER,
   "system.formula": TEXT,
   "system.damageFormula": TEXT,
+  "system.counterDamageFormula": TEXT,
   "system.damageSourceAttribute": NULLABLE_TEXT,
   "system.resolutionResult": TEXT,
   "system.atributo": TEXT,

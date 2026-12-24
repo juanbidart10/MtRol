@@ -1286,6 +1286,20 @@ Dictamen de la QA independiente del 2026-12-23. Un PASS automatizado no certific
 | V1b | #35 · `be0ba9a` | PASS automatizado | Certificación en Foundry |
 | V2 | — | BLOCKED | E1, E2a, E2b y composición con el HUD |
 
+### 25.7 Editor único (DEC-FORGE-UI-01, 2026-12-24)
+
+La Forja reemplaza a la hoja anterior en v1.4.5. Reparto:
+
+| Parte | Paquete |
+| --- | --- |
+| Hoja registrada por defecto, borrador, guardado por `competence.forge-save`, conflictos, permisos, daño en contraataque | V1b |
+| Refresco de ficha y HUD al guardar | Ya existe: hooks `updateItem` |
+| Activar `useResolution: by-use`, y con eso el control Movimiento | E2b, que aporta el selector en la ficha |
+| Usos y daño en contraataque en la descripción del HUD | V2 |
+
+- `competencia-sheet.js` y su plantilla quedan en el código sin registrar, sólo para revertir. Se eliminan al certificar el reemplazo.
+- Mientras la habilidad tenga consecuencia única, Movimiento se muestra y conserva, pero no se edita: el motor no lo distingue.
+
 ### 25.6 E1 · Arranque — `wave4/forge-e1-counter-damage`
 
 Sale de `develop` con FG-H12 ya integrado. No se crea la rama antes: E1 reutiliza `response-attempt.js`.

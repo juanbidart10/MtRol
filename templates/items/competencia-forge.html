@@ -36,8 +36,8 @@
       <div class="mtrol-forja-uses" role="group" aria-label="{{label}}">
         <span class="mtrol-forja-plate" aria-hidden="true">{{label}}</span>
         {{#each options}}
-        <label class="mtrol-forja-use is-{{icon}}" data-forge-region="use-{{icon}}">
-          <input type="checkbox" name="mtrolCapability.{{value}}" data-forge-use="{{value}}" {{#if selected}}checked{{/if}} {{#unless ../../editable}}disabled{{/unless}} />
+        <label class="mtrol-forja-use is-{{icon}}" data-forge-region="use-{{icon}}"{{#if title}} title="{{title}}"{{/if}}>
+          <input type="checkbox" name="mtrolCapability.{{value}}" data-forge-use="{{value}}" {{#if selected}}checked{{/if}} {{#if disabled}}disabled{{/if}} />
           <i class="mtrol-forja-glyph is-{{icon}}" aria-hidden="true"></i>
           <span>{{label}}</span>
         </label>

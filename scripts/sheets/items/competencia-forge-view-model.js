@@ -2,16 +2,17 @@
 //
 // Convierte una habilidad y su borrador en lo que muestra la pantalla. Usa las
 // funciones del motor para usos, dominio, daño y costo: no calcula reglas por su
-// cuenta, no tira dados y no escribe. Todavía no tiene consumidores: la pantalla
-// se activa con V2, cuando existan E1 y E2.
+// cuenta, no tira dados y no escribe.
 import { getItemAbilityDamageConfig, MTROL_RESOLUTION_RESULTS } from "../../actions/ability-config.js";
 import { getItemResolutionResult } from "../../actions/action-definition-resolver.js";
 import { getCanonicalDamageFormula } from "../../actions/combat-ability-policy.js";
 import {
   DEFAULT_ALLOWED_RESPONSES,
   getOppositionActionDefinition,
+  getUseResolution,
   OPPOSITION_CAPABILITIES,
-  OPPOSITION_DOMAINS
+  OPPOSITION_DOMAINS,
+  USE_RESOLUTIONS
 } from "../../actions/opposition-policy.js";
 import { calcularConsumoMP } from "../../combat/mp-engine.js";
 import { MTROL_ORB_REGISTRY } from "../../progression/orb-registry.js";
@@ -109,7 +110,8 @@ function applyDraft(root, draft, prefix = "system.") {
   return system;
 }
 
-function projectDraft(item, draft) {
+/** La habilidad como quedaría con el borrador aplicado. */
+export function projectForgeDraft(item, draft) {
   return {
     id: item.id,
     uuid: item.uuid,
@@ -260,7 +262,7 @@ function projectValidation(errors) {
 export function buildCompetenceForgeViewModel(item, {
   draft = {}, editable = false, errors = null, calculateCost = calcularConsumoMP
 } = {}) {
-  const projected = projectDraft(item, draft);
+  const projected = projectForgeDraft(item, draft);
   const { system } = projected;
   const definition = getOppositionActionDefinition(projected);
   const { capabilities } = definition;
@@ -275,9 +277,19 @@ export function buildCompetenceForgeViewModel(item, {
   const level = Number(system.nivel ?? MIN_LEVEL);
   const categoryOptions = options(CATEGORIES, system.categoria);
   const categoryLabel = categoryOptions.find(option => option.selected).label;
+  const byUse = getUseResolution(projected) === USE_RESOLUTIONS.BY_USE;
   const uses = USE_GROUPS.map(group => ({
     label: group.label,
-    options: group.uses.map(use => ({ ...use, selected: capabilities.includes(use.value) }))
+    options: group.uses.map(use => {
+      // Sin consecuencia por uso, el motor no distingue Movimiento: no se ofrece un control sin efecto.
+      const inert = use.value === OPPOSITION_CAPABILITIES.MOVEMENT && !byUse;
+      return {
+        ...use,
+        selected: capabilities.includes(use.value),
+        disabled: !editable || inert,
+        title: inert ? "Todavía no se puede combinar Movimiento con otros usos" : ""
+      };
+    })
   }));
   const validation = projectValidation(errors);
   const roll = String(system.formula || system.formulaTirada || "");
@@ -325,4 +337,29 @@ export function buildCompetenceForgeViewModel(item, {
     },
     validation
   };
+}
+
+const MAIN_FIELD_LABELS = Object.freeze({
+  name: "Nombre", img: "Icono", "system.nivel": "Nivel", "system.categoria": "Categoría",
+  "system.actionDomain": "Dominio", "system.capabilities": "Usos permitidos", "system.formula": "Tirada",
+  "system.damageFormula": "Daño normal", "system.counterDamageFormula": "Daño en contraataque",
+  "system.allowedResponses": "Respuestas permitidas al rival"
+});
+const VALUE_LABELS = Object.freeze({
+  "system.categoria": Object.fromEntries(CATEGORIES), "system.actionDomain": Object.fromEntries(DOMAINS)
+});
+
+/** Conflictos de guardado con los nombres y valores que muestra la pantalla. */
+export function describeForgeConflicts(item, conflicts) {
+  const fields = buildCompetenceForgeViewModel(item).sections.flatMap(section => section.fields);
+  return conflicts.map(({ field, current, draft }) => {
+    const control = fields.find(entry => entry.name === field);
+    const describe = value => {
+      if (Array.isArray(value)) return value.map(entry => USE_LABELS[entry]).filter(Boolean).join(", ") || "Ninguno";
+      if (typeof value === "boolean") return value ? "Sí" : "No";
+      const label = VALUE_LABELS[field]?.[value ?? ""] ?? control?.options?.find(option => option.value === (value ?? ""))?.label;
+      return label ?? (String(value ?? "") || "Vacío");
+    };
+    return { field, label: MAIN_FIELD_LABELS[field] ?? control?.label ?? field, current: describe(current), draft: describe(draft) };
+  });
 }

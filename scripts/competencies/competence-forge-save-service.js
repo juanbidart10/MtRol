@@ -18,7 +18,7 @@ import {
   normalizeForgeValue
 } from "./competence-forge-draft.js";
 
-const EXECUTION_MODE_KEYS = Object.freeze(["modeId", "label", "strategy", "resolutionResult", "damageFormula"]);
+const EXECUTION_MODE_KEYS = Object.freeze(["modeId", "label", "strategy", "resolutionResult", "damageFormula", "counterDamageFormula"]);
 
 const itemSaveQueues = new Map();
 
@@ -156,7 +156,9 @@ export function validateCompetenceForgeResult(item) {
     }
   }
   if (definition.resolutionResult !== "damage") {
-    for (const [field, options] of [["formula", {}], ["damageFormula", { allowWeapons: true }]]) {
+    for (const [field, options] of [
+      ["formula", {}], ["damageFormula", { allowWeapons: true }], ["counterDamageFormula", { allowWeapons: true }]
+    ]) {
       errors.push(...validateCanonicalFormula(system[field], { required: false, label: field, ...options }).errors);
     }
   }
