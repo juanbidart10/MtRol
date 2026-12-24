@@ -1,0 +1,200 @@
+// LANZAR DAÑO después de recargar. Foundry dibuja el chat antes de `ready`,
+// cuando la memoria local de oposiciones todavía está vacía: el botón depende
+// del derecho persistido, no de esa memoria.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { actions, combat, damage, reload, relieve, state, users } from "./helpers/opposition-response-fixture.mjs";
+import { openDamage } from "./helpers/damage-execution-fixture.mjs";
+import { handleSocketResponse } from "../scripts/core/socket-requests.js";
+import { dispatchActionSocketCommand } from "../scripts/runtime/action-commands.js";
+
+damage.registerResolvedDamageChatHandler();
+const DAMAGE = "mtrol-resolved-damage";
+const CANCEL = "mtrol-cancel-damage";
+
+function makeButton(action, pendingActionId) {
+  const button = { dataset: { action, pendingActionId }, disabled: false, removed: false, listeners: new Set(),
+    addEventListener: (_type, fn) => button.listeners.add(fn), removeEventListener: (_type, fn) => button.listeners.delete(fn),
+    remove() { button.removed = true; }, closest: selector => selector.includes(action) ? button : null };
+  button.click = () => Promise.all([...button.listeners].map(fn => fn({ target: button, preventDefault() {}, stopPropagation() {} })));
+  return button;
+}
+
+/** Dibuja la tarjeta guardada en el chat, con DOM o con la envoltura de jQuery. */
+async function render(f, user, { jquery = false, content = f.card() } = {}) {
+  game.user = user;
+  const buttons = [DAMAGE, CANCEL].filter(action => content.includes(`data-action="${action}"`)).map(action => makeButton(action, f.id));
+  const matching = selector => buttons.filter(button => selector.includes(`"${button.dataset.action}"`));
+  const html = jquery
+    ? { find: selector => {
+        const found = matching(selector);
+        const wrapper = { toArray: () => found, off: () => wrapper, remove: () => found.forEach(button => button.remove()),
+          on: (_name, fn) => { found.forEach(button => button.addEventListener("click", fn)); return wrapper; } };
+        return wrapper;
+      } }
+    : { querySelectorAll: matching };
+  for (const hook of state.hooks.get("renderChatMessage") ?? []) await hook({}, html);
+  return { launch: buttons.find(button => button.dataset.action === DAMAGE && !button.removed) ?? null,
+    cancel: buttons.find(button => button.dataset.action === CANCEL && !button.removed) ?? null };
+}
+
+test("F5 del jugador ganador: el botón vuelve desde el derecho persistido (DOM y jQuery)", async t => {
+  for (const jquery of [false, true]) {
+    const f = await openDamage(t);
+    reload();
+    assert.equal(actions.getPendingAction(f.id), null, "el chat se dibuja sin memoria local");
+    const { launch, cancel } = await render(f, users.attacker, { jquery });
+    assert.ok(launch, `botón disponible (${jquery ? "jQuery" : "DOM"})`);
+    assert.equal(launch.listeners.size, 1);
+    assert.equal(cancel, null, "cancelar sigue siendo del GM");
+  }
+});
+
+test("F5 del Primary GM: conserva LANZAR y CANCELAR; el rival no recibe el botón", async t => {
+  const f = await openDamage(t);
+  reload();
+  const gm = await render(f, users.gm);
+  assert.ok(gm.launch);
+  assert.ok(gm.cancel);
+  assert.equal((await render(f, users.defender)).launch, null);
+});
+
+test("dibujar la tarjeta no escribe, no tira y no carga la memoria local", async t => {
+  const f = await openDamage(t);
+  reload();
+  const before = JSON.stringify(combat.flags);
+  const totals = f.totals();
+  let writes = 0;
+  state.onWrite = () => { writes += 1; };
+  for (let index = 0; index < 3; index += 1) await render(f, users.attacker);
+  assert.equal(writes, 0);
+  assert.equal(JSON.stringify(combat.flags), before);
+  assert.deepEqual(f.totals(), totals);
+  assert.equal(actions.getPendingAction(f.id), null);
+});
+
+test("daño ya consumado: una tarjeta vieja con el botón no lo recupera, con o sin memoria local", async t => {
+  const f = await openDamage(t);
+  const stale = f.card();
+  assert.match(stale, new RegExp(DAMAGE));
+  await f.roll([7, 5]);
+  const totals = f.totals();
+  assert.equal(totals.hp, 13);
+  for (const user of [users.attacker, users.gm]) {
+    assert.equal((await render(f, user, { content: stale })).launch, null, "con memoria local");
+  }
+  reload();
+  for (const user of [users.attacker, users.gm]) {
+    assert.equal((await render(f, user, { content: stale })).launch, null, "recién recargado");
+  }
+  assert.deepEqual(f.totals(), totals);
+});
+
+test("derecho en curso, en revisión, cancelado o inexistente: sin botón", async t => {
+  const f = await openDamage(t);
+  const stale = f.card();
+  const stored = combat.flags.mtrol.runtime.pendingActions[f.id];
+  for (const status of ["rolling", "recovery-required", "close-pending", "cancelled"]) {
+    stored.damage.status = status;
+    reload();
+    assert.equal((await render(f, users.attacker, { content: stale })).launch, null, status);
+  }
+  stored.damage.status = "available";
+  assert.ok((await render(f, users.attacker, { content: stale })).launch);
+  delete combat.flags.mtrol.runtime.pendingActions[f.id];
+  assert.equal((await render(f, users.attacker, { content: stale })).launch, null, "sin registro persistido");
+});
+
+test("un aviso del Primary más nuevo que la copia persistida local decide", async t => {
+  const f = await openDamage(t);
+  const stale = f.card();
+  reload();
+  const synced = structuredClone(f.persisted());
+  synced.updatedAt += 1;
+  synced.damage.status = "rolling";
+  actions.receivePendingActionSync(synced);
+  assert.equal((await render(f, users.attacker, { content: stale })).launch, null);
+});
+
+test("un runtime ilegible no rompe el chat ni ofrece el botón", async t => {
+  const f = await openDamage(t);
+  const card = f.card();
+  reload();
+  combat.flags.mtrol.runtime.schemaVersion = 99;
+  const { launch, cancel } = await render(f, users.gm, { content: card });
+  assert.equal(launch, null);
+  assert.ok(cancel);
+});
+
+test("el derecho se encuentra aunque el Combat visible sea otro", async t => {
+  const f = await openDamage(t);
+  reload();
+  t.after(() => { game.combat = combat; });
+  game.combat = null;
+  assert.ok((await render(f, users.attacker)).launch);
+});
+
+test("clic del jugador recién recargado: pide la operación original y el daño ocurre una sola vez", async t => {
+  const f = await openDamage(t);
+  const operationId = f.operationId;
+  const before = f.totals();
+  reload();
+  const { launch } = await render(f, users.attacker);
+
+  const requests = [];
+  t.mock.method(game.socket, "emit", (_channel, message) => { if (message.action === "mtrolExecuteResolvedDamage") requests.push(message); });
+  state.rolls = [7, 5];
+  const click = launch.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(launch.disabled, true);
+  const request = requests[0];
+  assert.equal(request.payload.operationId, operationId, "identidad persistida, no una inventada");
+
+  // Lado del Primary GM: el mismo pedido llega dos veces.
+  game.user = users.gm;
+  await f.recover();
+  const send = () => dispatchActionSocketCommand({ ...request, requestingUserId: users.attacker.id });
+  const [first, second] = await Promise.all([send(), send()]);
+  assert.deepEqual(first.result.damageResult, second.result.damageResult);
+  const after = f.totals();
+  assert.deepEqual([after.hp, after.mp, after.turns, after.rolled], [13, before.mp - 1, before.turns + 1, 2]);
+
+  game.user = users.attacker;
+  handleSocketResponse({ action: "mtrolSocketResponse", requestId: request.requestId, targetUserId: users.attacker.id,
+    ok: true, result: first.result });
+  await click;
+  reload();
+  assert.equal((await render(f, users.attacker)).launch, null, "recargar después no lo devuelve");
+  assert.deepEqual(f.totals(), after);
+});
+
+test("cambio de autoridad: el nuevo Primary conserva el derecho y sólo él lo ejecuta", async t => {
+  const f = await openDamage(t);
+  const before = f.totals();
+  relieve();
+  const { launch } = await render(f, users.relief);
+  assert.ok(launch);
+  await f.pass();
+  state.rolls = [7, 5];
+  await launch.click();
+  const after = f.totals();
+  assert.deepEqual([after.hp, after.mp, after.turns, after.rolled], [13, before.mp - 1, before.turns + 1, 2]);
+  reload();
+  assert.equal((await render(f, users.gm)).launch, null);
+  assert.equal((await render(f, users.attacker)).launch, null);
+});
+
+test("clic del Primary antes de terminar la carga: se rechaza sin efectos y el botón queda utilizable", async t => {
+  const f = await openDamage(t);
+  const before = f.totals();
+  reload();
+  const { launch } = await render(f, users.gm);
+  await launch.click();
+  assert.deepEqual(f.totals(), before);
+  assert.equal(launch.disabled, false);
+  await f.recover();
+  state.rolls = [7, 5];
+  await launch.click();
+  assert.equal(f.totals().hp, 13);
+});
