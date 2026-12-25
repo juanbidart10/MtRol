@@ -50,6 +50,14 @@ function buildLabels() {
   };
 }
 
+// HUD-VISUAL: ¿un evento de invalidación del HUD-ENGINE-API afecta al personaje del HUD?
+// Globales (combate, turno, objetivo) siempre; los de documento, solo si son del personaje.
+export function isActionHudInvalidationRelevant(event, actor) {
+  if (!actor || !event) return false;
+  if (event.global === true) return true;
+  return Boolean(event.actorId) && event.actorId === actor.id;
+}
+
 export function createActionHudController({
   user,
   settings,
@@ -104,6 +112,10 @@ export function createActionHudController({
 
   function rerender() {
     if (app?.rendered && isEnabled()) app.render();
+  }
+
+  function refreshTooltip() {
+    if (app?.rendered && isEnabled()) app.refreshTooltip?.();
   }
 
   async function updateConfig(transform) {
@@ -278,7 +290,7 @@ export function createActionHudController({
   const idle = () => Promise.all([...pending]);
 
   const controller = Object.freeze({
-    isEnabled, setEnabled, toggle: () => setEnabled(!isEnabled()), getActor, getConfig, refresh, rerender,
+    isEnabled, setEnabled, toggle: () => setEnabled(!isEnabled()), getActor, getConfig, refresh, rerender, refreshTooltip,
     activateSlot, handleSlotKey, handleBankKey, handleCycleKey, handleToggleKey,
     assignFromDrop, clearSlot, renameBank, setTheme, selectBank, cycleBank, toggleConfigMode,
     isConfigMode: () => configMode, toggleDharma, isDharmaArmed: () => dharmaArmed, buildContext, describeSlot, savePosition, getSavedPosition, idle

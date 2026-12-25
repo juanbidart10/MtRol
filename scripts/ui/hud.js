@@ -1,12 +1,13 @@
 // MT Action HUD (HUD-01): registro en init y montaje en ready.
 // Complementa la hoja del personaje; no la reemplaza ni ejecuta reglas propias.
-import { createActionHudController } from "./hud/action-hud-controller.js";
+import { createActionHudController, isActionHudInvalidationRelevant } from "./hud/action-hud-controller.js";
 import { createActionHudService } from "./hud/action-hud-actions.js";
 import { createNativeActionHudEngine } from "./hud/action-hud-engine.js";
 import { createActionHudKeyHandlers, registerActionHudKeybindings } from "./hud/action-hud-keybindings.js";
 import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action-hud-storage.js";
 
 let controller = null;
+let engine = null;
 
 // Personaje del HUD: token controlado propio o, si no hay, el personaje asignado al usuario.
 export function resolveActionHudActor() {
@@ -16,12 +17,17 @@ export function resolveActionHudActor() {
   return candidate?.type === "personaje" && candidate.isOwner === true ? candidate : null;
 }
 
+function getEngine() {
+  engine ??= createNativeActionHudEngine();
+  return engine;
+}
+
 function getController() {
   if (controller) return controller;
   controller = createActionHudController({
     user: game.user,
     settings: game.settings,
-    service: createActionHudService({ engine: createNativeActionHudEngine(), user: game.user }),
+    service: createActionHudService({ engine: getEngine(), user: game.user }),
     resolveActor: resolveActionHudActor,
     createApp: hudController => new MtrolActionHudAppClass(hudController)
   });
@@ -40,6 +46,16 @@ function scheduleRefresh() {
 function isHudActor(actor) {
   const current = controller?.getActor?.();
   return Boolean(current && actor && (actor.id === current.id || actor.uuid === current.uuid));
+}
+
+// HUD-VISUAL: hooks de invalidación del HUD-ENGINE-API (actor, ítems, efectos, combate, objetivo).
+// El tooltip abierto se repinta en el acto; el estado de las ranuras, con el refresco diferido.
+function installInvalidation() {
+  getEngine().installInvalidation(event => {
+    if (!isActionHudInvalidationRelevant(event, controller?.getActor?.())) return;
+    controller.refreshTooltip();
+    scheduleRefresh();
+  });
 }
 
 function installRefreshHooks() {
@@ -66,6 +82,7 @@ export function registerMtrolActionHud() {
     ({ MtrolActionHudApp: MtrolActionHudAppClass } = await import("./hud/action-hud-app.js"));
     getController();
     installRefreshHooks();
+    installInvalidation();
     controller.refresh();
   });
 }
