@@ -71,8 +71,8 @@
 .trade-gm-terminal { padding: 24px; color: #e7c774; }
 
 /* TRADE-GM-RECOVERY-01: comercios en revisión. */
-/* ".mtrol button" pisa la tipografía de íconos de Foundry en la barra de título. */
-.mtrol-trade-recovery .window-header button { font-family: revert-layer; padding: revert-layer; }
+/* Los botones de MtRol pisan la tipografía de íconos de Foundry en la barra de título; el tema usa !important. */
+.mtrol.mtrol-trade-recovery .window-header button { font-family: revert-layer !important; padding: revert-layer !important; }
 .trade-recovery-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; margin-top: 12px; }
 .trade-recovery-list { display: grid; gap: 6px; align-content: start; }
 .trade-recovery-list button { width: 100%; height: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; padding: 9px 10px; text-align: left; border: 1px solid #3e3527; background: #0f0e10; color: #efe3c4; }

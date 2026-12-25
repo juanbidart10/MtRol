@@ -2,7 +2,7 @@
 
 RIESGO: CRÍTICO (autoridad, persistencia, reservas) · OWNER: hilo Trade · RAMA: `wave4/trade-gm-recovery-01` · BASE: `develop@ce36883`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: contrato R4 con PASS preventivo (comentario 8050415900) e **implementado** sobre #41 R6 (`8c5a455`), con autorización de Dirección. Las precisiones de la implementación están en §13. Falta QA independiente del código y GM-REC-01/02 en Foundry.
+ESTADO: contrato R4 con PASS preventivo (comentario 8050415900) e **implementado** sobre #41 R6 (`8c5a455`), con autorización de Dirección. Las precisiones de la implementación están en §13. GM-REC-01 y GM-REC-02 dieron PASS en Foundry sobre `c3db0c7`, dos corridas cada una. Los cambios posteriores del panel (§13.12, informe y estilos) faltan ver en Foundry.
 DECISIONES DE ORIGEN: comentario 8018323916 del PR #41 y DEC-GMR-01, comentario 8039174745 de este PR.
 
 Cambios de R4 (QA preventiva de R3, residual de GMR-01): cada Item tiene un único valor esperado por etapa, no "el anterior o el propio" (§5.1); un débito confirmado que vuelve al saldo anterior detiene la acción sin compensar; un débito sin checkpoint no se atribuye (§4, §5.1); T09b a T09d y T04 ajustada.

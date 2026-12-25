@@ -777,8 +777,12 @@ test("T10b: dos acciones simultáneas con distinto operationId: una cierra y la 
   const results = await Promise.allSettled([
     dispatchTradeRecoveryLocal(order), dispatchTradeRecoveryLocal({ ...order, operationId: "gemelo" })
   ]);
-  assert.deepEqual(results.map(result => result.status), ["fulfilled", "rejected"]);
-  assert.equal(results[1].reason.reasonCode, "TRADE_SESSION_ALREADY_CLOSED");
+  // Cuál llega primero no está definido; que cierre una sola, sí.
+  const closed = results.filter(result => result.status === "fulfilled");
+  const refused = results.filter(result => result.status === "rejected");
+  assert.deepEqual([closed.length, refused.length], [1, 1]);
+  assert.equal(closed[0].value.outcome, "closed");
+  assert.equal(refused[0].reason.reasonCode, "TRADE_SESSION_ALREADY_CLOSED");
   assertExactTransfer();
 });
 
