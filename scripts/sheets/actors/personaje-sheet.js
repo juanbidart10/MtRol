@@ -1349,7 +1349,9 @@ export class PersonajeSheet extends ActorSheet {
   }
 
   _installDharmaBurnControls(html) {
-    this._mtrolPreparedDharmaSpends = new Map();
+    // Un redibujado reinicia las preparaciones, salvo la de la tirada en curso.
+    const inFlight = this._mtrolDharmaInFlight;
+    this._mtrolPreparedDharmaSpends = new Map(inFlight?.context ? [[inFlight.key, inFlight.context]] : []);
     this._mtrolDharmaRoot = html;
 
     const availableDharma =
@@ -1376,17 +1378,21 @@ export class PersonajeSheet extends ActorSheet {
       button.setAttribute?.("aria-pressed", "false");
       button.disabled = !hasDharma || !eligible;
     });
+    if (inFlight?.context) this._updatePreparedDharmaState(inFlight.key, inFlight.context);
   }
 
   _getDharmaActionControl(event) {
     return event?.currentTarget?.closest?.(".mtrol-dharma-action") ?? null;
   }
 
+  _preparedDharmaKey(control) {
+    return control?.dataset?.mtrolActionKey || null;
+  }
+
   _getPreparedDharmaSpend(event) {
-    const control = this._getDharmaActionControl(event);
-    const actionKey = control?.dataset?.mtrolActionKey;
-    if (!actionKey) return null;
-    return this._mtrolPreparedDharmaSpends?.get(actionKey) ?? null;
+    const key = this._preparedDharmaKey(this._getDharmaActionControl(event));
+    if (!key) return null;
+    return this._mtrolPreparedDharmaSpends?.get(key) ?? null;
   }
 
   _updatePreparedDharmaState(actionKey, context = null) {
@@ -1397,6 +1403,8 @@ export class PersonajeSheet extends ActorSheet {
     } else {
       this._mtrolPreparedDharmaSpends.delete(actionKey);
     }
+    // Quitar o cambiar el Dharma durante la ejecución también vale para ella.
+    if (this._mtrolDharmaInFlight?.key === actionKey) this._mtrolDharmaInFlight.context = context;
 
     const controls =
       this._mtrolDharmaRoot?.find?.(".mtrol-dharma-action");
@@ -2209,18 +2217,22 @@ export class PersonajeSheet extends ActorSheet {
 
   async _onCompetenciaRoll(event) {
     if (this._mtrolCompetenciaExecution) return this._mtrolCompetenciaExecution;
+    this._mtrolDharmaInFlight = {
+      key: this._preparedDharmaKey(this._getDharmaActionControl(event)),
+      context: this._getPreparedDharmaSpend(event)
+    };
     const operation = this._dispatchCompetenciaRoll(event);
     this._mtrolCompetenciaExecution = operation;
     try { return await operation; }
-    finally { this._mtrolCompetenciaExecution = null; }
+    finally {
+      this._mtrolCompetenciaExecution = null;
+      this._mtrolDharmaInFlight = null;
+    }
   }
 
   async _dispatchCompetenciaRoll(event) {
     const slot = Number(event.currentTarget?.dataset?.specialSlot ?? 0);
-    // La ejecución espera varias veces y cada redibujado de la hoja vacía las
-    // preparaciones: se conserva la que estaba al hacer clic.
-    const dharmaAtClick = this._getPreparedDharmaSpend(event);
-    if (![1, 2].includes(slot)) return this._executeCompetenciaRoll(event, { dharmaAtClick });
+    if (![1, 2].includes(slot)) return this._executeCompetenciaRoll(event);
 
     event.preventDefault();
     event.stopPropagation();
@@ -2250,8 +2262,7 @@ export class PersonajeSheet extends ActorSheet {
       return await this._executeCompetenciaRoll(event, {
         actionMode: mode,
         kindOverride: mode === "movement" ? "movement" : mode === "attack" ? "offensive" : null,
-        specialContext: { slot, mode },
-        dharmaAtClick
+        specialContext: { slot, mode }
       });
     } finally {
       this._mtrolSpecialAbilityUseLocks.delete(lockKey);
@@ -2262,8 +2273,7 @@ export class PersonajeSheet extends ActorSheet {
   async _executeCompetenciaRoll(event, {
     actionMode = null,
     kindOverride = null,
-    specialContext = null,
-    dharmaAtClick = null
+    specialContext = null
   } = {}) {
     event.preventDefault();
     event.stopPropagation();
@@ -2350,7 +2360,7 @@ export class PersonajeSheet extends ActorSheet {
 
     const control = this._getDharmaActionControl(event);
     const actionKey = control?.dataset?.mtrolActionKey;
-    const dharmaSpend = this._getPreparedDharmaSpend(event) ?? dharmaAtClick;
+    const dharmaSpend = this._getPreparedDharmaSpend(event);
     let resultado = null;
     const contextualModifiers = await adjudicateLevelDifferenceModifier({
       enabled: game.user?.isGM === true && event.shiftKey === true
