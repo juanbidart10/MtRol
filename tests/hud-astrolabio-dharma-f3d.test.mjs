@@ -514,3 +514,47 @@ test("F3D R2: hud.js revalida el Dharma en updateActor/deleteActor sin filtrar p
     assert.match(line, /=>\s*\{\s*observeDharmaIdentity\(\);/, `${hook}: observeDharmaIdentity antes del filtro`);
   }
 });
+
+// R3 (segunda ronda de la revisión de Claude, P2-A): ocultar el HUD con la tirada ya despachada no anuncia
+// «No se ejecutó nada» ni absorbe la activación siguiente; el id queda inválido igual.
+test("F3D R3: HUD oculto en EXECUTING después del despacho → sin aviso de cancelación ni absorción", async () => {
+  const fx = await ready();
+  await fx.controller.activateSlot(0);
+  const intentId = fx.state().intent.intentId;
+  const original = fx.sheetA._onCompetenciaRoll.bind(fx.sheetA);
+  fx.sheetA._onCompetenciaRoll = async event => {
+    const result = await original(event);
+    await fx.controller.setEnabled(false);
+    return result;
+  };
+  const run = fx.controller.activateSlot(1);
+  await tick();
+  fx.sheetA.resolveNext(spend(2));
+  assert.equal(await run, true);
+  assert.equal(fx.notes.some(([, m]) => /No se ejecutó nada/.test(m)), false);
+  assert.equal(fx.state().kind, "IDLE");
+  assert.equal(fx.controller.isIntentInvalidated(intentId), true);
+  await fx.controller.setEnabled(true);
+  fx.app.rendered = true;
+  assert.equal(await fx.controller.activateSlot(1), true, "la siguiente activación no se absorbe");
+});
+
+// R3 (P2-B, 3C / A-R2-04 §2): el atajo de ajustes abre el panel con el foco en su primer control, igual que el botón.
+test("F3C R3: el atajo de ajustes pide el foco del panel al abrir y el del botón al cerrar", async () => {
+  const fx = await ready();
+  fx.app.rendered = true;
+  const requests = [];
+  fx.app.prepareConfigFocus = opening => requests.push(opening);
+  assert.equal(fx.controller.handleSettingsKey(), true);
+  assert.equal(fx.controller.isConfigMode(), true);
+  assert.equal(fx.controller.handleSettingsKey(), true);
+  assert.equal(fx.controller.isConfigMode(), false);
+  assert.deepEqual(requests, [true, false]);
+});
+
+test("F3C R3: la app usa el mismo destino de foco para el botón y el atajo", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../scripts/ui/hud/action-hud-app.js", import.meta.url), "utf8");
+  assert.match(source, /prepareConfigFocus\(opening\)\s*\{/);
+  assert.match(source, /#onToggleConfig\(\)\s*\{[^}]*this\.prepareConfigFocus\(!this\.controller\.isConfigMode\(\)\)/);
+});
