@@ -134,6 +134,7 @@ import { mtrolRoll } from "../rolls/mtrol-rolls.js";
 import { authorityService } from "./authority-service.js";
 import { integrationObservability } from "./integration-observability.js";
 import { registerTradeRuntimeSetting } from "../trade/trade-runtime-repository.js";
+import { registerTradeRecoveryMenu } from "../trade/trade-gm-runtime.js";
 import { registerGroundCanvasLayer } from "../ground/ground-canvas-renderer.js";
 import { registerMtrolActionHud } from "../ui/hud.js";
 
@@ -238,6 +239,7 @@ export async function initMtrol() {
     game.mtrol || {};
 
   registerTradeRuntimeSetting();
+  registerTradeRecoveryMenu();
 
   installMtrolLoggerApi();
 

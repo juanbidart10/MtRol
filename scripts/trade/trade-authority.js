@@ -36,6 +36,7 @@ import {
   assertExecutionCorrespondence,
   EXECUTION_RESERVATION_STATES,
   insufficientEvidence,
+  isInventoryDiscrepancy,
   terminalEvidence,
   TRADE_EVIDENCE_INSUFFICIENT,
   TRADE_RESERVATION_MISMATCH
@@ -43,8 +44,21 @@ import {
 
 import {
   prepareTradeTransferPlan,
+  TRADE_EVIDENCE_CHANGED,
   tradeTransferCoordinator
 } from "./trade-transfer-service.js";
+
+import {
+  describeClosingWrite,
+  diagnoseTradeSession,
+  evidenceChanged,
+  findEvidenceChange,
+  findFinalState,
+  isTradeUnderReview,
+  listTradesUnderReview,
+  readTradeEvidence,
+  RECOVERY_VERDICTS
+} from "./trade-recovery-diagnosis.js";
 
 import {
   tradeMovementLocks,
@@ -56,7 +70,10 @@ import {
 } from "./trade-audit-service.js";
 
 import {
-  buildGMTradeMonitorView
+  buildGMTradeMonitorView,
+  buildTradeRecoveryList,
+  buildTradeRecoveryReport,
+  buildTradeRecoveryView
 } from "./trade-gm-view-model.js";
 
 const LOCAL_AUTHORITY_EPOCH =
@@ -152,7 +169,7 @@ function enterAuthority(authority = null) {
 // Época cuyo pase de recovery terminó y dejó su marcador durable. Un pase en
 // curso, interrumpido o con fallos reintentables no la consume.
 let recoveredGeneration = null;
-let recoveryInProgress = null; // { generation, pass }
+let recoveryInProgress = null; // { generation, pass, manual }
 
 // Sólo una decisión humana los resuelve: repetir el pase no aporta nada.
 const REVIEW_REASONS = Object.freeze([
@@ -676,12 +693,15 @@ async function closeWithoutEffects(session, executionId, scope, reason) {
 // En A→B→A la ejecución caducada de este mismo cliente puede seguir en vuelo y
 // el recovery se une a ella: si cae por autoridad y este pase sigue vigente, se
 // reconcilia una vez más desde el receipt durable.
-async function recoverInterruptedExecution(executionId, scope) {
+async function recoverInterruptedExecution(executionId, scope, beforeEffect) {
+  const recover = () => beforeEffect
+    ? tradeTransferCoordinator.recoverExecution(executionId, { authority: scope, beforeEffect })
+    : tradeTransferCoordinator.recoverExecution(executionId, { authority: scope });
   try {
-    return await tradeTransferCoordinator.recoverExecution(executionId, { authority: scope });
+    return await recover();
   } catch (error) {
     if (!isAuthorityLoss(error) || !scope.holds()) throw error;
-    return tradeTransferCoordinator.recoverExecution(executionId, { authority: scope });
+    return recover();
   }
 }
 
@@ -690,7 +710,7 @@ function assertReservations(session, executionId, states) {
 }
 
 // Lo durable decide el camino; la evidencia terminal la exige el store.
-async function recoverSession(session, executionId, scope) {
+async function recoverSession(session, executionId, scope, { beforeEffect = null } = {}) {
   const { inProgress, applied } = EXECUTION_RESERVATION_STATES;
   const { outcome, detail, receipt: durable } =
     terminalEvidence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId });
@@ -702,7 +722,7 @@ async function recoverSession(session, executionId, scope) {
     throw insufficientEvidence("Lo durable no demuestra cómo terminó el intercambio.", detail);
   }
   assertReservations(session, executionId, outcome === "succeeded" || durable.result?.ok ? applied : inProgress);
-  const receipt = await recoverInterruptedExecution(executionId, scope);
+  const receipt = await recoverInterruptedExecution(executionId, scope, beforeEffect);
   assertReservations(session, executionId, applied);
   const completed = await tradeSessionStore.completeSession({
     sessionId: session.id,
@@ -740,6 +760,10 @@ async function holdForReview(session, executionId, scope) {
 export async function recoverTradeTransactionsAuthoritative({ authority = null } = {}) {
   const scope = enterAuthority(authority);
   const { generation } = scope.context;
+  // Una acción del GM no es un pase: se la espera y después se corre completo.
+  while (recoveryInProgress?.generation === generation && recoveryInProgress.manual) {
+    await recoveryInProgress.pass.catch(() => undefined);
+  }
   if (recoveryInProgress?.generation === generation) return recoveryInProgress.pass;
   const current = { generation, pass: runRecoveryPass(scope) };
   recoveryInProgress = current;
@@ -748,6 +772,21 @@ export async function recoverTradeTransactionsAuthoritative({ authority = null }
   } finally {
     if (recoveryInProgress === current) recoveryInProgress = null;
   }
+}
+
+// Único escritor de las revisiones, para el pase y para la acción del GM.
+// Devuelve las que todavía no se le avisaron al Primary.
+async function persistReviews(scope, describe) {
+  let unseen = [];
+  await tradeRuntimeRepository.mutate(tradeRuntimeRepository.target, draft => {
+    const { reviews, required } = describe(draft.recovery, draft);
+    const notified = draft.recovery.notifiedTradeIds;
+    unseen = Object.keys(reviews).filter(id => !notified.includes(id));
+    draft.recovery.notifiedTradeIds = [...notified.filter(id => required.includes(id)), ...unseen];
+    draft.recovery.reviews = reviews;
+    draft.recovery.requiredTradeIds = required;
+  }, { authority: scope });
+  return unseen;
 }
 
 async function runRecoveryPass(scope) {
@@ -789,19 +828,215 @@ async function runRecoveryPass(scope) {
       });
     }
   }
+  let unseen = [];
   try {
-    await tradeRuntimeRepository.mutate(tradeRuntimeRepository.target, draft => {
-      draft.recovery.lastRunAt = Date.now();
-      draft.recovery.lastResult = required.length ? "recovery-required" : "recovered";
-      draft.recovery.reviews = reviews;
-      draft.recovery.requiredTradeIds = required;
-    }, { authority: scope });
+    unseen = await persistReviews(scope, recovery => {
+      recovery.lastRunAt = Date.now();
+      recovery.lastResult = required.length ? "recovery-required" : "recovered";
+      return { reviews, required };
+    });
   } catch (error) {
     if (!isAuthorityLoss(error)) throw error;
     return { recovered, required, authorityLost: true };
   }
+  if (unseen.length) globalThis.Hooks?.callAll?.("mtrolTradeReviewRequired", unseen);
   if (!retryable) recoveredGeneration = scope.context.generation;
   return { recovered, required };
+}
+
+// ------------------------------------------ TRADE-GM-RECOVERY-01 (contrato R4)
+function rejected(reasonCode, message, extra = {}) {
+  return Object.assign(new Error(message), { reasonCode, ...extra });
+}
+
+function requireGMReader(userId) {
+  const user = game.users?.get?.(String(userId ?? ""));
+  if (!user?.isGM) throw new Error("La revisión de comercios es exclusiva para GM.");
+  return user;
+}
+
+async function resolveParticipantActors(session) {
+  const actors = new Map();
+  for (const { actorUuid } of Object.values(session?.participants ?? {})) {
+    // Un personaje que ya no se puede resolver es un dato del diagnóstico.
+    actors.set(actorUuid, await Promise.resolve(fromUuid(actorUuid)).catch(() => null));
+  }
+  return actors;
+}
+
+// Diagnosticar no escribe y no requiere ser Primary: lee la setting de mundo.
+async function readTradeReview(sessionId) {
+  const id = String(sessionId ?? "");
+  const actors = await resolveParticipantActors(tradeRuntimeRepository.read().sessions[id]);
+  const runtime = tradeRuntimeRepository.read();
+  return { runtime, session: runtime.sessions[id] ?? null, actors, diagnosis: diagnoseTradeSession(runtime, { sessionId: id, actors }) };
+}
+
+export function listTradeReviews({ requestingUserId = game.user?.id } = {}) {
+  requireGMReader(requestingUserId);
+  const runtime = tradeRuntimeRepository.read();
+  return buildTradeRecoveryList(listTradesUnderReview(runtime), runtime);
+}
+
+export async function getTradeRecoveryView(sessionId, { requestingUserId = game.user?.id } = {}) {
+  const user = requireGMReader(requestingUserId);
+  const review = await readTradeReview(sessionId);
+  if (!review.session) {
+    return { sessionId: String(sessionId ?? ""), closed: true, finalState: findFinalState(review.runtime, String(sessionId ?? "")) };
+  }
+  const primary = getPrimaryActiveGM();
+  return buildTradeRecoveryView({ ...review, primary, canAct: Boolean(primary) && primary.id === user.id });
+}
+
+export async function getTradeRecoveryReport(sessionId, { requestingUserId = game.user?.id } = {}) {
+  requireGMReader(requestingUserId);
+  const review = await readTradeReview(sessionId);
+  if (!review.session) throw rejected("TRADE_SESSION_ALREADY_CLOSED", "El comercio ya no está en revisión.");
+  return buildTradeRecoveryReport(review);
+}
+
+/** Una acción por vez en cada época, y nunca a la par de un pase de recovery. */
+async function withRecoveryTurn(scope, action) {
+  const { generation } = scope.context;
+  while (recoveryInProgress?.generation === generation) {
+    await recoveryInProgress.pass.catch(() => undefined);
+  }
+  const current = { generation, manual: true, pass: action() };
+  recoveryInProgress = current;
+  try {
+    return await current.pass;
+  } finally {
+    if (recoveryInProgress === current) recoveryInProgress = null;
+  }
+}
+
+export async function recoverTradeSessionByGMAuthoritative(payload = {}, {
+  requestingUserId,
+  authority = null
+} = {}) {
+  const requester = game.users?.get?.(String(requestingUserId ?? ""));
+  if (!requester?.isGM || !requester.active || requester.id !== game.user?.id || !isPrimaryActiveGM()) {
+    throw rejected("NOT_PRIMARY_GM", "Sólo el GM principal puede cerrar un comercio en revisión.");
+  }
+  const scope = enterAuthority(authority);
+  return withRecoveryTurn(scope, () => performGMRecovery(payload, requester, scope));
+}
+
+function assertNotLive(executionId) {
+  if (liveExecutionScopes.get(executionId)?.holds()) {
+    throw rejected("TRADE_EXECUTION_LIVE", "El intercambio todavía se está ejecutando.");
+  }
+}
+
+async function performGMRecovery(payload, requester, scope) {
+  const sessionId = String(payload.sessionId ?? "");
+  assertNotLive(String(payload.executionId ?? ""));
+  const { runtime, session: durable, actors, diagnosis } = await readTradeReview(sessionId);
+  scope.assert();
+  if (!durable) {
+    throw rejected("TRADE_SESSION_ALREADY_CLOSED", "El comercio ya estaba cerrado.", {
+      finalState: findFinalState(runtime, sessionId)
+    });
+  }
+  const { executionId, verdict, snapshot } = diagnosis;
+  assertNotLive(executionId);
+  if (executionId !== payload.executionId || verdict !== payload.expectedVerdict || diagnosis.evidence !== payload.evidence) {
+    throw evidenceChanged(diagnosis.detail);
+  }
+  const session = tradeSessionStore.getSession(sessionId);
+  if (!diagnosis.action || !session || !isTradeUnderReview(runtime, durable)) {
+    throw insufficientEvidence("La evidencia no habilita ninguna acción sobre este comercio.", diagnosis.detail);
+  }
+
+  const confirm = () => {
+    const detail = findEvidenceChange(snapshot, tradeRuntimeRepository.read(), { verdict, actors });
+    if (detail) throw evidenceChanged(detail);
+  };
+  let released = false;
+  const dropGuard = tradeRuntimeRepository.holdTransitionGuard((current, next) => {
+    const { releases, closes } = describeClosingWrite(current, next, sessionId);
+    if (!releases && !closes) return;
+    const detail = findEvidenceChange(snapshot, current, { verdict, actors, closing: true, items: !released });
+    if (detail) throw evidenceChanged(detail);
+    released ||= releases;
+  });
+  auditEvent(session, "recovery", { message: `Recuperación pedida por GM ${requester.id}: ${verdict}` });
+  let failure = null;
+  try {
+    await recoverSession(session, executionId, scope, { beforeEffect: confirm });
+  } catch (error) {
+    failure = error;
+  } finally {
+    dropGuard();
+  }
+  if (failure) await holdGMRecovery({ session, executionId, verdict, failure, scope, operationId: payload.operationId });
+  return describeGMRecovery({ sessionId, executionId, snapshot, actors, failure });
+}
+
+// Una diferencia de inventario que apareció con la acción en curso queda
+// anotada para siempre. En un intercambio ya transferido no contradice nada:
+// sus dueños pueden usar lo que recibieron.
+function isLastingDiscrepancy(verdict, detail) {
+  if (!isInventoryDiscrepancy(detail) || verdict === RECOVERY_VERDICTS.completed) return false;
+  return verdict === RECOVERY_VERDICTS.resumable || detail.field === "credit" || Number(detail.actual) < Number(detail.expected);
+}
+
+async function holdGMRecovery({ session, executionId, verdict, failure, scope, operationId }) {
+  // Sin primacía no hay nada más que escribir: decide el Primary vigente.
+  if (!scope.holds()) {
+    if (isAuthorityLoss(failure)) throw failure;
+    scope.assert();
+  }
+  const reasonCode = failure.reasonCode ?? failure.cause?.reasonCode ?? "TRADE_RECOVERY_REQUIRED";
+  const detail = failure.detail ?? failure.cause?.detail ?? null;
+  logger.warn("RECOVERY", "GM trade recovery held", {
+    tradeId: session.id, transactionId: executionId, reasonCode, detail, error: failure.message
+  });
+  if (reasonCode === TRADE_EVIDENCE_CHANGED && isLastingDiscrepancy(verdict, detail)) {
+    await tradeSessionStore.recordInventoryDiscrepancy({
+      sessionId: session.id,
+      authorityUserId: scope.context.authorityUserId,
+      executionId,
+      detail,
+      operationId: `gm-recover-discrepancy-${operationId}`
+    }, { authority: scope });
+  }
+  // Pasar a RECOVERY_REQUIRED cierra la salida de una baja completa pendiente:
+  // sólo cuando hay una contradicción concreta que revisar.
+  if ([TRADE_EVIDENCE_CHANGED, TRADE_EVIDENCE_INSUFFICIENT].includes(reasonCode) && detail) {
+    await holdForReview(tradeSessionStore.getSession(session.id) ?? session, executionId, scope);
+  }
+  if (reasonCode === TRADE_EVIDENCE_CHANGED || REVIEW_REASONS.includes(reasonCode)) {
+    await persistReviews(scope, ({ reviews, requiredTradeIds }, { sessions }) => sessions[session.id]
+      ? {
+        reviews: { ...reviews, [session.id]: { executionId, reasonCode, detail, at: Date.now() } },
+        required: [...new Set([...requiredTradeIds, session.id])]
+      }
+      : { reviews, required: requiredTradeIds });
+  }
+  auditEvent(session, "recovery", { message: `Sigue en revisión: ${reasonCode}` });
+}
+
+// La respuesta sale de releer lo durable, no de lo que la acción creyó hacer.
+function describeGMRecovery({ sessionId, executionId, snapshot, actors, failure }) {
+  const runtime = tradeRuntimeRepository.read();
+  const session = runtime.sessions[sessionId] ?? null;
+  if (!session) {
+    const state = findFinalState(runtime, sessionId);
+    if (!state) throw rejected("TRADE_OUTCOME_UNKNOWN", "No se pudo comprobar cómo terminó el comercio.");
+    return { outcome: "closed", state, sessionId, executionId, reasonCode: null, detail: null, itemsChanged: null };
+  }
+  const now = readTradeEvidence(runtime, { sessionId, actors });
+  publishTradeSession(tradeSessionStore.getSession(sessionId), { reason: "recovery-held" });
+  return {
+    outcome: "held",
+    state: session.state,
+    sessionId,
+    executionId,
+    reasonCode: failure?.reasonCode ?? failure?.cause?.reasonCode ?? "TRADE_RECOVERY_REQUIRED",
+    detail: failure?.detail ?? failure?.cause?.detail ?? null,
+    itemsChanged: JSON.stringify(now.items) !== JSON.stringify(snapshot.items)
+  };
 }
 
 export async function cancelTradeSessionAuthoritative(payload = {}, {

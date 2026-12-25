@@ -54,6 +54,7 @@ export class MtrolTradeGMMonitorApp extends ApplicationClass {
     event.preventDefault();
     const action = event.currentTarget.dataset.action;
     if (action === "history") return this.api.openAuditHistory();
+    if (action === "review") return this.api.openRecovery(this.sessionId);
     if (["pause", "resume"].includes(action) && !this.busy) {
       try {
         this.busy = true;

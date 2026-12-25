@@ -5,6 +5,7 @@ import {
   confirmTradeSessionAuthoritative,
   createTradeSessionAuthoritative,
   pauseTradeSessionAuthoritative,
+  recoverTradeSessionByGMAuthoritative,
   resumeTradeSessionAuthoritative,
   setTradeOfferAuthoritative
 } from "../trade/trade-authority.js";
@@ -53,6 +54,23 @@ function wrap(handler) {
   };
 }
 
+// TRADE-GM-RECOVERY-01: sólo local. No figura en SOCKET_COMMANDS, así que ningún
+// otro cliente puede pedirlo.
+async function recoverByGM(payload, context, envelope) {
+  const recovery = await recoverTradeSessionByGMAuthoritative(payload, {
+    requestingUserId: context.requestingUserId,
+    authority: context.authority
+  });
+  return {
+    ok: recovery.outcome === "closed",
+    transactionId: envelope.transactionId,
+    status: "completed",
+    changed: recovery.outcome === "closed" || recovery.itemsChanged === true,
+    reasonCode: recovery.reasonCode,
+    result: recovery
+  };
+}
+
 export function registerTradeCommands() {
   if (registered) return commandRegistry;
   registered = true;
@@ -64,6 +82,7 @@ export function registerTradeCommands() {
   commandRegistry.register("trade.gm-cancel", wrap(cancelTradeSessionByGMAuthoritative), registration());
   commandRegistry.register("trade.pause", wrap(pauseTradeSessionAuthoritative), registration());
   commandRegistry.register("trade.resume", wrap(resumeTradeSessionAuthoritative), registration());
+  commandRegistry.register("trade.gm-recover", recoverByGM, registration());
   return commandRegistry;
 }
 
@@ -89,6 +108,25 @@ export async function dispatchTradeSocketCommand(data = {}) {
     authority: isPrimaryGM ? liveAuthorityScope() : null
   });
   return { handled: true, result };
+}
+
+/** Devuelve la respuesta de §5.3: `closed` o `held`. Un rechazo previo lanza. */
+export async function dispatchTradeRecoveryLocal(payload = {}) {
+  if (!game.user?.isGM || !isPrimaryActiveGM()) {
+    throw Object.assign(new Error("Sólo el GM principal puede cerrar un comercio en revisión."), { reasonCode: "NOT_PRIMARY_GM" });
+  }
+  registerTradeCommands();
+  const { sessionId, executionId, expectedVerdict, evidence, operationId } = payload;
+  const response = await commandRegistry.dispatch({
+    command: "trade.gm-recover",
+    transactionId: String(operationId ?? ""),
+    payload: { sessionId, executionId, expectedVerdict, evidence, operationId }
+  }, {
+    requestingUserId: game.user.id,
+    isPrimaryGM: true,
+    authority: liveAuthorityScope()
+  });
+  return response.result;
 }
 
 export async function dispatchTradeCommandLocal(action, payload = {}, requestingUserId = game.user?.id) {

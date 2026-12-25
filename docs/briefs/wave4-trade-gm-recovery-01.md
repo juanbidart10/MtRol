@@ -2,7 +2,7 @@
 
 RIESGO: CRÍTICO (autoridad, persistencia, reservas) · OWNER: hilo Trade · RAMA: `wave4/trade-gm-recovery-01` · BASE: `develop@ce36883`
 REVISIÓN PREVENTIVA CODEX: requerida, sobre el SHA exacto de este documento.
-ESTADO: contrato y UI. **Sin código.** La implementación espera el PASS independiente de este contrato; #41 R6 (`8c5a455`) ya tiene PASS automatizado (comentario 8049990002).
+ESTADO: contrato R4 con PASS preventivo (comentario 8050415900) e **implementado** sobre #41 R6 (`8c5a455`), con autorización de Dirección. Las precisiones de la implementación están en §13. Falta QA independiente del código y GM-REC-01/02 en Foundry.
 DECISIONES DE ORIGEN: comentario 8018323916 del PR #41 y DEC-GMR-01, comentario 8039174745 de este PR.
 
 Cambios de R4 (QA preventiva de R3, residual de GMR-01): cada Item tiene un único valor esperado por etapa, no "el anterior o el propio" (§5.1); un débito confirmado que vuelve al saldo anterior detiene la acción sin compensar; un débito sin checkpoint no se atribuye (§4, §5.1); T09b a T09d y T04 ajustada.
@@ -259,3 +259,16 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 1. T01–T23 en verde y suite completa por CI, con #41 y en composición con #24.
 2. Ningún archivo de "Sin tocar" cambia, y las pruebas de #41 pasan sin modificarse.
 3. GM-REC-01 y GM-REC-02 ejecutadas en Foundry antes de declarar el paquete certificado.
+
+## 13. Precisiones de la implementación
+
+Lo que el código decide donde el contrato no llegaba, o donde hubo que apartarse. Cada punto tiene prueba en `tests/trade-gm-recovery.test.mjs`.
+
+1. **GMR-R3, límite encontrado al implementar.** El ledger sólo autoriza borrar un Item entero si su reserva está en COMMITTING. Con la sesión en RECOVERY_REQUIRED y una entrega completa pendiente, reanudar siempre falla con `RESERVATION_DELETE_OWNER_MISMATCH`, también en el pase automático de #41. El diagnóstico lo detecta (`delivery`) y no ofrece reintentar (T04d). Resolverlo exige cambiar el ledger, fuera de este paquete.
+2. **Detenerse sin una diferencia concreta.** Un débito con respuesta incierta que al releer no se aplicó se retiene sin anotar discrepancia ni pasar la sesión a RECOVERY_REQUIRED, porque eso activaría GMR-R3. La respuesta `held` trae el estado real, que en ese caso puede ser EXECUTING con revisión (T09d). Lo mismo vale para una reserva contradictoria, como hoy en #41.
+3. **Discrepancia registrada.** Deja el diagnóstico en `INSUFFICIENT` para cualquier resultado, también con receipt completado. En un intercambio ya completado, que el dueño use sus objetos durante el cierre no se anota como discrepancia.
+4. **Reanudación compensada.** #41 no marca el receipt como revertido al compensar una reanudación: el diagnóstico siguiente es `RESUMABLE`, no `REVERTED_PROVEN` como decía §5 (T23).
+5. **Otra falla con evidencia contradicha.** Antes de compensar se vuelve a comprobar lo confirmado; si no se cumple, se retiene sin compensar.
+6. **`confirmedCheckpoint` se exporta** desde `trade-transfer-service.js` para no duplicar la regla. `trade-authority.js` conserva un único escritor de las revisiones, compartido por el pase y la acción.
+7. **Aviso.** El pase avisa una vez por comercio y lo guarda en `notifiedTradeIds`.
+8. **Archivos no previstos en §9:** `trade-gm-monitor-app.js` y su plantilla (enlace a la ventana) y `init.js` (registro del menú).

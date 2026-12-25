@@ -70,8 +70,40 @@
 .trade-gm-error,
 .trade-gm-terminal { padding: 24px; color: #e7c774; }
 
+/* TRADE-GM-RECOVERY-01: comercios en revisión. */
+.trade-recovery-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; margin-top: 12px; }
+.trade-recovery-list { display: grid; gap: 6px; align-content: start; }
+.trade-recovery-list button { width: 100%; height: auto; display: grid; gap: 2px; justify-items: start; padding: 9px 10px; text-align: left; border: 1px solid #3e3527; background: #0f0e10; color: #efe3c4; }
+.trade-recovery-list button.is-selected { border-color: #b18c35; background: #241a10; }
+.trade-recovery-list small { color: #a8a08f; }
+.trade-recovery-verdict,
+.trade-recovery-notice { padding: 11px 13px; border: 1px solid; }
+.trade-recovery-notice { margin: 12px 0 0; }
+.trade-recovery-verdict strong { display: block; font-size: 1.05rem; }
+.trade-recovery-verdict p { margin: 4px 0 0; }
+.trade-recovery-layout .is-proven,
+.trade-recovery-notice.is-proven { border-color: #5f8a4a; background: rgb(38 66 30 / 45%); }
+.trade-recovery-verdict.is-proven strong { color: #bde1a5; }
+.trade-recovery-layout .is-insufficient,
+.trade-recovery-notice.is-insufficient { border-color: #a24343; background: rgb(90 20 25 / 35%); }
+.trade-recovery-verdict.is-insufficient strong { color: #ffb0b0; }
+.trade-recovery-detail { min-width: 0; }
+.trade-recovery-detail h4 { margin: 12px 0 5px; color: #d6bd75; }
+.trade-recovery-detail table { width: 100%; margin: 0; color: #e8dfcf; border-collapse: collapse; background: none; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.trade-recovery-detail th,
+.trade-recovery-detail td { padding: 6px; border-bottom: 1px solid #292621; text-align: left; }
+.trade-recovery-detail th { color: #d6bd75; font-weight: 600; }
+.trade-recovery-detail .is-number { text-align: right; }
+.trade-recovery-detail .is-wrong { color: #ffb0b0; font-weight: 700; }
+.trade-recovery-detail code { overflow-wrap: anywhere; }
+.trade-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid #3e3527; }
+.trade-recovery-actions button { width: auto; height: auto; padding: 7px 14px; border: 1px solid #7a6330; background: #1b1712; color: #efe3c4; }
+.trade-recovery-actions span { margin-left: auto; color: #c9c0b0; }
+.trade-recovery-actions button.is-main { margin-left: auto; border-color: #7fae66; background: #22381a; color: #e3f3d8; }
+
 @media (max-width: 850px) {
   .trade-gm-sides,
+  .trade-recovery-layout,
   .trade-audit-layout { grid-template-columns: 1fr; }
   .trade-gm-table-wrap { max-height: 180px; }
   .trade-audit-layout { min-height: 0; }

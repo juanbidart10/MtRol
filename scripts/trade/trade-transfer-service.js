@@ -22,6 +22,9 @@ import {
 
 const PARTICIPANT_KEYS = Object.freeze(["participantA", "participantB"]);
 
+// TRADE-GM-RECOVERY-01: lo que el GM confirmó dejó de ser cierto.
+export const TRADE_EVIDENCE_CHANGED = "TRADE_EVIDENCE_CHANGED";
+
 function clone(value) {
   if (value === undefined) return undefined;
   return globalThis.foundry?.utils?.deepClone?.(value) ??
@@ -252,11 +255,25 @@ function stateAmbiguous(message) {
 // P1-H5-01: qué se va a compensar queda en el receipt (`rollback`) antes de la
 // primera compensación. Un checkpoint de efecto incluido ahí deja de probar que
 // el efecto sigue aplicado, salvo que se haya repetido después (`rollback: n`).
-function confirmedCheckpoint(checkpoints, name) {
+export function confirmedCheckpoint(checkpoints, name) {
   const checkpoint = checkpoints[name] ?? null;
   const rollback = checkpoints.rollback;
   if (!checkpoint || !rollback?.names?.includes(name)) return checkpoint;
   return checkpoint.rollback === rollback.n ? checkpoint : null;
+}
+
+// Débito enviado cuyo efecto no se pudo confirmar. Se relee el origen: si cambió,
+// la diferencia queda como dato, porque un débito no deja marca que lo atribuya.
+function unconfirmedDebit(entry, cause = null) {
+  const source = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
+  const actual = source ? getItemQuantity(source) : 0;
+  const detail = cause && actual === entry.sourceQuantity ? null : {
+    field: "debit", operationId: entry.itemUuid ?? entry.item.uuid,
+    expected: cause ? entry.sourceQuantity : entry.remainingQuantity, actual, before: entry.sourceQuantity
+  };
+  return Object.assign(new Error("No se pudo confirmar el descuento del Item origen."), {
+    reasonCode: TRADE_EVIDENCE_CHANGED, detail, cause
+  });
 }
 
 async function restoreSource(entry, authority = null) {
@@ -411,7 +428,9 @@ export class TradeTransferCoordinator {
     });
   }
 
-  async recoverExecution(executionId, { authority = null } = {}) {
+  // TRADE-GM-RECOVERY-01: `beforeEffect` (síncrono) se suma a `assertRecoverable`
+  // en cada punto donde ya corre. Sin él, el comportamiento no cambia.
+  async recoverExecution(executionId, { authority = null, beforeEffect = null } = {}) {
     const transactionId = requiredString(executionId, "executionId");
     const receipt = this.coordinator.get({ receiptScope: this.receiptScope }, transactionId);
     if (!receipt) throw new Error("No existe receipt persistente para recuperar el comercio.");
@@ -424,11 +443,11 @@ export class TradeTransferCoordinator {
       apply: async () => {
         throw new Error("Recovery Trade no puede iniciar una aplicación nueva sin plan preparado.");
       },
-      reconcile: (current, context) => this.#reconcile(current, context, authority)
+      reconcile: (current, context) => this.#reconcile(current, context, authority, beforeEffect)
     });
   }
 
-  async #reconcile(receipt, context = {}, authority = null) {
+  async #reconcile(receipt, context = {}, authority = null, confirmEvidence = null) {
     if (receipt.status === "applied" && receipt.result) {
       return { resolved: true, result: receipt.result };
     }
@@ -437,13 +456,17 @@ export class TradeTransferCoordinator {
     const result = await this.#commit(plan, context.checkpoint ?? (async () => undefined), {
       existingCheckpoints: receipt.checkpoints ?? {},
       authority,
-      beforeEffect: () => this.assertRecoverable?.(plan)
+      confirmEvidence,
+      beforeEffect: () => {
+        this.assertRecoverable?.(plan);
+        confirmEvidence?.();
+      }
     });
     return { resolved: true, result: { ...result, recovered: true } };
   }
 
   async #commit(plan, persistCheckpoint, {
-    existingCheckpoints = {}, authority = null, beforeEffect = () => undefined
+    existingCheckpoints = {}, authority = null, beforeEffect = () => undefined, confirmEvidence = null
   } = {}) {
     // La autoridad se revalida al empezar y al volver de cada checkpoint, de
     // modo que un relevo durante esa espera no inicia el efecto siguiente.
@@ -519,26 +542,42 @@ export class TradeTransferCoordinator {
           const currentQuantity = current ? getItemQuantity(current) : 0;
           if (currentQuantity === entry.sourceQuantity) {
             beforeEffect();
-            if (entry.remainingQuantity === 0) {
-              const deleteEffect = authorizationOptions => entry.sourceActor.deleteEmbeddedDocuments(
-                "Item", [entry.item.id], {
-                  render: false,
-                  mtrolTradeExecutionId: plan.executionId,
-                  ...authorizationOptions
+            let sent = false;
+            try {
+              if (entry.remainingQuantity === 0) {
+                const deleteEffect = authorizationOptions => {
+                  // El ledger autoriza de forma asíncrona: se vuelve a comprobar.
+                  if (confirmEvidence) beforeEffect();
+                  sent = true;
+                  return entry.sourceActor.deleteEmbeddedDocuments(
+                    "Item", [entry.item.id], {
+                      render: false,
+                      mtrolTradeExecutionId: plan.executionId,
+                      ...authorizationOptions
+                    }
+                  );
+                };
+                if (this.authorizeSourceDelete) {
+                  await this.authorizeSourceDelete(plan, entry, deleteEffect, { authority });
+                } else {
+                  await deleteEffect({});
                 }
-              );
-              if (this.authorizeSourceDelete) {
-                await this.authorizeSourceDelete(plan, entry, deleteEffect, { authority });
+                mutations.sources.push({ kind: "deleted", entry, entryKey });
               } else {
-                await deleteEffect({});
+                sent = true;
+                await entry.sourceActor.updateEmbeddedDocuments("Item", [{
+                  _id: entry.item.id,
+                  "system.cantidad": entry.remainingQuantity
+                }], { render: false, mtrolTradeExecutionId: plan.executionId });
+                mutations.sources.push({ kind: "updated", entry, entryKey });
               }
-              mutations.sources.push({ kind: "deleted", entry, entryKey });
-            } else {
-              await entry.sourceActor.updateEmbeddedDocuments("Item", [{
-                _id: entry.item.id,
-                "system.cantidad": entry.remainingQuantity
-              }], { render: false, mtrolTradeExecutionId: plan.executionId });
-              mutations.sources.push({ kind: "updated", entry, entryKey });
+            } catch (error) {
+              throw confirmEvidence && sent ? unconfirmedDebit(entry, error) : error;
+            }
+            if (confirmEvidence) {
+              const source = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
+              if ((source ? getItemQuantity(source) : 0) !== entry.remainingQuantity ||
+                  (entry.remainingQuantity === 0 && source)) throw unconfirmedDebit(entry);
             }
           } else if (currentQuantity !== entry.remainingQuantity) {
             throw stateAmbiguous("El estado del Item origen es ambiguo durante recovery.");
@@ -574,7 +613,10 @@ export class TradeTransferCoordinator {
         authority.assert();
       }
       // Reservas contradictorias: ni efectos ni compensaciones; decide la revisión.
-      if (cause?.reasonCode === TRADE_RESERVATION_MISMATCH) throw cause;
+      // Lo mismo si dejó de ser cierto lo que el GM confirmó, o si por otra falla
+      // se descubre ahora: compensar escribiría encima de un cambio ajeno.
+      if ([TRADE_RESERVATION_MISMATCH, TRADE_EVIDENCE_CHANGED].includes(cause?.reasonCode)) throw cause;
+      if (confirmEvidence) beforeEffect();
       let rollbackError = null;
       try {
         const own = [
