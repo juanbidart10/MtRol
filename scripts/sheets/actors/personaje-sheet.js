@@ -1349,9 +1349,7 @@ export class PersonajeSheet extends ActorSheet {
   }
 
   _installDharmaBurnControls(html) {
-    // Un redibujado reinicia las preparaciones, salvo la de la tirada en curso.
-    const inFlight = this._mtrolDharmaInFlight;
-    this._mtrolPreparedDharmaSpends = new Map(inFlight?.context ? [[inFlight.key, inFlight.context]] : []);
+    this._mtrolPreparedDharmaSpends = new Map();
     this._mtrolDharmaRoot = html;
 
     const availableDharma =
@@ -1378,6 +1376,8 @@ export class PersonajeSheet extends ActorSheet {
       button.setAttribute?.("aria-pressed", "false");
       button.disabled = !hasDharma || !eligible;
     });
+    // Un redibujado reinicia las preparaciones, salvo la de la tirada en curso.
+    const inFlight = this._mtrolDharmaInFlight;
     if (inFlight?.context) this._updatePreparedDharmaState(inFlight.key, inFlight.context);
   }
 
