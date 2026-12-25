@@ -13,7 +13,7 @@ const DAMAGE = "mtrol-resolved-damage";
 const CANCEL = "mtrol-cancel-damage";
 
 function makeButton(action, pendingActionId) {
-  const button = { dataset: { action, pendingActionId }, disabled: false, removed: false, listeners: new Set(),
+  const button = { dataset: { action, pendingActionId }, disabled: false, removed: false, textContent: "LANZAR DAÑO", title: "", listeners: new Set(),
     addEventListener: (_type, fn) => button.listeners.add(fn), removeEventListener: (_type, fn) => button.listeners.delete(fn),
     remove() { button.removed = true; }, closest: selector => selector.includes(action) ? button : null };
   button.click = () => Promise.all([...button.listeners].map(fn => fn({ target: button, preventDefault() {}, stopPropagation() {} })));
@@ -184,6 +184,92 @@ test("el derecho se encuentra aunque el Combat visible sea otro", async t => {
   t.after(() => { game.combat = combat; });
   game.combat = null;
   assert.ok((await render(f, users.attacker)).launch);
+});
+
+/** Tarjetas ya dibujadas en pantalla y cambio del combate que mira este cliente. */
+function onScreen(t, ...buttons) {
+  const { ready } = game;
+  const hadDocument = Object.hasOwn(globalThis, "document");
+  const previousDocument = globalThis.document;
+  globalThis.document = { querySelectorAll: selector => buttons.filter(button => !button.removed && selector.includes(button.dataset.action)) };
+  t.after(() => {
+    Object.assign(game, { combat, ready });
+    if (hadDocument) globalThis.document = previousDocument;
+    else delete globalThis.document;
+  });
+  return async next => {
+    game.combat = next;
+    for (const hook of state.hooks.get("renderCombatTracker") ?? []) await hook();
+  };
+}
+const OTHER = { id: "combat-other", started: true };
+
+for (const jquery of [false, true]) {
+  test(`el GM mira otro combate (${jquery ? "jQuery" : "DOM"}): botón deshabilitado con motivo, y vuelve sin F5`, async t => {
+    const f = await openDamage(t);
+    const before = f.totals();
+    reload();
+    game.combat = OTHER;
+    t.after(() => { game.combat = combat; });
+    const { launch } = await render(f, users.gm, { jquery });
+    const view = onScreen(t, launch);
+    game.ready = true;
+    assert.equal(launch.disabled, true);
+    assert.match(launch.textContent, /combate/i);
+    assert.match(launch.title, /otro combate/i);
+
+    await view(combat);
+    assert.equal(launch.disabled, false);
+    assert.equal(launch.textContent, "LANZAR DAÑO");
+    assert.equal(launch.title, "");
+    await view(OTHER);
+    assert.equal(launch.disabled, true, "ida y vuelta");
+    assert.deepEqual(f.totals(), before, "cambiar de combate no tiene efectos");
+
+    await view(combat);
+    state.rolls = [7, 5];
+    await launch.click();
+    const after = f.totals();
+    assert.deepEqual([after.hp, after.mp, after.turns, after.rolled], [13, before.mp - 1, before.turns + 1, 2]);
+  });
+}
+
+test("un clic que llega con otro combate a la vista no pide el daño", async t => {
+  const f = await openDamage(t);
+  const before = f.totals();
+  const { launch } = await render(f, users.gm);
+  onScreen(t, launch);
+  assert.equal(launch.disabled, false);
+  game.combat = OTHER;
+  await launch.click();
+  assert.deepEqual(f.totals(), before);
+  assert.equal(launch.disabled, true);
+  assert.match(launch.title, /otro combate/i);
+});
+
+test("volver al combate no reactiva un lanzamiento en curso ni un derecho que ya no está", async t => {
+  const f = await openDamage(t);
+  const { launch } = await render(f, users.gm);
+  const view = onScreen(t, launch);
+  launch.disabled = true; // lanzamiento en curso
+  await view(OTHER);
+  await view(combat);
+  assert.equal(launch.disabled, true);
+
+  launch.disabled = false;
+  await view(OTHER);
+  combat.flags.mtrol.runtime.pendingActions[f.id].damage.status = "cancelled";
+  await view(combat);
+  assert.equal(launch.disabled, true);
+});
+
+test("el jugador no elige combate: su botón no depende del que tenga a la vista", async t => {
+  const f = await openDamage(t);
+  reload();
+  t.after(() => { game.combat = combat; });
+  game.combat = OTHER;
+  const { launch } = await render(f, users.attacker);
+  assert.equal(launch.disabled, false);
 });
 
 test("clic del jugador recién recargado: pide la operación original y el daño ocurre una sola vez", async t => {
