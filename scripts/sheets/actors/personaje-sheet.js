@@ -2238,6 +2238,7 @@ export class PersonajeSheet extends ActorSheet {
 
     this._mtrolSpecialAbilityUseLocks.add(lockKey);
     event.currentTarget.disabled = true;
+    const dharmaSpend = this._getPreparedDharmaSpend(event);
     try {
       let mode = null;
       if (state.handler === MTROL_ORB_CONTEXTUAL_HANDLER) {
@@ -2247,7 +2248,8 @@ export class PersonajeSheet extends ActorSheet {
       return await this._executeCompetenciaRoll(event, {
         actionMode: mode,
         kindOverride: mode === "movement" ? "movement" : mode === "attack" ? "offensive" : null,
-        specialContext: { slot, mode }
+        specialContext: { slot, mode },
+        dharmaSpend
       });
     } finally {
       this._mtrolSpecialAbilityUseLocks.delete(lockKey);
@@ -2255,10 +2257,13 @@ export class PersonajeSheet extends ActorSheet {
     }
   }
 
+  // `dharmaSpend` es el preparado al hacer clic: las esperas de esta ruta pueden
+  // redibujar la hoja, y eso vacía las preparaciones guardadas.
   async _executeCompetenciaRoll(event, {
     actionMode = null,
     kindOverride = null,
-    specialContext = null
+    specialContext = null,
+    dharmaSpend = this._getPreparedDharmaSpend(event)
   } = {}) {
     event.preventDefault();
     event.stopPropagation();
@@ -2345,7 +2350,6 @@ export class PersonajeSheet extends ActorSheet {
 
     const control = this._getDharmaActionControl(event);
     const actionKey = control?.dataset?.mtrolActionKey;
-    const dharmaSpend = this._getPreparedDharmaSpend(event);
     let resultado = null;
     const contextualModifiers = await adjudicateLevelDifferenceModifier({
       enabled: game.user?.isGM === true && event.shiftKey === true
