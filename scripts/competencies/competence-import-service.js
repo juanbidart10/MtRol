@@ -61,17 +61,26 @@ export async function createCompetenceCopy(actor, item) {
   return actor.createEmbeddedDocuments("Item", [{ ...data, _id: id }], { keepId: true });
 }
 
-// El rol de quien pide se lee de nuevo en cada frontera: puede cambiar mientras
-// se espera el documento de origen o el turno en la cola.
-function assertRequesterIsGM(requestingUserId) {
-  const user = requestingUserId ? authorityService.resolveUser(requestingUserId) : null;
-  if (user?.isGM !== true) fail("COMPETENCE_IMPORT_FORBIDDEN", "Sólo un GM puede agregar habilidades a un personaje.");
+// Rol y permiso se leen de nuevo, por ID, en cada frontera: durante una espera
+// Foundry puede cambiar el usuario o reemplazar su documento, así que una
+// referencia guardada al empezar no sirve como evidencia.
+export function assertCanAddItems(userId, actor = null) {
+  const current = userId ? [
+    authorityService.resolveUser(userId),
+    game.user?.id === userId ? game.user : null
+  ].filter(Boolean) : [];
+  if (!current.length || current.some(user => user.isGM !== true)) {
+    fail("COMPETENCE_IMPORT_FORBIDDEN", "Sólo un GM puede agregar objetos o habilidades a un personaje.");
+  }
+  if (typeof actor?.canUserModify === "function" && current.some(user => !actor.canUserModify(user, "update"))) {
+    fail("COMPETENCE_IMPORT_FORBIDDEN", "Ya no hay permiso para modificar este personaje. No se agregó nada.");
+  }
 }
 
 export async function importCompetenceAuthoritative({ actorUuid, dropData } = {}, {
   requestingUserId = game.user?.id
 } = {}) {
-  assertRequesterIsGM(requestingUserId);
+  assertCanAddItems(requestingUserId);
   // El Primary se fija al recibir el pedido: si cambia durante una espera, este
   // cliente ya no escribe.
   const authority = liveAuthorityScope();
@@ -83,7 +92,8 @@ export async function importCompetenceAuthoritative({ actorUuid, dropData } = {}
     if (typeof actor?.createEmbeddedDocuments !== "function") fail("ACTOR_NOT_FOUND", "El personaje ya no existe.");
     const created = await authoritativeWrite(authority, "competence:import", () => {
       // Sin esperas entre estas lecturas y el envío.
-      assertRequesterIsGM(requestingUserId);
+      assertCanAddItems(requestingUserId, actor);
+      assertCanAddItems(game.user?.id, actor);
       assertNoDuplicateCompetency(actor, item);
       return createCompetenceCopy(actor, item);
     });

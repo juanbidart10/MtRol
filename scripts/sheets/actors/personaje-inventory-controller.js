@@ -1,7 +1,7 @@
 import { desequiparObjeto } from "../../items/equipment-engine.js";
 import { getItemUnitWeight, isMtrolCompetence, isMtrolObject } from "../../items/item-invariants.js";
 import {
-  assertNoDuplicateCompetency, createCompetenceCopy, importCompetence, isCatalogCompetence
+  assertCanAddItems, assertNoDuplicateCompetency, createCompetenceCopy, importCompetence, isCatalogCompetence
 } from "../../competencies/competence-import-service.js";
 import { createBlankCompetencyItemData } from "../../competencies/competency-item-factory.js";
 
@@ -52,9 +52,9 @@ export async function importDroppedItem(actor, data, { user = game.user } = {}) 
   requireGM(user);
   const item = await Item.implementation.fromDropData(data);
   if (!item) throw new Error("No se pudo leer el objeto arrastrado.");
-  // El rol pudo cambiar mientras se leía el origen. Desde acá no hay esperas
-  // hasta pedir la creación.
-  requireGM(user);
+  // El rol o el permiso pudieron cambiar mientras se leía el origen. Desde acá
+  // no hay esperas hasta pedir la creación.
+  assertCanAddItems(user.id, actor);
   if (isCatalogCompetence(item)) {
     assertNoDuplicateCompetency(actor, item);
     const { createdIds } = await importCompetence(actor, data, { user });
