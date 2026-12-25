@@ -147,8 +147,6 @@
         "PrevBank": "MT Action HUD | Previous bank",
         "NextBank": "MT Action HUD | Next bank",
         "Toggle": "MT Action HUD | Show or hide",
-        "DharmaClear": "MT Action HUD: clear Dharma cancellation",
-        "DharmaClearHint": "Escape dismisses a cancelled Dharma action so the next activation runs.",
         "Settings": "MT Action HUD: open or close settings"
       },
       "UI": {

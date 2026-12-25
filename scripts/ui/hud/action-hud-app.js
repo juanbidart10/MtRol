@@ -1,4 +1,5 @@
 // MT Action HUD (HUD-01): ApplicationV2 flotante sin marco (mismo patrón que MtrolTradeApp).
+import { handleHudDharmaEscape } from "./action-hud-dharma-escape.js";
 import { createActionHudTooltipPresenter } from "./action-hud-tooltip.js";
 import { ACTION_HUD_DRAG_TYPES } from "./action-hud-model.js";
 import { computeAstrolabioPlacement } from "./astrolabio/astrolabio-placement.js";
@@ -188,6 +189,7 @@ export class MtrolActionHudApp extends ApplicationClass {
     this.#cancelDrag("RERENDER");
     globalThis.window?.removeEventListener?.("resize", this.#onResize);
     globalThis.window?.addEventListener?.("resize", this.#onResize);
+    this.#bindDharmaEscape(root);
     this.#applyAstrolabio(root, context);
     this.#bindHandle(root, context);
     this.#bindSlots(root);
@@ -225,6 +227,22 @@ export class MtrolActionHudApp extends ApplicationClass {
   }
 
   #focusAfterRender = null;
+  #dharmaEscapeRoot = null;
+
+  // T31j (UAT 2026-12-25): Escape con el foco dentro del HUD o de su panel limpia la evidencia de Dharma.
+  // Un solo oyente por raíz (la raíz sobrevive a los rerender); no consume la tecla.
+  #bindDharmaEscape(root) {
+    if (!root || this.#dharmaEscapeRoot === root) return;
+    this.#dharmaEscapeRoot = root;
+    root.addEventListener("keydown", event => {
+      if (handleHudDharmaEscape(event, this.controller)) this.#focusAfterRender ??= MtrolActionHudApp.#focusedSlotSelector(event.target);
+    });
+  }
+
+  static #focusedSlotSelector(target) {
+    const index = MtrolActionHudApp.#slotIndex(target);
+    return Number.isInteger(index) ? `[data-slot-index="${index}"] .mtrol-action-hud__slot-button` : null;
+  }
 
   static #slotIndex(target) {
     return Number(target?.closest?.("[data-slot-index]")?.dataset?.slotIndex);
@@ -233,7 +251,14 @@ export class MtrolActionHudApp extends ApplicationClass {
   static async #onActivateSlot(event, target) {
     if (this.controller.isConfigMode()) return;
     const index = MtrolActionHudApp.#slotIndex(target);
-    if (Number.isInteger(index)) await this.controller.activateSlot(index, { shiftKey: event.shiftKey === true });
+    if (!Number.isInteger(index)) return;
+    // El rerender por la activación o por una invalidación reemplaza la ranura: el foco vuelve a ella, para que
+    // Escape (T31j) y la siguiente activación por teclado sigan en el HUD.
+    const selector = MtrolActionHudApp.#focusedSlotSelector(target);
+    this.#focusAfterRender = selector;
+    await this.controller.activateSlot(index, { shiftKey: event.shiftKey === true });
+    const root = this.element;
+    if (selector && root && !root.contains(globalThis.document?.activeElement ?? null)) root.querySelector(selector)?.focus?.();
   }
 
   static async #onSelectBank(_event, target) {

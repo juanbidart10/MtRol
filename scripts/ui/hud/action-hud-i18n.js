@@ -117,8 +117,6 @@ export const ACTION_HUD_I18N_FALLBACK = Object.freeze({
   "MTROL.ActionHud.Keybinding.PrevBank": "MT Action HUD | Banco anterior",
   "MTROL.ActionHud.Keybinding.NextBank": "MT Action HUD | Banco siguiente",
   "MTROL.ActionHud.Keybinding.Toggle": "MT Action HUD | Mostrar u ocultar",
-  "MTROL.ActionHud.Keybinding.DharmaClear": "MT Action HUD: limpiar cancelación de Dharma",
-  "MTROL.ActionHud.Keybinding.DharmaClearHint": "Escape descarta el aviso de una acción con Dharma cancelada, para que la próxima activación se ejecute.",
   "MTROL.ActionHud.Keybinding.Settings": "MT Action HUD: abrir o cerrar ajustes",
   "MTROL.ActionHud.UI.DragHud": "Arrastrar HUD",
   "MTROL.ActionHud.UI.NoShortcut": "sin atajo",

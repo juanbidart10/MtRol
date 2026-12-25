@@ -40,21 +40,30 @@ test("UAT-R4 D1: writeLayoutUpdate entrega a User#update un objeto mutable (Foun
   assert.deepEqual(changes, { ...payload.update });
 });
 
-test("UAT-R4 D2: Escape (atajo registrado, no keydown global) limpia la evidencia de Dharma sin consumir la tecla", async () => {
-  const { registerActionHudDharmaEscapeKeybinding, ACTION_HUD_DHARMA_ESCAPE_KEYBINDING } =
-    await import("../scripts/ui/hud/action-hud-dharma-escape-keybinding.js");
-  const registered = new Map();
-  let cleared = 0;
-  registerActionHudDharmaEscapeKeybinding({ register: (ns, name, config) => registered.set(`${ns}.${name}`, config) }, {
-    clearDharmaEvidence: () => { cleared += 1; return true; }
-  });
-  const config = registered.get(`mtrol.${ACTION_HUD_DHARMA_ESCAPE_KEYBINDING}`);
-  assert.ok(config);
-  assert.deepEqual(config.editable, [{ key: "Escape" }]);
-  assert.equal(config.onDown({}), false, "no consume: el Escape del núcleo sigue funcionando");
+test("UAT-R4 D2: Escape en el HUD solo actúa en INVALIDATED y nunca consume la tecla", async () => {
+  const { handleHudDharmaEscape } = await import("../scripts/ui/hud/action-hud-dharma-escape.js");
+  let state = "INVALIDATED", cleared = 0, prevented = 0;
+  const controller = { getDharmaState: () => ({ kind: state }), clearDharmaEvidence: () => { cleared += 1; state = "IDLE"; return true; } };
+  const key = (k, extra = {}) => ({ key: k, preventDefault: () => { prevented += 1; }, stopPropagation: () => { prevented += 1; }, ...extra });
+  assert.equal(handleHudDharmaEscape(key("Enter"), controller), false);
+  assert.equal(handleHudDharmaEscape(key("Escape", { repeat: true }), controller), false);
+  assert.equal(handleHudDharmaEscape(key("Escape"), controller), true);
   assert.equal(cleared, 1);
+  for (const other of ["IDLE", "ARMED", "PROMPTING", "EXECUTING"]) {
+    state = other;
+    assert.equal(handleHudDharmaEscape(key("Escape"), controller), false, other);
+  }
+  assert.equal(cleared, 1);
+  assert.equal(prevented, 0, "no consume Escape");
+});
+
+test("UAT-R4 D2: la raíz del HUD escucha Escape (no document/window ni atajo) y el foco vuelve a la ranura activada", async () => {
+  const app = await readFile(new URL("../scripts/ui/hud/action-hud-app.js", import.meta.url), "utf8");
+  assert.match(app, /root\.addEventListener\("keydown", event => \{\s*if \(handleHudDharmaEscape\(event, this\.controller\)\)/);
+  assert.match(app, /this\.#dharmaEscapeRoot === root\) return;/, "un solo oyente por raíz");
+  assert.match(app, /#onActivateSlot\(event, target\) \{[\s\S]{0,700}this\.#focusAfterRender = selector;\s*await this\.controller\.activateSlot/);
   const hud = await readFile(new URL("../scripts/ui/hud.js", import.meta.url), "utf8");
-  assert.match(hud, /registerActionHudDharmaEscapeKeybinding\(game\.keybindings,\s*\{\s*clearDharmaEvidence: \(\) => controller\?\.clearDharmaEvidence\?\.\(\)/);
+  assert.doesNotMatch(hud, /DharmaEscapeKeybinding|actionHudDharmaClear/, "sin atajo registrado para Escape (T15)");
 });
 
 test("UAT-R4 D2: la evidencia se limpia y la activación siguiente ejecuta (controller)", async () => {

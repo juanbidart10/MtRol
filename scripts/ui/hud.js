@@ -5,7 +5,6 @@ import { createActionHudService } from "./hud/action-hud-actions.js";
 import { createNativeActionHudEngine } from "./hud/action-hud-engine.js";
 import { createActionHudKeyHandlers, registerActionHudKeybindings } from "./hud/action-hud-keybindings.js";
 import { registerActionHudSettingsKeybinding } from "./hud/action-hud-settings-keybinding.js";
-import { registerActionHudDharmaEscapeKeybinding } from "./hud/action-hud-dharma-escape-keybinding.js";
 import { logger } from "../utils/logger.js";
 import { classifyActionHudKeybindingConflicts } from "./hud/action-hud-effective-keys.js";
 import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action-hud-storage.js";
@@ -111,10 +110,6 @@ export function registerMtrolActionHud() {
   registerActionHudKeybindings(game.keybindings, createActionHudKeyHandlers(() => controller));
   registerActionHudSettingsKeybinding(game.keybindings, {
     toggleSettings: options => controller?.handleSettingsKey?.(options) === true
-  });
-  // T31j: Escape limpia la evidencia de una invalidación de Dharma sin consumir la tecla.
-  registerActionHudDharmaEscapeKeybinding(game.keybindings, {
-    clearDharmaEvidence: () => controller?.clearDharmaEvidence?.()
   });
   Hooks.once("ready", async () => {
     // Import diferido: ApplicationV2 se resuelve recién con Foundry listo.
