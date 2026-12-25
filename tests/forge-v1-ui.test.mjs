@@ -86,15 +86,30 @@ test("la vista previa usa los datos y el costo del motor, no los del ejemplo", (
   assert.equal(build(item({ banner: "" })).preview.image, "icono.png");
 });
 
-test("daño en contraataque: heredado, explícito, cero y sin contraataque", () => {
+test("daño en contraataque: heredado, explícito, cero y según los usos", () => {
   const counter = (value, extra = {}) => build(item({ ...(value === undefined ? {} : { counterDamageFormula: value }), ...extra })).counterDamage;
   assert.deepEqual(counter(undefined), { value: "", placeholder: "2d8 + 3", effective: "2d8 + 3", inherited: true, enabled: true });
   assert.deepEqual(counter("  "), { value: "  ", placeholder: "2d8 + 3", effective: "2d8 + 3", inherited: true, enabled: true });
   assert.deepEqual(counter("1d8 + 3"), { value: "1d8 + 3", placeholder: "2d8 + 3", effective: "1d8 + 3", inherited: false, enabled: true });
   assert.equal(counter("0").effective, "0");
   assert.equal(counter("0").inherited, false);
-  assert.equal(counter("1d8", { capabilities: ["OFFENSIVE"] }).enabled, false);
+  // El atacante la usa cuando le contraatacan y gana: alcanza con que ataque.
+  for (const capabilities of [["OFFENSIVE"], ["REACTION", "COUNTERATTACK"], ["OFFENSIVE", "REACTION", "DODGE"]]) {
+    assert.equal(counter("1d8", { capabilities }).enabled, true, capabilities.join());
+  }
+  for (const capabilities of [["REACTION", "DEFENSE"], ["REACTION", "DODGE"], ["MOVEMENT"]]) {
+    assert.equal(counter("1d8", { capabilities }).enabled, false, capabilities.join());
+  }
   assert.equal(counter("1d8", { resolutionResult: "utility" }).enabled, false);
+});
+
+test("una habilidad sólo de Ataque edita y previsualiza su daño en contraataque", () => {
+  const attack = (system, editable = true) => build(item({ capabilities: ["OFFENSIVE"], ...system }), { editable });
+  const summary = view => [view.counterDamageDisabled, view.preview.damage, view.preview.counterDamage, view.preview.counterInherited];
+  assert.deepEqual(summary(attack({ counterDamageFormula: "" })), [false, "2d8 + 3", "2d8 + 3", true]);
+  assert.deepEqual(summary(attack({ counterDamageFormula: "1d4" })), [false, "2d8 + 3", "1d4", false]);
+  assert.deepEqual(summary(attack({ counterDamageFormula: "0" })), [false, "2d8 + 3", "0", false]);
+  assert.equal(attack({ counterDamageFormula: "1d4" }, false).counterDamageDisabled, true);
 });
 
 test("el borrador se proyecta sin tocar la habilidad", () => {

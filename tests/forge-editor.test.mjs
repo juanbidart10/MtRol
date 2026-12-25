@@ -117,6 +117,21 @@ test("editar no escribe: sólo Guardar envía los campos cambiados, por la autor
   assert.equal(open(current).sheet.getData().counterDamage.value, "1d6");
 });
 
+test("una habilidad sólo de Ataque guarda su daño en contraataque sin tocar el normal, y vaciarlo vuelve a heredar", async () => {
+  const current = item();
+  for (const [value, effective, inherited] of [["1d6", "1d6", false], ["0", "0", false], ["", "1d8", true]]) {
+    const editor = open(current);
+    assert.equal(editor.sheet.getData().counterDamageDisabled, false);
+    editor.type("system.counterDamageFormula", value);
+    editor.press("save");
+    await settle();
+    assert.deepEqual(current.updates.at(-1), { "system.counterDamageFormula": value });
+    const { counterDamage, damage } = open(current).sheet.getData();
+    assert.deepEqual([counterDamage.effective, counterDamage.inherited, damage.value], [effective, inherited, "1d8"]);
+  }
+  assert.deepEqual(current.system.capabilities, ["OFFENSIVE"]);
+});
+
 test("Cancelar y cerrar descartan el borrador; guardar sin cambios no escribe", async () => {
   const current = item(), editor = open(current);
   editor.type("name", "Otro");
