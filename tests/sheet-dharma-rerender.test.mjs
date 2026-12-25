@@ -13,20 +13,21 @@ foundry.appv1 = { sheets: { ActorSheet: class {
 globalThis.Item ??= { implementation: { fromDropData: async () => null } };
 const { PersonajeSheet } = await import("../scripts/sheets/actors/personaje-sheet.js");
 
-const html = { find: () => ({ each() {} }) };
 const spend = { version: 1, enabled: true, state: "prepared", cost: 1, selectedIds: ["initial:0:0"], transactionId: "dharma-hoja" };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function openSheet(actor, item, { prepared = true, slot = null } = {}) {
   const sheet = Object.create(PersonajeSheet.prototype);
   const key = `item:${item.id}`;
-  Object.assign(sheet, { actor, rendered: true, renders: 0 });
+  const prepareButton = { dataset: {}, setAttribute() {}, querySelector: () => null };
+  const control = { dataset: { mtrolActionKey: key, mtrolDharmaEligible: "true" }, querySelector: () => prepareButton };
+  const html = { find: () => ({ each: visit => visit(0, control) }) };
+  Object.assign(sheet, { actor, control, rendered: true, renders: 0 });
   sheet._getItemFromEvent = () => item;
   sheet.redraw = () => { sheet.renders++; sheet._installDharmaBurnControls(html); };
   sheet._installDharmaBurnControls(html);
   if (prepared) sheet._updatePreparedDharmaState(key, spend);
   actor.sheet = sheet;
-  const control = { dataset: { mtrolActionKey: key, mtrolDharmaEligible: "true" }, querySelector: () => null };
   const button = { dataset: { itemId: item.id, ...(slot ? { specialSlot: String(slot) } : {}) }, isConnected: true };
   button.closest = selector => selector === ".mtrol-dharma-action" ? control : button;
   return { sheet, event: { currentTarget: button, target: button, preventDefault() {}, stopPropagation() {} } };
@@ -117,20 +118,65 @@ test("cancelar el selector de modo no ejecuta nada y conserva la preparación", 
   assert.equal(sheet._mtrolPreparedDharmaSpends.size, 1);
 });
 
-test("redibujar la hoja con el selector del Orbe abierto conserva el Dharma preparado", async t => {
+const key = sheet => `item:${sheet._getItemFromEvent().id}`;
+
+// Lo que el jugador hace con el selector abierto vale, se redibuje la hoja o no.
+const otherSpend = { ...spend, transactionId: "dharma-otro" };
+const changes = [
+  ["quitar el Dharma", sheet => sheet._updatePreparedDharmaState(key(sheet), null), null],
+  ["quitar el Dharma y redibujar", sheet => { sheet._updatePreparedDharmaState(key(sheet), null); sheet.redraw(); }, null],
+  ["redibujar y quitar el Dharma", sheet => { sheet.redraw(); sheet._updatePreparedDharmaState(key(sheet), null); }, null],
+  ["cambiar el Dharma y redibujar", sheet => { sheet._updatePreparedDharmaState(key(sheet), otherSpend); sheet.redraw(); }, otherSpend]
+];
+
+for (const [name, whileOpen, expected] of changes) {
+  test(`${name} con el selector de modo abierto se respeta`, async t => {
+    const { requests } = await attackWithMode(t, { whileOpen });
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].payload.pendingAction.dharmaSpend ?? null, expected);
+  });
+}
+
+test("redibujar durante la ejecución mantiene el botón como preparado y al terminar lo libera", async t => {
+  const { sheet } = await attackWithMode(t, { whileOpen: sheet => {
+    sheet.redraw();
+    assert.deepEqual(sheet._mtrolPreparedDharmaSpends.get(key(sheet)), spend);
+    assert.equal(sheet.control.dataset.mtrolDharmaPrepared, "true");
+  } });
+  assert.equal(sheet.control.dataset.mtrolDharmaPrepared, "false");
+  sheet.redraw();
+  assert.equal(sheet._mtrolPreparedDharmaSpends.size, 0, "un redibujado posterior no la recupera");
+});
+
+test("sin ninguna ejecución en curso, redibujar reinicia la preparación como antes", async t => {
+  const f = await openOpposition(t);
+  const { sheet } = openSheet(f.attacker, f.attack);
+  sheet.redraw();
+  assert.equal(sheet._mtrolPreparedDharmaSpends.size, 0);
+});
+
+/** Habilidad Especial del Orbe; devuelve el Dharma vigente cuando empieza la ejecución. */
+async function useOrb(t, whileOpen) {
   const f = await openOpposition(t, { attackSystem: { specialAbilityHandler: "orb-contextual" } });
   const { sheet, event } = openSheet(f.attacker, f.attack, { slot: 1 });
   f.attacker.flags.mtrol.specialAbilities = { 1: { unlocked: true, overrideItemUuid: f.attack.uuid } };
   let dialog;
   globalThis.Dialog = class { constructor(config) { dialog = config; } render() {} };
   t.after(() => { delete globalThis.Dialog; });
-  let options;
-  sheet._executeCompetenciaRoll = async (_event, received) => { options = received; return true; };
+  let current;
+  sheet._executeCompetenciaRoll = async received => { current = sheet._getPreparedDharmaSpend(received); return true; };
   const running = sheet._onCompetenciaRoll(event);
   assert.ok(dialog, "el selector del Orbe está abierto");
-  sheet.redraw();
+  whileOpen(sheet);
   dialog.buttons.attack.callback();
   await running;
-  assert.equal(options.actionMode, "attack");
-  assert.deepEqual(options.dharmaAtClick, spend);
+  return current;
+}
+
+test("redibujar la hoja con el selector del Orbe abierto conserva el Dharma preparado", async t => {
+  assert.deepEqual(await useOrb(t, sheet => sheet.redraw()), spend);
+});
+
+test("quitar el Dharma con el selector del Orbe abierto se respeta", async t => {
+  assert.equal(await useOrb(t, sheet => { sheet.redraw(); sheet._updatePreparedDharmaState(key(sheet), null); }), null);
 });
