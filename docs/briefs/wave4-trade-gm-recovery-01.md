@@ -111,7 +111,7 @@ Un checkpoint está vigente según la regla de #41 (`confirmedCheckpoint`): uno 
 - **Débito con respuesta incierta o sin checkpoint.** La acción no sigue con otro efecto: relee y retiene. Un origen en `remainingQuantity` sin checkpoint `debit` no prueba quién lo cambió, porque el débito no deja marca en el Item. El crédito sí la deja, y por eso puede atribuirse.
 - **Entre el débito propio y su checkpoint** la acción sólo escribe ese checkpoint. Antes de escribirlo relee el origen y exige `remainingQuantity`; si no coincide, no lo confirma.
 
-**Al detenerse** no hay efectos ni compensaciones, igual que hoy ante `TRADE_RESERVATION_MISMATCH` **[C]**. Compensar volvería a escribir `sourceQuantity` encima del cambio ajeno y dejaría un receipt revertido que después permitiría cerrar. La sesión queda en RECOVERY_REQUIRED con sus reservas, la revisión y los checkpoints; la diferencia se guarda con `recordInventoryDiscrepancy` (antes, esperado y encontrado) y la respuesta es `held`. Desde ahí el diagnóstico es `INSUFFICIENT` aunque el saldo vuelva a coincidir.
+**Al detenerse** no hay efectos ni compensaciones, igual que hoy ante `TRADE_RESERVATION_MISMATCH` **[C]**. Compensar volvería a escribir `sourceQuantity` encima del cambio ajeno y dejaría un receipt revertido que después permitiría cerrar. La sesión queda en RECOVERY_REQUIRED con sus reservas, la revisión y los checkpoints, salvo que falte confirmar una entrega completa: entonces sigue EXECUTING, porque pasarla a revisión impediría terminarla (GMR-R3); la diferencia se guarda con `recordInventoryDiscrepancy` (antes, esperado y encontrado) y la respuesta es `held`. Desde ahí el diagnóstico es `INSUFFICIENT` aunque el saldo vuelva a coincidir.
 
 Una falla de otra clase, sin contradicción de evidencia, sigue las reglas de #41: compensa lo propio o retiene.
 
@@ -134,7 +134,7 @@ El paquete no promete exclusión entre clientes y no la muestra como tal.
 | Respuesta | Contenido | Significado |
 | --- | --- | --- |
 | `closed` | `state` COMPLETED o INVALID, sesión y ejecución | Cerrada, con lo durable releído |
-| `held` | `state` RECOVERY_REQUIRED, `reasonCode` y `detail` | No se cerró; reservas y revisión se conservan. Incluye una reanudación que falló, haya revertido o no |
+| `held` | `state` RECOVERY_REQUIRED, o EXECUTING con una entrega completa pendiente, `reasonCode` y `detail` | No se cerró; reservas y revisión se conservan. Incluye una reanudación que falló, haya revertido o no |
 | error | `reasonCode` | Rechazo previo: no se intentó nada |
 
 `held` nunca se muestra como éxito, y dice si se movieron Items. La respuesta sale de releer lo durable al terminar, no del valor en memoria. Si no se puede releer, la ventana informa resultado desconocido y pide reevaluar.
@@ -230,6 +230,9 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 | T09b | Débito propio 10→7 confirmado; reposición externa a 10 antes del efecto siguiente, y también antes del cierre | `held`; ningún efecto ni compensación posterior; reservas, checkpoints y discrepancia (7 esperado, 10 encontrado) guardados; volver a 7 y reevaluar sigue sin acción |
 | T09c | Igual, con baja completa (10→0 y el Item reaparece) y con otro valor (7→5) | `held`, como T09b |
 | T09d | Débito con respuesta incierta, aplicado y no aplicado; cambio externo entre débito y checkpoint | Relee y retiene; no confirma el checkpoint ni sigue |
+| T09e | Falla guardar el checkpoint de un débito propio ya releído, parcial o completo; también si además falla el registro de la compensación | Sin discrepancia; compensa como #41 o retiene; al recargar, el pase termina una vez |
+| T09f | Como T09e, y a la vez otro cambia el origen | `held` con discrepancia, sin compensar |
+| T09g | Como T09d con el débito aplicado, y después una recarga | Sin acción en la ventana; el pase de #41 termina una vez |
 | T10 | Doble click; reintento con otro `operationId` | Un solo cierre |
 | T11 | A→B→A en cada frontera de escritura | A no escribe tras el relevo; un solo cierre |
 | T12 | Acción durante un pase, y pase durante una acción | Se ordenan; el pase procesa las demás sesiones |
@@ -266,10 +269,10 @@ RED primero, contra la rama con #41 y sin el paquete. Con reservas, receipts y s
 Lo que el código decide donde el contrato no llegaba, o donde hubo que apartarse. Cada punto tiene prueba en `tests/trade-gm-recovery.test.mjs`.
 
 1. **GMR-R3, límite encontrado al implementar.** El ledger sólo autoriza borrar un Item entero si su reserva está en COMMITTING. Con la sesión en RECOVERY_REQUIRED y una entrega completa pendiente, reanudar siempre falla con `RESERVATION_DELETE_OWNER_MISMATCH`, también en el pase automático de #41. El diagnóstico lo detecta (`delivery`) y no ofrece reintentar (T04d). Resolverlo exige cambiar el ledger, fuera de este paquete.
-2. **Detenerse sin una diferencia concreta.** Un débito con respuesta incierta que al releer no se aplicó se retiene sin anotar discrepancia ni pasar la sesión a RECOVERY_REQUIRED, porque eso activaría GMR-R3. La respuesta `held` trae el estado real, que en ese caso puede ser EXECUTING con revisión (T09d). Lo mismo vale para una reserva contradictoria, como hoy en #41.
+2. **Cuándo cambia de estado al detenerse (corregido, CGMR-P1-01).** Con una entrega completa sin confirmar, ninguna detención del panel pasa la sesión de EXECUTING a RECOVERY_REQUIRED, haya o no diferencia. Se guardan igual la revisión y la discrepancia, y la ventana no ofrece acción si hay discrepancia. Consecuencia: el pase automático de #41, que no mira la discrepancia al reanudar, puede terminar ese comercio al recargar si los Items lo permiten (T09g). Ya era así con entregas parciales. Si el estado final no coincide, deshace la baja y sigue retenido. **Sin una diferencia concreta:** Un débito con respuesta incierta que al releer no se aplicó se retiene sin anotar discrepancia ni pasar la sesión a RECOVERY_REQUIRED, porque eso activaría GMR-R3. La respuesta `held` trae el estado real, que en ese caso puede ser EXECUTING con revisión (T09d). Lo mismo vale para una reserva contradictoria, como hoy en #41.
 3. **Discrepancia registrada.** Deja el diagnóstico en `INSUFFICIENT` para cualquier resultado, también con receipt completado. En un intercambio ya completado, que el dueño use sus objetos durante el cierre no se anota como discrepancia.
 4. **Reanudación compensada.** #41 no marca el receipt como revertido al compensar una reanudación: el diagnóstico siguiente es `RESUMABLE`, no `REVERTED_PROVEN` como decía §5 (T23).
-5. **Otra falla con evidencia contradicha.** Antes de compensar se vuelve a comprobar lo confirmado; si no se cumple, se retiene sin compensar.
+5. **Otra falla con evidencia contradicha (corregido, CGMR-P1-01).** Antes de compensar se vuelve a comprobar lo confirmado, y si no se cumple se retiene sin compensar. Los débitos que la propia acción aplicó y releyó cuentan como propios aunque su checkpoint no se haya guardado: no son una discrepancia y siguen las reglas de #41 (T09e, T09f).
 6. **`confirmedCheckpoint` se exporta** desde `trade-transfer-service.js` para no duplicar la regla. `trade-authority.js` conserva un único escritor de las revisiones, compartido por el pase y la acción.
 7. **Aviso.** El pase avisa una vez por comercio y lo guarda en `notifiedTradeIds`.
 8. **Archivos no previstos en §9:** `trade-gm-monitor-app.js` y su plantilla (enlace a la ventana) y `init.js` (registro del menú).

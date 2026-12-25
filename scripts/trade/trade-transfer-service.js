@@ -457,9 +457,9 @@ export class TradeTransferCoordinator {
       existingCheckpoints: receipt.checkpoints ?? {},
       authority,
       confirmEvidence,
-      beforeEffect: () => {
+      beforeEffect: progress => {
         this.assertRecoverable?.(plan);
-        confirmEvidence?.();
+        confirmEvidence?.(progress);
       }
     });
     return { resolved: true, result: { ...result, recovered: true } };
@@ -485,6 +485,8 @@ export class TradeTransferCoordinator {
       sources: []
     };
     const createdForEntry = new Map();
+    // Débitos propios ya releídos y correctos, tengan o no su checkpoint.
+    const ownDebits = new Set();
 
     try {
       authority?.assert();
@@ -578,6 +580,7 @@ export class TradeTransferCoordinator {
               const source = entry.sourceActor.items?.get?.(entry.item.id) ?? null;
               if ((source ? getItemQuantity(source) : 0) !== entry.remainingQuantity ||
                   (entry.remainingQuantity === 0 && source)) throw unconfirmedDebit(entry);
+              ownDebits.add(entryKey);
             }
           } else if (currentQuantity !== entry.remainingQuantity) {
             throw stateAmbiguous("El estado del Item origen es ambiguo durante recovery.");
@@ -614,9 +617,10 @@ export class TradeTransferCoordinator {
       }
       // Reservas contradictorias: ni efectos ni compensaciones; decide la revisión.
       // Lo mismo si dejó de ser cierto lo que el GM confirmó, o si por otra falla
-      // se descubre ahora: compensar escribiría encima de un cambio ajeno.
+      // se descubre ahora: compensar escribiría encima de un cambio ajeno. Un
+      // débito propio sin checkpoint no lo es: se compensa como en #41.
       if ([TRADE_RESERVATION_MISMATCH, TRADE_EVIDENCE_CHANGED].includes(cause?.reasonCode)) throw cause;
-      if (confirmEvidence) beforeEffect();
+      if (confirmEvidence) beforeEffect({ ownDebits });
       let rollbackError = null;
       try {
         const own = [

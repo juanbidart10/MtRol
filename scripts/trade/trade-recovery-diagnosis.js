@@ -112,8 +112,10 @@ export function readTradeEvidence(runtime, { sessionId, actors }) {
 /**
  * Cada Item tiene un único valor esperado, el de la etapa durable de su entrada.
  * `settled` exige además que ninguna entrada haya quedado a mitad de camino.
+ * `ownDebits`: entradas cuyo débito acaba de aplicar y releer esta misma acción,
+ * aunque su checkpoint no haya llegado a guardarse.
  */
-export function findStageMismatch(evidence, { actors, settled = false }) {
+export function findStageMismatch(evidence, { actors, settled = false, ownDebits = null }) {
   const { receipt, session } = evidence;
   const { plan, checkpoints } = receipt;
   const absent = evidence.items.actors.find(({ present }) => !present);
@@ -123,7 +125,7 @@ export function findStageMismatch(evidence, { actors, settled = false }) {
   for (const entry of plan.entries) {
     const { entryKey, itemUuid, sourceQuantity, remainingQuantity, quantity } = entry;
     const credit = confirmedCheckpoint(checkpoints, `credit:${entryKey}`);
-    const debit = confirmedCheckpoint(checkpoints, `debit:${entryKey}`);
+    const debit = confirmedCheckpoint(checkpoints, `debit:${entryKey}`) ?? ownDebits?.has(entryKey);
     if ((debit && !credit) || (settled && !debit)) {
       return difference("receipt.checkpoints", settled ? "credit|debit" : "credit", null, itemUuid);
     }
@@ -149,12 +151,22 @@ export function findStageMismatch(evidence, { actors, settled = false }) {
   return foreign ? difference("credit", null, foreign.quantity, foreign.itemId, { executionId: session.executionId }) : null;
 }
 
-// El ledger sólo autoriza la baja completa de un Item con su reserva en
-// COMMITTING. Si ya pasó a revisión, nadie puede terminar esa entrega: ofrecer
-// el reintento sólo haría y desharía los créditos.
+// Entregas completas sin confirmar. El ledger sólo autoriza la baja completa de
+// un Item con su reserva en COMMITTING, es decir, antes de pasar a revisión.
+function pendingFullDeliveries(receipt) {
+  return (receipt?.prepared?.plan ?? receipt?.plan)?.entries.filter(({ entryKey, remainingQuantity }) =>
+    remainingQuantity === 0 && !confirmedCheckpoint(receipt.checkpoints ?? {}, `debit:${entryKey}`)) ?? [];
+}
+
+/** Con una pendiente, pasar la sesión a RECOVERY_REQUIRED la dejaría sin salida. */
+export function hasPendingFullDelivery(runtime, executionId) {
+  return pendingFullDeliveries(getReceiptFromRuntime(runtime, executionId)).length > 0;
+}
+
+// Si la reserva ya pasó a revisión, nadie puede terminar esa entrega: ofrecer el
+// reintento sólo haría y desharía los créditos.
 function findBlockedDelivery({ receipt, reservations, session }) {
-  for (const entry of receipt.plan.entries) {
-    if (entry.remainingQuantity !== 0 || confirmedCheckpoint(receipt.checkpoints, `debit:${entry.entryKey}`)) continue;
+  for (const entry of pendingFullDeliveries(receipt)) {
     const { state } = reservations.find(({ operationId }) =>
       operationId === `trade:${session.id}:${entry.participantKey}:${entry.itemUuid}`);
     if (state !== "COMMITTING") return difference("delivery", "COMMITTING", state, entry.itemUuid);
@@ -239,7 +251,7 @@ function findItemChange(confirmed, current) {
  * reservas o cierra la sesión. `items: false` una vez liberada la capacidad,
  * cuando sus dueños ya pueden usarlos.
  */
-export function findEvidenceChange(confirmed, runtime, { verdict, actors, closing = false, items = true }) {
+export function findEvidenceChange(confirmed, runtime, { verdict, actors, closing = false, items = true, ownDebits = null }) {
   const current = readTradeEvidence(runtime, { sessionId: confirmed.session.id, actors });
   if (!current) return difference("sessionId", confirmed.session.id, null);
   const resuming = verdict === RECOVERY_VERDICTS.resumable;
@@ -275,7 +287,7 @@ export function findEvidenceChange(confirmed, runtime, { verdict, actors, closin
   }
   if (!items) return null;
   return resuming
-    ? findStageMismatch(current, { actors, settled: closing })
+    ? findStageMismatch(current, { actors, settled: closing, ownDebits })
     : findItemChange(confirmed.items, current.items);
 }
 

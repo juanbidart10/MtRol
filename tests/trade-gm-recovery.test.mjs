@@ -1056,6 +1056,8 @@ test("LIMITE: con una discrepancia registrada por la acción, el pase automátic
   await A.recoverTradeTransactionsAuthoritative();
   assert.ok(persisted.sessions[session.id], "sigue retenido");
   assert.equal(states().includes("COMMITTED"), false);
+  // El pase intenta la baja pendiente y la deshace: nadie pierde nada.
+  assert.deepEqual([quantityOf(actorA, "potion"), quantityOf(actorB, "coin")], [10, 20]);
   await assertNoAction(session, "debit");
 });
 

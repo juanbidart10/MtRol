@@ -55,6 +55,7 @@ import {
   evidenceChanged,
   findEvidenceChange,
   findFinalState,
+  hasPendingFullDelivery,
   isTradeUnderReview,
   listTradesUnderReview,
   readTradeEvidence,
@@ -959,8 +960,8 @@ async function performGMRecovery(payload, requester, scope) {
     throw insufficientEvidence("La evidencia no habilita ninguna acción sobre este comercio.", diagnosis.detail);
   }
 
-  const confirm = () => {
-    const detail = findEvidenceChange(snapshot, tradeRuntimeRepository.read(), { verdict, actors });
+  const confirm = ({ ownDebits = null } = {}) => {
+    const detail = findEvidenceChange(snapshot, tradeRuntimeRepository.read(), { verdict, actors, ownDebits });
     if (detail) throw evidenceChanged(detail);
   };
   let released = false;
@@ -1013,8 +1014,9 @@ async function holdGMRecovery({ session, executionId, verdict, failure, scope, o
     }, { authority: scope });
   }
   // Pasar a RECOVERY_REQUIRED cierra la salida de una baja completa pendiente:
-  // sólo cuando hay una contradicción concreta que revisar.
-  if ([TRADE_EVIDENCE_CHANGED, TRADE_EVIDENCE_INSUFFICIENT].includes(reasonCode) && detail) {
+  // en ese caso la sesión conserva su estado, con la revisión y la discrepancia.
+  if ([TRADE_EVIDENCE_CHANGED, TRADE_EVIDENCE_INSUFFICIENT].includes(reasonCode) && detail &&
+      !hasPendingFullDelivery(tradeRuntimeRepository.read(), executionId)) {
     await holdForReview(tradeSessionStore.getSession(session.id) ?? session, executionId, scope);
   }
   if (reasonCode === TRADE_EVIDENCE_CHANGED || REVIEW_REASONS.includes(reasonCode)) {
