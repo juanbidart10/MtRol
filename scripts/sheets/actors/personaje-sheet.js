@@ -1425,7 +1425,9 @@ export class PersonajeSheet extends ActorSheet {
         control.dataset.mtrolIntentActorUuid === this.actor?.uuid &&
         this.actor?.testUserPermission?.(user, "OWNER") === true &&
         (expectedActionKey === null || actionKey === expectedActionKey) &&
-        (this._mtrolPreparedDharmaSpends?.has(key) === true || control.dataset.mtrolDharmaDropped === "true");
+        this._mtrolPreparedDharmaSpends?.has(key) === true &&
+        // F3 R7 (A-R2-02): el saldo pudo bajar durante las esperas; nunca se ejecuta sin el Dharma pedido.
+        !(Number(this._mtrolPreparedDharmaSpends.get(key)?.cost) > Number(this.actor?.system?.recursos?.dharma ?? 0));
     } catch {
       valid = false;
     }
@@ -1442,15 +1444,14 @@ export class PersonajeSheet extends ActorSheet {
   }
 
   // F3 R7: el saldo pudo bajar durante las esperas (selector, modo, declaración). Un gasto que no alcanza se
-  // rechaza después de cobrar MP y deja la oposición en recovery-required: como la hoja (PR #58), la tirada
-  // sale sin Dharma y avisando. Vale para la preparación nativa y para la del intento del HUD; en el HUD marca
-  // el control para que las fronteras siguientes no lo tomen por un intento sin preparación (el resto de la
-  // revalidación del intento sigue igual).
+  // rechaza después de cobrar MP y deja la oposición en recovery-required. Solo la preparación NATIVA de la hoja
+  // sale de la tirada con aviso (como el PR #58). Con intento del HUD no se toca acá: _assertDharmaIntent ya
+  // cancela por MTROL_DHARMA_INTENT_INVALID cuando el costo supera el saldo (A-R2-02).
   _dropUnaffordablePreparedDharma(preparedKey, control) {
-    const prepared = preparedKey ? this._mtrolPreparedDharmaSpends?.get(preparedKey) : null;
+    if (!preparedKey || control?.dataset?.mtrolDharmaIntent) return false;
+    const prepared = this._mtrolPreparedDharmaSpends?.get(preparedKey);
     if (!prepared || !(Number(prepared.cost) > Number(this.actor?.system?.recursos?.dharma ?? 0))) return false;
     this._updatePreparedDharmaState(preparedKey, null);
-    if (control?.dataset?.mtrolDharmaIntent) control.dataset.mtrolDharmaDropped = "true";
     ui.notifications.warn("El Dharma disponible ya no alcanza: la tirada sale sin Dharma.");
     return true;
   }
