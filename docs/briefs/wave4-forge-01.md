@@ -1300,6 +1300,7 @@ La Forja reemplaza a la hoja anterior en v1.4.5. Reparto:
 - `competencia-sheet.js` y su plantilla quedan en el código sin registrar, sólo para revertir. Se eliminan al certificar el reemplazo.
 - Hasta E2b, Movimiento se muestra y se conserva si la habilidad ya lo tenía, pero no se agrega ni se quita desde la Forja, tampoco con `by-use`. La autoridad rechaza agregarlo.
 - Un número vacío o fuera de los límites del modelo se rechaza con su motivo, en la pantalla y en la autoridad. No se ajusta ni se escribe.
+- Daño en contraataque se edita en toda habilidad que cause Daño y permita Ataque o Contraataque: el atacante también la usa si le contraatacan y gana (§7, M1-01). Con cualquier otro uso queda bloqueado y se conserva.
 - Cerrar por cualquier vía suelta el borrador: eventos, imágenes o respuestas posteriores se ignoran.
 
 ### 25.6 E1 · Arranque — `wave4/forge-e1-counter-damage`

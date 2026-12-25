@@ -58,7 +58,7 @@
 
       <label class="mtrol-forja-label at-counter" for="mtrol-forja-counter">Daño en contraataque</label>
       <i class="mtrol-forja-glyph is-dado at-counter-die" aria-hidden="true"></i>
-      <input id="mtrol-forja-counter" class="mtrol-forja-input at-counter-input" data-forge-region="counter" type="text" name="system.counterDamageFormula" value="{{counterDamage.value}}" placeholder="{{counterDamage.placeholder}}" spellcheck="false" {{#if counterDamageDisabled}}disabled title="Se usa cuando la habilidad permite Contraataque y causa Daño"{{else}}title="Vacío: usa el daño normal"{{/if}} />
+      <input id="mtrol-forja-counter" class="mtrol-forja-input at-counter-input" data-forge-region="counter" type="text" name="system.counterDamageFormula" value="{{counterDamage.value}}" placeholder="{{counterDamage.placeholder}}" spellcheck="false" {{#if counterDamageDisabled}}disabled title="Se usa cuando la habilidad permite Ataque o Contraataque y causa Daño"{{else}}title="Se usa al ganar una oposición con contraataque. Vacío: usa el daño normal"{{/if}} />
     </section>
 
     {{#each sections}}
