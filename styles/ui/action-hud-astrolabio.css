@@ -191,6 +191,11 @@
   border-radius: 0;
 }
 .mtrol-astrolabio__slot .mtrol-action-hud__slot-button > * { position: absolute; }
+/* UAT 2026-12-25 (D3): el brillo de .mtrol button::before (mtrol-premium.css) sale de la ranura con
+   overflow: visible, tapa la ranura anterior y se come los clics. Se anula en las ranuras y no recibe clics
+   en ningún botón del Astrolabio. */
+.mtrol-astrolabio .mtrol-astrolabio__slot .mtrol-action-hud__slot-button::before { content: none; }
+.mtrol-astrolabio button::before { pointer-events: none; }
 .mtrol-astrolabio .mtrol-astrolabio__slot .mtrol-action-hud__slot-button img {
   width: 80px;
   height: 80px;
