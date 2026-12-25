@@ -1503,6 +1503,13 @@ function verifyChain(evidence, { cfg, moves, res, f }, reject) {
   const assignedOk = !!assigned && assigned.length === PROFILE_COUNT && assigned.every(x => x && str(x.profile) && str(x.targetId)) &&
     new Set(assigned.map(x => x.profile)).size === PROFILE_COUNT && new Set(assigned.map(x => x.targetId)).size === PROFILE_COUNT;
   const rowOf = profile => (assignedOk ? assigned.find(x => x.profile === profile) : null);
+  // R12 (A-P1-02b): el conjunto de perfiles de la asignación es exactamente el de los clientes de F (los cinco,
+  // incluidos los tres no protagonistas). verifyGate1 lo cruza además con la configuración autorizada.
+  const fClientNames = Array.isArray(f?.clients) ? f.clients.map(r => r?.profile) : [];
+  if (!(assignedOk && fClientNames.length === PROFILE_COUNT && new Set(fClientNames).size === PROFILE_COUNT &&
+    assigned.every(x => fClientNames.includes(x.profile))))
+    no("fixture", "F", "BINDING_DRIFT", "TARGET_ASSIGNMENT_MISMATCH",
+      "asignación perfil → /game de F incompleta o con perfiles distintos de los cinco clientes de F");
   const primaryT = primaryTargets[0];
   const listed = Array.isArray(clean?.p1TargetIds) ? clean.p1TargetIds : null;
   if (!(assignedOk && b && rowOf(moverProfile)?.targetId === b.targetId && primaryT && rowOf(primaryT.profile)?.targetId === primaryT.targetId &&
@@ -1573,6 +1580,10 @@ export function verifyGate1(evidence, { runId = null, config = null } = {}) {
     const okIds = list.every(r => byName.has(r?.profile) && r.userId === byName.get(r.profile).expectedUserId && r.isGM === (byName.get(r.profile).role === "gm"));
     if (!okSet || !okIds) no(e.step ?? "RUN", "BINDING_DRIFT", "IDENTITY_NOT_AUTHORIZED", `${e.kind}${e.step ? `/${e.step}` : ""}: perfiles o usuarios distintos de los cinco autorizados en la configuración`);
   }
+  // R12 (A-P1-02b): la asignación perfil → /game de F cubre exactamente los cinco perfiles autorizados.
+  const assigned = Array.isArray(f?.targets) ? f.targets.map(x => x?.profile) : [];
+  if (!(assigned.length === PROFILE_COUNT && new Set(assigned).size === PROFILE_COUNT && assigned.every(n => byName.has(n))))
+    no("F", "BINDING_DRIFT", "IDENTITY_NOT_AUTHORIZED", "F.targets: perfiles distintos de los cinco autorizados en la configuración");
   if (!mover || b.userId !== mover.expectedUserId) no("F", "BINDING_DRIFT", "IDENTITY_NOT_AUTHORIZED", "binding.userId distinto del usuario autorizado del mover");
   const primaryTarget = rows.find(e => e.kind === "F_BASELINE" && e.step === "F")?.target?.profile;
   const primaryProfile = byName.get(primaryTarget);
