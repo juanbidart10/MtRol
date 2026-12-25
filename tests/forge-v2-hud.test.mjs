@@ -179,6 +179,21 @@ test("V2 lectura: al responder por uso no se exige objetivo propio", () => {
   assert.equal(describeAction(input, REACTIVE).availability.allowed, true);
 });
 
+test("V2 lectura: al responder manda el uso reactivo, no el Ataque del turno propio", () => {
+  const input = byUse(["OFFENSIVE", "DODGE", "COUNTERATTACK", "REACTION"]);
+  assert.deepEqual(codes(describeAction(input, REACTIVE), false), [CODES.USE_SELECTION_REQUIRED]);
+  assert.deepEqual(describeAction({ ...input, use: "DODGE" }, REACTIVE).restrictions, []);
+  const own = describeAction({ ...input, targetToken: TARGET, use: "DODGE" });
+  assert.equal(own.availability.allowed, false, "Esquiva no vale en el turno propio");
+});
+
+test("V2 invalidación: cada uso reactivo pedido tiene su propia revisión", () => {
+  const input = byUse(["OFFENSIVE", "DODGE", "COUNTERATTACK", "REACTION"]);
+  const prepared = [undefined, "DODGE", "COUNTERATTACK"].map(use => prepareActionEvaluation({ ...input, use }));
+  assert.deepEqual(prepared.map(entry => entry.inputs.use), ["OFFENSIVE", "DODGE", "COUNTERATTACK"]);
+  assert.equal(new Set(prepared.map(entry => entry.revisionKey)).size, 3);
+});
+
 // =========================
 // HUD
 // =========================
