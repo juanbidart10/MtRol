@@ -122,7 +122,7 @@ function withDerivedWrites(item, writes) {
 
 // Con consecuencia única, Movimiento no tendría efecto: sólo se agrega si depende
 // del uso. El que ya tenía la habilidad, guardado o heredado, se conserva.
-function newUseErrors(item, writes) {
+export function newUseErrors(item, writes) {
   const { MOVEMENT } = OPPOSITION_CAPABILITIES;
   return writes["system.capabilities"]?.includes(MOVEMENT) &&
       !resolveActionCapabilities(item).capabilities.includes(MOVEMENT) &&

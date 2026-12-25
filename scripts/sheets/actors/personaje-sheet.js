@@ -2397,8 +2397,9 @@ export class PersonajeSheet extends ActorSheet {
     }
     if (byUse && !turnGuard.reactive) {
       const ownUse = resolveActionUse({ item, use: actionUse, declaredMode: selectedMode?.modeId ?? null });
-      if (ownUse.reasonCode !== "OK") {
-        ui.notifications.warn(getActionUseReason(item, ownUse));
+      if (ownUse?.reasonCode !== "OK") {
+        ui.notifications.warn(ownUse ? getActionUseReason(item, ownUse)
+          : `${item.name} cambió mientras elegías el uso. Volvé a intentarlo.`);
         return false;
       }
       // El turno pudo cambiar mientras se elegía.
@@ -2407,7 +2408,13 @@ export class PersonajeSheet extends ActorSheet {
         ui.notifications.warn(turnGuard.reason ?? "El turno cambió mientras elegías el uso. Volvé a intentarlo.");
         return false;
       }
-      actionDefinition = getActionDefinitionFromItem(item, { use: actionUse });
+      actionDefinition = getActionDefinitionFromItem(item, { declaredMode: selectedMode?.modeId ?? null, use: actionUse });
+      // Sin oposición, la hoja sólo sabe terminar las modalidades de Meditar: se rechaza antes de tirar o cobrar.
+      if (selectedMode && actionUse !== "MOVEMENT" && !actionDefinition.requiresOpposition &&
+          !Object.values(COMPETENCE_MODE_IDS).includes(selectedMode.modeId)) {
+        ui.notifications.warn(`La modalidad ${selectedMode.label} de ${item.name} todavía no puede usarse sin oposición.`);
+        return false;
+      }
     }
     const responseCapability = byUse ? actionUse : item.system?.responseCapability ?? null;
 
