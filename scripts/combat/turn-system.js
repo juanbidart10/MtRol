@@ -1806,7 +1806,7 @@ function emitSemanticEvent(name, context, combatant) {
 async function handleCombatTransition(combat, changes, options = {}) {
   if (!game.user?.isGM || !isPrimaryActiveGM()) return;
   if (!("round" in changes) && !("turn" in changes) && !("active" in changes)) return;
-  const previous = options.mtrolPreviousCombat ?? {};
+  const previous = options.mtrolPreviousCombat?.[combat.id] ?? {};
   const context = getTurnContext(combat);
   const oldTurn = Number(previous.turn ?? -1);
   const oldRound = Number(previous.round ?? 0);
@@ -1844,7 +1844,12 @@ export function registerMtrolTurnHooks() {
     Hooks.callAll("mtrolCombatCreated", { combat });
   });
   Hooks.on("preUpdateCombat", (combat, _changes, options) => {
-    options.mtrolPreviousCombat = { round: combat.round, turn: combat.turn };
+    // Activar un Combat desactiva al otro en la misma operación, y los dos
+    // comparten `options`: cada uno guarda su posición previa por ID.
+    options.mtrolPreviousCombat = {
+      ...options.mtrolPreviousCombat,
+      [combat.id]: { round: combat.round, turn: combat.turn }
+    };
   });
   Hooks.on("updateCombat", (combat, changes, options) => {
     handleCombatTransition(combat, changes, options).catch(error =>
