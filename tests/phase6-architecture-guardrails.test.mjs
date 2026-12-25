@@ -120,6 +120,7 @@ const MAP_SET_CLASSIFICATION = Object.freeze({
     "scripts/actions/action-damage-engine.js:executingResolvedDamageActions",
     "scripts/actors/actor-resource-service.js:actorResourceQueues",
     "scripts/competencies/competence-forge-save-service.js:itemSaveQueues",
+    "scripts/competencies/competence-import-service.js:importQueues",
     "scripts/actors/actor-resource-service.js:completedTransactions",
     "scripts/combat/turn-advance-service.js:turnAdvanceLocks",
     "scripts/combat/turn-system.js:localGrantedMovementReservations",

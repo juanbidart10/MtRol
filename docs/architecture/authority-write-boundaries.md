@@ -41,6 +41,7 @@ Clasificación: **AP** = Autoritativa protegida · **OL** = Operación ordinaria
 | D-16 · Estado de muerte: `convergeDeathState` (`updateActor` y recuperación del daño) | `Actor.toggleStatusEffect` | `documentedException`: se calcula sólo del HP persistido releído, es idempotente y no escribe HP | ED | A5 | M2-A13 |
 | Presentación (PR #5): `recoverPendingActionPresentation(pa, combat, { assertAuthority, authority })` → `createPendingActionMessage`/`createResolutionMessage`/`mtrolCreateRollMessage`/`persistPendingAction` | `ChatMessage.create`, `message.update`, `Combat.update` | `authoritativeWrite` tras cada `fromUuid`/render/animación; `persistPendingAction` en cola | AP | A5 | R6 #1..#8, chat-roll-write-guard-r6, guardrails-core |
 | Recovery: `setFlag/unsetFlag` directos | — | ninguno en módulos A6 (guardrail) | — | A6 | guardrail |
+| Copia de competencia de catálogo (DEC-CATALOG-UNIQUE-01): `importCompetenceAuthoritative` (`liveAuthorityScope`, cola por personaje y competencia) | `Actor.createEmbeddedDocuments` | `competence:import`: dentro de la frontera se releen el rol del solicitante y los Items del personaje, sin esperas hasta el envío | AP | — | `personaje-ability-drop` |
 | Notificaciones `ui.notifications` | UI local | no es persistencia | OL | A6 | R6-1 |
 | `RuntimeRepository.markAuthority` (sin llamadores) | `Combat.update` | en cola sin guard | OL | A6 | — |
 | Fuera del pase: `recoverTradeTransactionsAuthoritative`, migraciones de arranque | varios | contrato propio (Trade R3) | OL | — | trade-* |

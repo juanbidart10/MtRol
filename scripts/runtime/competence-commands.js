@@ -1,9 +1,11 @@
 import { saveCompetenceForgeAuthoritative } from "../competencies/competence-forge-save-service.js";
+import { COMPETENCE_IMPORT_SOCKET_ACTION, importCompetenceAuthoritative } from "../competencies/competence-import-service.js";
 import { commandRegistry } from "./runtime-foundation.js";
 import { authorityService } from "../core/authority-service.js";
 
 const SOCKET_COMMANDS = Object.freeze({
-  mtrolSaveCompetenceForge: "competence.forge-save"
+  mtrolSaveCompetenceForge: "competence.forge-save",
+  [COMPETENCE_IMPORT_SOCKET_ACTION]: "competence.import"
 });
 
 export function registerCompetenceCommands(registry = commandRegistry) {
@@ -11,6 +13,12 @@ export function registerCompetenceCommands(registry = commandRegistry) {
     // Sin recibo: un reenvío se reconoce por contenido (contrato §21.3).
     registry.register("competence.forge-save", (payload, context) =>
       saveCompetenceForgeAuthoritative(payload, { requestingUserId: context.requestingUserId }),
+    { scope: "world", idempotent: false });
+  }
+  if (!registry.has("competence.import")) {
+    // Sin recibo: repetir el pedido se rechaza porque la competencia ya está.
+    registry.register("competence.import", (payload, context) =>
+      importCompetenceAuthoritative(payload, { requestingUserId: context.requestingUserId }),
     { scope: "world", idempotent: false });
   }
   return registry;
