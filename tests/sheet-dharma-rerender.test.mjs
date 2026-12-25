@@ -27,6 +27,7 @@ function openSheet(actor, item, { prepared = true, slot = null } = {}) {
   sheet.redraw = () => { sheet.renders++; sheet._installDharmaBurnControls(html); };
   sheet._installDharmaBurnControls(html);
   if (prepared) sheet._updatePreparedDharmaState(key, spend);
+  actor.system.recursos.dharma = 3;
   actor.sheet = sheet;
   const button = { dataset: { itemId: item.id, ...(slot ? { specialSlot: String(slot) } : {}) }, isConnected: true };
   button.closest = selector => selector === ".mtrol-dharma-action" ? control : button;
@@ -53,7 +54,7 @@ function playAs(t, user, onDeclare = null) {
 }
 
 /** El jugador defiende: el Primary difunde la declaración antes de responderle. */
-async function defend(t, options) {
+async function defend(t, { onDeclared = () => {}, ...options } = {}) {
   const f = await openOpposition(t);
   const requests = playAs(t, users.defender, async (payload, reply) => {
     game.user = users.gm;
@@ -62,6 +63,7 @@ async function defend(t, options) {
     }));
     game.user = users.defender;
     actions.receivePendingActionSync(declared);
+    onDeclared(f.defender);
     await wait(15);
     reply({ ok: true, result: { pendingAction: declared } });
   });
@@ -136,6 +138,34 @@ for (const [name, whileOpen, expected] of changes) {
     assert.deepEqual(requests[0].payload.pendingAction.dharmaSpend ?? null, expected);
   });
 }
+
+/** El saldo baja a 0 durante la ejecución: tira sin Dharma, como antes, pero avisa. */
+function watchWarnings(t) {
+  const { warn } = ui.notifications;
+  const warnings = [];
+  ui.notifications.warn = message => warnings.push(message);
+  t.after(() => { ui.notifications.warn = warn; });
+  return warnings;
+}
+
+test("si el Dharma se agota al declarar la defensa, la respuesta sale sin Dharma y con aviso", async t => {
+  const warnings = watchWarnings(t);
+  const { sheet, dharmaSpend } = await defend(t, { onDeclared: actor => { actor.system.recursos.dharma = 0; } });
+  assert.ok(sheet.renders > 0);
+  assert.equal(dharmaSpend, null);
+  assert.equal(warnings.filter(message => /sin Dharma/.test(message)).length, 1);
+});
+
+test("si el Dharma se agota con el selector de modo abierto, ataca sin Dharma y con aviso", async t => {
+  const warnings = watchWarnings(t);
+  const { requests } = await attackWithMode(t, { whileOpen: sheet => {
+    sheet.actor.system.recursos.dharma = 0;
+    sheet.redraw();
+  } });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].payload.pendingAction.dharmaSpend ?? null, null);
+  assert.equal(warnings.filter(message => /sin Dharma/.test(message)).length, 1);
+});
 
 test("redibujar durante la ejecución mantiene el botón como preparado y al terminar lo libera", async t => {
   const { sheet } = await attackWithMode(t, { whileOpen: sheet => {
