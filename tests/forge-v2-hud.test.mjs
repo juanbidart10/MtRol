@@ -120,10 +120,10 @@ test("V2 invalidación: uso, regla, segunda fórmula y sus atributos cambian la 
   for (const [field, value] of Object.entries({
     useResolution: "legacy", counterDamageFormula: "2", damageSourceAttribute: "fuerza", counterDamageSourceAttribute: "aura"
   })) {
-    const previous = base.item.system[field];
+    const previous = { ...base.item.system };
     base.item.system[field] = value;
     assert.notEqual(key(), before, field);
-    base.item.system[field] = previous;
+    base.item.system = previous;
   }
   assert.equal(key(), before);
 });
@@ -203,6 +203,14 @@ test("V2 HUD: sólo usos reactivos conserva el requisito de respuesta", () => {
   const { value } = hud(byUse(["DEFENSE", "REACTION"]));
   assert.equal(value("uses"), "Al responder: Defensa");
   assert.match(value("requirements"), /Solo como respuesta/);
+});
+
+test("V2 HUD: Ataque + Movimiento no se presenta como si siempre exigiera oposición", () => {
+  const { description, value } = hud(byUse(["OFFENSIVE", "MOVEMENT"]));
+  assert.equal(description.available, true);
+  assert.equal(value("uses"), "En tu turno: Ataque, Movimiento");
+  assert.doesNotMatch(value("requirements"), /oposición/);
+  assert.match(hud(byUse(["OFFENSIVE"])).value("requirements"), /Requiere oposición/);
 });
 
 test("V2 HUD: una habilidad de consecuencia única se describe como antes", () => {

@@ -15,6 +15,7 @@ import {
 } from "./action-evaluation.js";
 import { resolveActionDefinition } from "./action-definition-resolver.js";
 import { getCompetenceExecutionModes } from "./competence-mode-service.js";
+import { getUseResolution, USE_RESOLUTIONS } from "./opposition-policy.js";
 import { MTROL_CATEGORIES } from "../core/categories.js";
 import {
   getActionGuard,
@@ -50,7 +51,8 @@ export const ACTION_DESCRIPTION_REASON_CODES = Object.freeze({
   PASSIVE: "PASSIVE",
   TARGET_REQUIRED: "TARGET_REQUIRED",
   MP_INSUFFICIENT: "MP_INSUFFICIENT",
-  NO_FORMULA: "NO_FORMULA"
+  NO_FORMULA: "NO_FORMULA",
+  USE_SELECTION_REQUIRED: "USE_SELECTION_REQUIRED"
 });
 
 const CODES = ACTION_DESCRIPTION_REASON_CODES;
@@ -84,7 +86,9 @@ function restriction(code, humanReason, { blocking = true } = {}) {
 
 function describeItemGates({ actor, item, prepared, mode, specialSlot, user, turnContext, deps }) {
   const restrictions = [];
-  const definition = resolveActionDefinition(item, { declaredMode: mode });
+  const { use } = prepared.inputs;
+  const definition = resolveActionDefinition(item, { declaredMode: mode, use });
+  const byUse = getUseResolution(item) === USE_RESOLUTIONS.BY_USE;
 
   // 1. Slot de Habilidad Especial (misma comprobación que `_executeCompetenciaRoll`).
   if (specialSlot === null || specialSlot === undefined) {
@@ -108,14 +112,23 @@ function describeItemGates({ actor, item, prepared, mode, specialSlot, user, tur
     restrictions.push(restriction(CODES.TURN_CONTEXT_STALE, "El contexto de turno cambió; vuelve a consultar."));
   }
   const cooldown = deps.getItemCooldownStatus(item, turnContext);
-  const guard = deps.getActionGuard(actor, item, { kindOverride: kindOverrideForMode(mode) });
-  if (!guard.allowed) {
+  const guard = deps.getActionGuard(actor, item, {
+    kindOverride: kindOverrideForMode(mode), ...(byUse ? { actionUse: { use } } : {})
+  });
+  // Con `by-use` cuentan los usos de este momento: los reactivos al responder, los propios si no.
+  const currentUses = prepared.uses.filter(entry => entry.reactive === (guard.reactive === true));
+  const canMove = currentUses.some(entry => entry.use === "MOVEMENT");
+  const useOpen = byUse && !use && currentUses.length > 1;
+  const reactionOnly = byUse
+    ? !guard.reactive && currentUses.length === 0 && prepared.uses.length > 0
+    : definition.capabilities?.includes("DODGE") && definition.capabilities?.includes("REACTION") && !guard.reactive;
+  if (!guard.allowed && !(byUse && reactionOnly)) {
     restrictions.push(restriction(cooldown?.available === false ? CODES.COOLDOWN : CODES.TURN_GUARD,
       guard.reason ?? "Acción no disponible."));
   }
 
   // 3. Sólo reacción.
-  if (definition.capabilities?.includes("DODGE") && definition.capabilities?.includes("REACTION") && !guard.reactive) {
+  if (reactionOnly) {
     restrictions.push(restriction(CODES.REACTION_ONLY,
       `${item.name} sólo puede usarse para responder una oposición activa.`));
   }
@@ -142,8 +155,10 @@ function describeItemGates({ actor, item, prepared, mode, specialSlot, user, tur
   if (prepared.categoria === MTROL_CATEGORIES.PASIVA) {
     restrictions.push(restriction(CODES.PASSIVE, `${item.name} es una habilidad pasiva.`));
   }
-  if (prepared.requiresTarget && !prepared.inputs.target) {
-    restrictions.push(restriction(CODES.TARGET_REQUIRED, `Seleccioná un objetivo antes de usar ${item.name}.`));
+  if (prepared.requiresTarget && !prepared.inputs.target && !(byUse && (guard.reactive || reactionOnly))) {
+    restrictions.push(useOpen && canMove
+      ? restriction(CODES.TARGET_REQUIRED, `Seleccioná un objetivo para atacar con ${item.name}.`, { blocking: false })
+      : restriction(CODES.TARGET_REQUIRED, `Seleccioná un objetivo antes de usar ${item.name}.`));
   }
   if (Number(mp.mpActual) < Number(mp.costoTotal)) {
     restrictions.push(restriction(CODES.MP_INSUFFICIENT,
@@ -155,11 +170,14 @@ function describeItemGates({ actor, item, prepared, mode, specialSlot, user, tur
   }
 
   // Informativas (no bloquean).
-  if (definition.requiresOpposition) {
+  if (definition.requiresOpposition && !(useOpen && canMove)) {
     restrictions.push(restriction("OPPOSITION_REQUIRED", "Requiere oposición del objetivo.", { blocking: false }));
   }
   if (getCompetenceExecutionModes(item).length > 0 && !mode) {
     restrictions.push(restriction("MODE_SELECTION_REQUIRED", "Se elegirá un modo de ejecución.", { blocking: false }));
+  }
+  if (useOpen) {
+    restrictions.push(restriction(CODES.USE_SELECTION_REQUIRED, "Se elegirá el uso al ejecutar.", { blocking: false }));
   }
 
   return {
@@ -191,6 +209,7 @@ export function describeAction({
   item = null,
   attribute = null,
   mode = null,
+  use = null,
   specialSlot = null,
   targetToken = null,
   rollModifiers = [],
@@ -215,7 +234,7 @@ export function describeAction({
   let prepared;
   try {
     prepared = prepareActionEvaluation({
-      actor, item, attribute, mode, specialSlot, targetToken, rollModifiers,
+      actor, item, attribute, mode, use, specialSlot, targetToken, rollModifiers,
       formulaFallback, turnContext: context, user
     });
   } catch (error) {
@@ -254,6 +273,7 @@ export function describeAction({
     damage: item
       ? { ...prepared.damage, nature: classifyCombatActionNature(item) }
       : null,
+    uses: prepared.uses,
     costs: {
       mp: gates.mp
         ? {

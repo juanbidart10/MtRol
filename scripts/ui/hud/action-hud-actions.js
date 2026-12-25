@@ -180,6 +180,20 @@ function pendingField(id, label) {
 }
 
 const L = hudLocalize;
+const ACTION_USE_LABEL_KEYS = Object.freeze({
+  OFFENSIVE: "MTROL.ActionHud.Use.Offensive",
+  MOVEMENT: "MTROL.ActionHud.Use.Movement",
+  DEFENSE: "MTROL.ActionHud.Use.Defense",
+  DODGE: "MTROL.ActionHud.Use.Dodge",
+  COUNTERATTACK: "MTROL.ActionHud.Use.Counterattack"
+});
+
+// Con consecuencia por uso, sólo es de respuesta la habilidad sin ningún uso de turno propio.
+function isReactionOnly(definition) {
+  const has = capability => Array.from(definition.capabilities ?? []).includes(capability);
+  return has("REACTION") && (definition.useResolution === "by-use" ? !has("OFFENSIVE") && !has("MOVEMENT") : has("DODGE"));
+}
+
 const availabilityValue = (available, reason) => (available
   ? L("MTROL.ActionHud.Value.Available")
   : hudFormat("MTROL.ActionHud.Value.Unavailable", { reason }));
@@ -480,6 +494,28 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     ];
   }
 
+  function damageText({ formula, resolved }) {
+    return resolved && resolved !== formula ? hudFormat("MTROL.ActionHud.Value.DamageResolved", { formula, resolved }) : formula;
+  }
+
+  // Sólo cuando aportan algo: segunda fórmula propia y utilizable, y usos de una habilidad `by-use`.
+  function counterDamageFields(read) {
+    const counter = read.damage?.variants?.counterattack;
+    if (counter?.available !== true || counter.inherited) return [];
+    return [field("counterDamage", L("MTROL.ActionHud.Field.CounterDamage"), damageText(counter))];
+  }
+
+  function usesFields(read) {
+    const summary = (reactive, key) => {
+      const uses = Array.from(read.uses ?? []).filter(entry => entry.reactive === reactive);
+      return uses.length ? [hudFormat(key, { uses: uses.map(entry => L(ACTION_USE_LABEL_KEYS[entry.use])).join(", ") })] : [];
+    };
+    const parts = [
+      ...summary(false, "MTROL.ActionHud.Value.UsesOwnTurn"), ...summary(true, "MTROL.ActionHud.Value.UsesResponse")
+    ];
+    return parts.length ? [field("uses", L("MTROL.ActionHud.Field.Uses"), parts.join(" · "))] : [];
+  }
+
   function restrictionsField(read) {
     const restrictions = Array.from(read.restrictions ?? []);
     const items = restrictions.map(entry => ({
@@ -527,9 +563,11 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     const availability = availabilityFromRead(read);
 
     const requirements = [];
-    if (definition.requiresOpposition) requirements.push(L("MTROL.ActionHud.Requirement.Opposition"));
-    const capabilities = Array.from(definition.capabilities ?? []);
-    if (capabilities.includes("DODGE") && capabilities.includes("REACTION")) {
+    // Con `by-use` depende de los usos disponibles: lo dice la lectura del motor.
+    const requiresOpposition = read.uses?.length
+      ? read.restrictions.some(entry => entry.code === "OPPOSITION_REQUIRED") : definition.requiresOpposition;
+    if (requiresOpposition) requirements.push(L("MTROL.ActionHud.Requirement.Opposition"));
+    if (isReactionOnly(definition)) {
       requirements.push(L("MTROL.ActionHud.Requirement.ReactionOnly"));
     }
     const nature = read.damage?.nature ?? null;
@@ -543,10 +581,10 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       fields: [
         ...formulaFields(read),
         damageFormula
-          ? field("damage", L("MTROL.ActionHud.Field.Damage"), damageResolved && damageResolved !== damageFormula
-            ? hudFormat("MTROL.ActionHud.Value.DamageResolved", { formula: damageFormula, resolved: damageResolved })
-            : damageFormula)
+          ? field("damage", L("MTROL.ActionHud.Field.Damage"), damageText({ formula: damageFormula, resolved: damageResolved }))
           : field("damage", L("MTROL.ActionHud.Field.Damage"), L("MTROL.ActionHud.Value.NoDamage"), "na"),
+        ...counterDamageFields(read),
+        ...usesFields(read),
         ...bonusFields(read),
         read.dharma?.eligible === true && resolved.category !== "special"
           ? field("dharma", L("MTROL.ActionHud.Field.Dharma"), L("MTROL.ActionHud.Value.DharmaEligible"))
@@ -621,8 +659,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     const mpCost = Number(view.mtrolMpCost ?? 0) || 0;
     const requirements = [];
     if (definition.requiresOpposition) requirements.push(L("MTROL.ActionHud.Requirement.Opposition"));
-    const capabilities = Array.from(definition.capabilities ?? []);
-    if (capabilities.includes("DODGE") && capabilities.includes("REACTION")) {
+    if (isReactionOnly(definition)) {
       requirements.push(L("MTROL.ActionHud.Requirement.ReactionOnly"));
     }
     if (nature) requirements.push(L(nature === "magical" ? "MTROL.ActionHud.Requirement.NatureMagical" : "MTROL.ActionHud.Requirement.NaturePhysical"));
