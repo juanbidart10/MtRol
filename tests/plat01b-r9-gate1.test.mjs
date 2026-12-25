@@ -135,3 +135,29 @@ test("R11-02 [R] mover sustituido de forma coordinada por un target ajeno → no
   substituteMoverTarget(e, `${original}-ajeno`);
   rejected(gate(e), "MOVER_TARGET_MISMATCH");
 });
+
+// ---------- R12 (Codex, PR #12 comentario 8050044043): A-P1-02b, asignación F.targets 5/5 ----------
+// El conjunto de perfiles de F.targets debe ser exactamente el de la configuración y el de los clientes de F,
+// incluidos los tres no protagonistas. Perfiles elegidos desde la configuración, sin literales del fixture.
+const bystanders = e => {
+  const f = find(e, "F_BASELINE", "F");
+  const moverName = find(e, "MOVE", "M1").target.profile;
+  return config.profiles.map(p => p.name).filter(n => n !== moverName && n !== f.target.profile);
+};
+for (const idx of [0, 1, 2]) {
+  test(`R12-0${idx + 1} [R] perfil no protagonista #${idx + 1} de F.targets sustituido por uno ajeno → no READY (IDENTITY_NOT_AUTHORIZED)`, async () => {
+    const e = await base();
+    const name = bystanders(e)[idx];
+    const row = find(e, "F_BASELINE", "F").value.targets.find(x => x.profile === name);
+    row.profile = `${name}-ajeno`;
+    rejected(gate(e), "IDENTITY_NOT_AUTHORIZED");
+  });
+}
+test("R12-04 [R] coherencia interna: F.targets con perfil ausente de los clientes de F → verifyRun rechaza (TARGET_ASSIGNMENT_MISMATCH)", async () => {
+  const e = await base();
+  const name = bystanders(e)[0];
+  find(e, "F_BASELINE", "F").value.targets.find(x => x.profile === name).profile = `${name}-ajeno`;
+  const v = S.verifyRun(e, { runId: favorable.scenario.runId });
+  assert.equal(v.ready, false);
+  assert.ok(v.causes.some(c => c.reason === "TARGET_ASSIGNMENT_MISMATCH"), JSON.stringify(v.causes.map(c => c.reason ?? c.code)));
+});
