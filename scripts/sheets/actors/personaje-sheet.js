@@ -1435,7 +1435,9 @@ export class PersonajeSheet extends ActorSheet {
         control.dataset.mtrolIntentActorUuid === this.actor?.uuid &&
         this.actor?.testUserPermission?.(user, "OWNER") === true &&
         (expectedActionKey === null || actionKey === expectedActionKey) &&
-        this._mtrolPreparedDharmaSpends?.has(key) === true;
+        this._mtrolPreparedDharmaSpends?.has(key) === true &&
+        // F3 R7 (A-R2-02): el saldo pudo bajar durante las esperas; nunca se ejecuta sin el Dharma pedido.
+        !(Number(this._mtrolPreparedDharmaSpends.get(key)?.cost) > Number(this.actor?.system?.recursos?.dharma ?? 0));
     } catch {
       valid = false;
     }
@@ -1449,6 +1451,19 @@ export class PersonajeSheet extends ActorSheet {
     error.phase = phase;
     error.declared = declared === true;
     throw error;
+  }
+
+  // F3 R7: el saldo pudo bajar durante las esperas (selector, modo, declaración). Un gasto que no alcanza se
+  // rechaza después de cobrar MP y deja la oposición en recovery-required. Solo la preparación NATIVA de la hoja
+  // sale de la tirada con aviso (como el PR #58). Con intento del HUD no se toca acá: _assertDharmaIntent ya
+  // cancela por MTROL_DHARMA_INTENT_INVALID cuando el costo supera el saldo (A-R2-02).
+  _dropUnaffordablePreparedDharma(preparedKey, control) {
+    if (!preparedKey || control?.dataset?.mtrolDharmaIntent) return false;
+    const prepared = this._mtrolPreparedDharmaSpends?.get(preparedKey);
+    if (!prepared || !(Number(prepared.cost) > Number(this.actor?.system?.recursos?.dharma ?? 0))) return false;
+    this._updatePreparedDharmaState(preparedKey, null);
+    ui.notifications.warn("El Dharma disponible ya no alcanza: la tirada sale sin Dharma.");
+    return true;
   }
 
   _updatePreparedDharmaState(actionKey, context = null) {
@@ -2469,6 +2484,7 @@ export class PersonajeSheet extends ActorSheet {
     const control = this._getDharmaActionControl(event);
     const preparedKey = this._preparedDharmaKey(control);
     this._assertDharmaIntent(event, "before-consume", dharmaActionKey, { declared: declarationAttempted });
+    this._dropUnaffordablePreparedDharma(preparedKey, control);
     const dharmaSpend = this._getPreparedDharmaSpend(event);
     let resultado = null;
     const contextualModifiers = await adjudicateLevelDifferenceModifier({
