@@ -191,6 +191,7 @@ export class MtrolActionHudApp extends ApplicationClass {
     globalThis.window?.addEventListener?.("resize", this.#onResize);
     this.#bindDharmaEscape(root);
     this.#applyAstrolabio(root, context);
+    this.#restoreInvalidatedFocus(root);
     this.#bindHandle(root, context);
     this.#bindSlots(root);
     this.#bindPalette(root);
@@ -228,6 +229,20 @@ export class MtrolActionHudApp extends ApplicationClass {
 
   #focusAfterRender = null;
   #dharmaEscapeRoot = null;
+  #invalidatedSlot = null;
+
+  // T31j: mientras el Dharma esté en INVALIDATED, cada rerender devuelve el foco a la ranura activada, solo si el
+  // foco quedó en body/null (se perdió con el reemplazo del DOM); nunca lo saca de otro campo. Fuera de INVALIDATED
+  // la ranura recordada se olvida en IDLE/ARMED (en PROMPTING/EXECUTING se conserva hasta el resultado).
+  #restoreInvalidatedFocus(root) {
+    const kind = this.controller.getDharmaState?.()?.kind;
+    if (kind === "IDLE" || kind === "ARMED") { this.#invalidatedSlot = null; return; }
+    if (kind !== "INVALIDATED" || !this.#invalidatedSlot || !root) return;
+    const doc = globalThis.document;
+    const active = doc?.activeElement ?? null;
+    if (active && active !== doc?.body) return;
+    root.querySelector(this.#invalidatedSlot)?.focus?.();
+  }
 
   // T31j (UAT 2026-12-25): Escape con el foco dentro del HUD o de su panel limpia la evidencia de Dharma.
   // Un solo oyente por raíz (la raíz sobrevive a los rerender); no consume la tecla.
@@ -254,11 +269,11 @@ export class MtrolActionHudApp extends ApplicationClass {
     if (!Number.isInteger(index)) return;
     // El rerender por la activación o por una invalidación reemplaza la ranura: el foco vuelve a ella, para que
     // Escape (T31j) y la siguiente activación por teclado sigan en el HUD.
-    const selector = MtrolActionHudApp.#focusedSlotSelector(target);
-    this.#focusAfterRender = selector;
+    // Solo se recuerda la ranura: el foco no se mueve en una activación normal (el jugador puede estar escribiendo
+    // en otro campo). Se devuelve únicamente si la activación deja el Dharma en INVALIDATED (#restoreInvalidatedFocus).
+    this.#invalidatedSlot = MtrolActionHudApp.#focusedSlotSelector(target);
     await this.controller.activateSlot(index, { shiftKey: event.shiftKey === true });
-    const root = this.element;
-    if (selector && root && !root.contains(globalThis.document?.activeElement ?? null)) root.querySelector(selector)?.focus?.();
+    this.#restoreInvalidatedFocus(this.element);
   }
 
   static async #onSelectBank(_event, target) {

@@ -61,7 +61,12 @@ test("UAT-R4 D2: la raíz del HUD escucha Escape (no document/window ni atajo) y
   const app = await readFile(new URL("../scripts/ui/hud/action-hud-app.js", import.meta.url), "utf8");
   assert.match(app, /root\.addEventListener\("keydown", event => \{\s*if \(handleHudDharmaEscape\(event, this\.controller\)\)/);
   assert.match(app, /this\.#dharmaEscapeRoot === root\) return;/, "un solo oyente por raíz");
-  assert.match(app, /#onActivateSlot\(event, target\) \{[\s\S]{0,700}this\.#focusAfterRender = selector;\s*await this\.controller\.activateSlot/);
+  const activate = app.slice(app.indexOf("static async #onActivateSlot"), app.indexOf("static async #onActivateSlot") + 900);
+  assert.doesNotMatch(activate, /#focusAfterRender|\.focus\(/, "una activación normal no mueve el foco (R6 P1)");
+  assert.match(activate, /this\.#invalidatedSlot = /);
+  assert.match(app, /#restoreInvalidatedFocus\(root\) \{[\s\S]{0,500}kind !== "INVALIDATED"[\s\S]{0,300}active && active !== doc\?\.body\) return;/,
+    "solo en INVALIDATED y solo si el foco quedó en body");
+  assert.match(app, /this\.#applyAstrolabio\(root, context\);\s*this\.#restoreInvalidatedFocus\(root\);/, "en cada render (R6 P2)");
   const hud = await readFile(new URL("../scripts/ui/hud.js", import.meta.url), "utf8");
   assert.doesNotMatch(hud, /DharmaEscapeKeybinding|actionHudDharmaClear/, "sin atajo registrado para Escape (T15)");
 });
