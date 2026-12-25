@@ -132,5 +132,5 @@ test("redibujar la hoja con el selector del Orbe abierto conserva el Dharma prep
   dialog.buttons.attack.callback();
   await running;
   assert.equal(options.actionMode, "attack");
-  assert.deepEqual(options.dharmaSpend, spend);
+  assert.deepEqual(options.dharmaAtClick, spend);
 });

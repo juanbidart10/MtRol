@@ -2217,7 +2217,10 @@ export class PersonajeSheet extends ActorSheet {
 
   async _dispatchCompetenciaRoll(event) {
     const slot = Number(event.currentTarget?.dataset?.specialSlot ?? 0);
-    if (![1, 2].includes(slot)) return this._executeCompetenciaRoll(event);
+    // La ejecución espera varias veces y cada redibujado de la hoja vacía las
+    // preparaciones: se conserva la que estaba al hacer clic.
+    const dharmaAtClick = this._getPreparedDharmaSpend(event);
+    if (![1, 2].includes(slot)) return this._executeCompetenciaRoll(event, { dharmaAtClick });
 
     event.preventDefault();
     event.stopPropagation();
@@ -2238,7 +2241,6 @@ export class PersonajeSheet extends ActorSheet {
 
     this._mtrolSpecialAbilityUseLocks.add(lockKey);
     event.currentTarget.disabled = true;
-    const dharmaSpend = this._getPreparedDharmaSpend(event);
     try {
       let mode = null;
       if (state.handler === MTROL_ORB_CONTEXTUAL_HANDLER) {
@@ -2249,7 +2251,7 @@ export class PersonajeSheet extends ActorSheet {
         actionMode: mode,
         kindOverride: mode === "movement" ? "movement" : mode === "attack" ? "offensive" : null,
         specialContext: { slot, mode },
-        dharmaSpend
+        dharmaAtClick
       });
     } finally {
       this._mtrolSpecialAbilityUseLocks.delete(lockKey);
@@ -2257,13 +2259,11 @@ export class PersonajeSheet extends ActorSheet {
     }
   }
 
-  // `dharmaSpend` es el preparado al hacer clic: las esperas de esta ruta pueden
-  // redibujar la hoja, y eso vacía las preparaciones guardadas.
   async _executeCompetenciaRoll(event, {
     actionMode = null,
     kindOverride = null,
     specialContext = null,
-    dharmaSpend = this._getPreparedDharmaSpend(event)
+    dharmaAtClick = null
   } = {}) {
     event.preventDefault();
     event.stopPropagation();
@@ -2350,6 +2350,7 @@ export class PersonajeSheet extends ActorSheet {
 
     const control = this._getDharmaActionControl(event);
     const actionKey = control?.dataset?.mtrolActionKey;
+    const dharmaSpend = this._getPreparedDharmaSpend(event) ?? dharmaAtClick;
     let resultado = null;
     const contextualModifiers = await adjudicateLevelDifferenceModifier({
       enabled: game.user?.isGM === true && event.shiftKey === true
