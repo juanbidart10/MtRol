@@ -35,6 +35,7 @@ import {
 import {
   assertExecutionCorrespondence,
   EXECUTION_RESERVATION_STATES,
+  findBegunExecution,
   insufficientEvidence,
   isInventoryDiscrepancy,
   terminalEvidence,
@@ -567,12 +568,18 @@ export async function executeTradeSessionAuthoritative(payload = {}, { authority
       resolveActor: actorUuid => fromUuid(actorUuid)
     });
   } catch (error) {
-    const invalid = await tradeSessionStore.invalidateSession({
-      sessionId: session.id,
-      authorityUserId: scope.context.authorityUserId,
-      reason: `execution-prevalidation-failed:${error.message}`,
-      operationId: `invalidate-${executionId}`
-    }, { authority: scope });
+    let invalid;
+    try {
+      invalid = await tradeSessionStore.invalidateSession({
+        sessionId: session.id,
+        authorityUserId: scope.context.authorityUserId,
+        reason: `execution-prevalidation-failed:${error.message}`,
+        operationId: `invalidate-${executionId}`
+      }, { authority: scope });
+    } catch (rejection) {
+      // Ya iniciada: queda retenida, y quien confirmó recibe el motivo real.
+      throw rejection.reasonCode === TRADE_RESERVATION_MISMATCH ? error : rejection;
+    }
     tradeMovementLocks.releaseSession(invalid.id);
     publishTradeSession(invalid, { reason: "execution-prevalidation-failed" });
     auditEvent(invalid, "invalidation", { message: error.message });
@@ -795,11 +802,15 @@ async function runRecoveryPass(scope) {
   const reviews = {};
   let retryable = false;
   for (const session of tradeSessionStore.listSessions({ activeOnly: true })) {
-    if (session.state === "READY") {
-      required.push(session.id);
+    if (!["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) {
+      const begun = findBegunExecution(Object.values(tradeRuntimeRepository.read().reservations), session.id);
+      if (begun || session.state === "READY") required.push(session.id);
+      if (begun && !liveExecutionScopes.get(begun.executionId)?.holds()) {
+        const { executionId, reasonCode, detail } = begun;
+        reviews[session.id] = { executionId, reasonCode, detail, at: Date.now() };
+      }
       continue;
     }
-    if (!["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) continue;
     const executionId = session.execution?.executionId;
     if (!executionId) {
       required.push(session.id);

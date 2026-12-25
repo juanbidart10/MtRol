@@ -3,6 +3,8 @@ import { AuthorityScope, liveAuthorityScope } from "../runtime/authority-boundar
 import {
   assertExecutionCorrespondence,
   EXECUTION_RESERVATION_STATES,
+  findBegunExecution,
+  findExecutionMismatch,
   findResidualEffect,
   insufficientEvidence,
   isInventoryDiscrepancy,
@@ -566,6 +568,7 @@ export class TradeSessionStore {
       if (!MUTABLE_OFFER_STATES.has(session.state)) {
         throw new Error("La sesión no admite cambios de oferta en su estado actual.");
       }
+      await this.#assertExecutionNotBegun(session);
       if (revision !== null && revision !== undefined && Number(revision) !== session.revision) {
         throw new Error("La oferta no corresponde a la revisión vigente.");
       }
@@ -815,6 +818,7 @@ export class TradeSessionStore {
       });
       if (!bothCurrent) throw new Error("Ambos participantes deben confirmar la revisión vigente.");
 
+      await this.#assertBegunCorresponds(session, normalizeRequiredString(executionId, "executionId"));
       const sourceQuantities = await this.#readSourceQuantities(session);
       await this.#transitionCanonicalCapacity(session, "COMMITTING", operationId, {
         executionId: normalizeRequiredString(executionId, "executionId")
@@ -918,6 +922,7 @@ export class TradeSessionStore {
         entry.reason === String(reason ?? "external-mutation")
       );
       if (alreadyInvalid) return session.toObject();
+      await this.#assertExecutionNotBegun(session);
 
       session.invalidEntries = session.invalidEntries.filter(entry => !(
         entry.participantKey === participantKey &&
@@ -1104,10 +1109,10 @@ export class TradeSessionStore {
   // R5 (P1-H5-06/08): un cierre rechazado deja su motivo en el momento, sin
   // esperar al recovery. No cambia estado, reservas ni receipts. Quien llamó
   // recibe siempre el rechazo original, aunque el registro no pueda guardarse.
-  async #recordRejection(sessionId, { reasonCode, detail }, scope) {
+  async #recordRejection(sessionId, { reasonCode, detail, executionId: begunExecutionId = null }, scope) {
     const session = this.sessions.get(String(sessionId ?? ""));
     if (!this.repository || !session) return;
-    const { executionId } = session.execution;
+    const executionId = session.execution.executionId ?? begunExecutionId;
     const recorded = this.repository.read().recovery.reviews[session.id];
     const known = recorded?.executionId === executionId && recorded.reasonCode === reasonCode &&
       JSON.stringify(recorded.detail) === JSON.stringify(detail);
@@ -1297,9 +1302,33 @@ export class TradeSessionStore {
     });
   }
 
+  async #assertExecutionNotBegun(session) {
+    if (!this.reservationLedger) return;
+    await this.reservationLedger.hydrateFromPersistence?.();
+    const begun = findBegunExecution(this.reservationLedger.list(), session.id);
+    if (begun) throw begun;
+  }
+
+  // Volver a iniciar lo que quedó a medias sólo vale si las reservas ya tomadas
+  // son las de esta misma ejecución y nada las contradice (cuarentena incluida).
+  async #assertBegunCorresponds(session, executionId) {
+    if (!this.reservationLedger || !this.repository) return;
+    await this.reservationLedger.hydrateFromPersistence?.();
+    const begun = findBegunExecution(this.reservationLedger.list(), session.id);
+    if (!begun) return;
+    const { id: sessionId, revision } = session;
+    const started = { ...session.toObject(), execution: { executionId, revision } };
+    const detail = findExecutionMismatch(
+      { ...this.repository.read(), sessions: { [sessionId]: started } },
+      { sessionId, executionId, states: ["COMMITTING"] }
+    );
+    if (detail) throw Object.assign(begun, { detail });
+  }
+
+  // Todo cierre sin ejecución pasa por acá: libera la capacidad completa o se rechaza.
   async #releaseCanonicalCapacity(session, commandOperationId, scope = null) {
     if (!this.reservationLedger) return null;
-    await this.reservationLedger.hydrateFromPersistence?.();
+    await this.#assertExecutionNotBegun(session);
     const records = this.reservationLedger.list().filter(record =>
       record.domain === "trade" &&
       record.evidence?.sessionId === session.id &&

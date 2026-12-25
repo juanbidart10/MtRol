@@ -110,6 +110,8 @@ const { createDefaultTradeRuntime, tradeRuntimeRepository, sharedReservationLedg
 const A = await import("../scripts/trade/trade-authority.js");
 const B = await import("../scripts/trade/trade-authority.js?cliente=b");
 const { tradeMovementLocks } = await import("../scripts/trade/trade-proximity-service.js");
+const { handleTradeActorDeleted, handleTradeItemMutation, handleTradeTokenDeleted, handleTradeUserConnection } =
+  await import("../scripts/trade/trade-lifecycle-service.js");
 const { dispatchTradeCommandLocal } = await import("../scripts/runtime/trade-commands.js");
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -1042,7 +1044,6 @@ test("H5-R4-06f: reconcileAuthority del store no termina una ejecución pendient
 });
 
 // ------------------------ R5 · P1-H5-07/08 y registro del rechazo directo
-const { handleTradeItemMutation } = await import("../scripts/trade/trade-lifecycle-service.js");
 // El rechazo deja su motivo y nada más: ni estado, ni reservas, ni receipts.
 function assertOnlyReviewRecorded(session, before) {
   const review = persisted.recovery.reviews[session.id];
@@ -1346,6 +1347,158 @@ test("H5-R6-02: sin línea de base, un plan reanudable con un origen repetido ta
   assert.equal(actorWrites.length, writes);
   assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_RESERVATION_MISMATCH");
   assert.equal(persisted.recovery.reviews[session.id].detail.field, "entries");
+});
+
+// -------------------------------------------------------------- R7 (U1 en Foundry)
+// El inicio del intercambio son dos escrituras: reservas a COMMITTING y sesión a
+// EXECUTING. Con un corte entre ambas la sesión sigue READY, pero su capacidad
+// ya pertenece a la ejecución: nada puede cerrarla dejando esas reservas sueltas.
+async function interruptedBegin(prepare = negotiateReadyForLastConfirm) {
+  const session = await prepare();
+  onSet = value => {
+    if (Object.values(value.reservations).some(record => record.state === "COMMITTING")) relayToB();
+  };
+  assert.ok(STALE(await lastConfirm(session).then(() => null, error => error)));
+  onSet = null;
+  await as(gmB, () => B.reconcileTradeAuthority());
+  relayBackToA();
+  relayed = false;
+  await A.reconcileTradeAuthority();
+  assert.equal(persisted.sessions[session.id].state, "READY");
+  return session;
+}
+function assertRetained(session, state = "READY") {
+  assert.equal(persisted.sessions[session.id]?.state, state);
+  assert.equal(persisted.sessions[session.id].revision, session.revision);
+  assert.deepEqual(Object.values(persisted.reservations).map(record => record.state), ["COMMITTING", "COMMITTING"]);
+  assert.deepEqual(persisted.recovery.requiredTradeIds, [session.id]);
+  assert.equal(persisted.recovery.reviews[session.id].reasonCode, "TRADE_RESERVATION_MISMATCH");
+  assert.equal(persisted.recovery.reviews[session.id].executionId, `trade:${session.id}:${session.revision}`);
+  assert.equal(A.tradeSessionStore.getSession(session.id).state, state);
+  assert.deepEqual(actorWrites, []);
+  assertNoTransfer();
+}
+const REFUSED = error => error?.reasonCode === "TRADE_RESERVATION_MISMATCH";
+
+test("H5-R7-01: U1 completo: se desconectan los dos jugadores y nada se cierra ni se pierde el aviso", async () => {
+  const session = await interruptedBegin();
+  const locks = tradeMovementLocks.count();
+  for (const player of [playerA, playerB]) assert.deepEqual(await handleTradeUserConnection(player, false), []);
+  assertRetained(session);
+  await A.reconcileTradeAuthority();
+  await A.recoverTradeTransactionsAuthoritative();
+  assertRetained(session);
+  assert.equal(persisted.recovery.lastResult, "recovery-required");
+  assert.equal(tradeMovementLocks.count(), locks, "los Tokens siguen retenidos con la sesión");
+});
+
+for (const [name, close] of [
+  ["cancelar un participante", session => A.cancelTradeSessionAuthoritative(
+    { sessionId: session.id, participantKey: "participantA", operationId: "r7-cancel" }, { requestingUserId: playerA.id })],
+  ["cancelar el GM", session => A.cancelTradeSessionByGMAuthoritative(
+    { sessionId: session.id, operationId: "r7-gm" }, { requestingUserId: gmA.id })],
+  ["invalidar la sesión", session => A.tradeSessionStore.invalidateSession(
+    { sessionId: session.id, authorityUserId: gmA.id, reason: "x", operationId: "r7-invalid" })],
+  ["cambiar la oferta", session => offer(session, "participantA", 2)],
+  ["vaciar la oferta", session => A.setTradeOfferAuthoritative(
+    { sessionId: session.id, participantKey: "participantA", operationId: "r7-empty", entries: [] }, { requestingUserId: playerA.id })]
+]) {
+  test(`H5-R7-02: con el intercambio ya iniciado, ${name} se rechaza y todo queda retenido`, async () => {
+    const session = await interruptedBegin();
+    await assert.rejects(close(session), REFUSED);
+    assertRetained(session);
+  });
+}
+
+test("H5-R7-02b: quien no había ofrecido nada tampoco puede cambiar la revisión de un intercambio iniciado", async () => {
+  const session = await interruptedBegin(async () => {
+    const { id } = await negotiate();
+    const { revision } = await offer({ id }, "participantA", 3);
+    return A.confirmTradeSessionAuthoritative({
+      sessionId: id, participantKey: "participantA", revision, operationId: "r7-one-side"
+    }, { requestingUserId: playerA.id });
+  });
+  await assert.rejects(offer(session, "participantB", 5), REFUSED);
+  assert.equal(persisted.sessions[session.id].revision, session.revision);
+  assert.deepEqual(Object.values(persisted.reservations).map(record => record.state), ["COMMITTING"]);
+});
+
+for (const [name, remove] of [
+  ["un Actor", () => handleTradeActorDeleted(actorA)],
+  ["un Token", () => handleTradeTokenDeleted(tokens["Scene.h5.Token.actor-a"])]
+]) {
+  test(`H5-R7-03: borrar ${name} tampoco cierra un intercambio ya iniciado`, async () => {
+    const session = await interruptedBegin();
+    assert.equal(await remove(), null);
+    assertRetained(session);
+  });
+}
+
+test("H5-R7-04: un cambio externo del Item ofrecido no devuelve la sesión a negociación", async () => {
+  const session = await interruptedBegin();
+  const item = actorA.items[0];
+  item.system.cantidad = item._source.system.cantidad = 1;
+  assert.equal(await handleTradeItemMutation(item), null);
+  item.system.cantidad = item._source.system.cantidad = 10;
+  assertRetained(session);
+});
+
+test("H5-R7-05: pausada, la sesión conserva el aviso en cada pase", async () => {
+  const session = await interruptedBegin();
+  await A.pauseTradeSessionAuthoritative({ sessionId: session.id, operationId: "r7-pause" }, { requestingUserId: gmA.id });
+  await A.recoverTradeTransactionsAuthoritative();
+  assertRetained(session, "PAUSED");
+});
+
+// Mismo Primary: falla la segunda escritura y no hay relevo ni pase que avise.
+async function beginWithFailedWrite() {
+  const session = await negotiateReadyForLastConfirm();
+  const write = game.settings.set;
+  game.settings.set = async (...args) => {
+    if (Object.values(persisted.reservations).some(record => record.state === "COMMITTING")) throw new Error("sin conexión");
+    return write(...args);
+  };
+  try { await assert.rejects(lastConfirm(session), /sin conexión/); } finally { game.settings.set = write; }
+  assert.deepEqual(persisted.recovery.requiredTradeIds, []);
+  return session;
+}
+
+test("H5-R7-06: sin relevo, el rechazo registra el aviso y reconfirmar la misma revisión termina una sola vez", async () => {
+  const session = await beginWithFailedWrite();
+  assert.deepEqual(await handleTradeUserConnection(playerA, false), []);
+  assertRetained(session);
+  const completed = await A.confirmTradeSessionAuthoritative({
+    sessionId: session.id, participantKey: "participantA", revision: session.revision, operationId: "r7-again"
+  }, { requestingUserId: playerA.id });
+  assert.equal(completed.state, "COMPLETED");
+  assertExactTransfer();
+  assert.ok(Object.values(persisted.reservations).every(record => record.state === "COMMITTED"));
+  assert.deepEqual([persisted.sessions, persisted.recovery.reviews, persisted.recovery.requiredTradeIds], [{}, {}, []]);
+});
+
+test("H5-R7-06b: tras un relevo los Items quedan en cuarentena (G0): reconfirmar se rechaza sin mover nada", async () => {
+  const session = await interruptedBegin();
+  await assert.rejects(lastConfirm(session), REFUSED);
+  assertRetained(session);
+  assert.equal(persisted.recovery.reviews[session.id].detail.field, "quarantine");
+});
+
+test("H5-R7-07: si al reconfirmar la validación previa falla, se informa ese motivo y todo sigue retenido", async () => {
+  const session = await interruptedBegin();
+  actorA.items[0].system.equipado = actorA.items[0]._source.system.equipado = true;
+  const error = await lastConfirm(session).then(() => null, value => value);
+  assert.ok(error);
+  assert.equal(REFUSED(error), false, "el motivo es el de la validación, no el del cierre rechazado");
+  assertRetained(session);
+});
+
+test("H5-R7-08: control: sin intercambio iniciado, la desconexión cancela y libera como siempre", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  const [closed] = await handleTradeUserConnection(playerA, false);
+  assert.equal(closed.state, "CANCELLED");
+  assert.equal(persisted.sessions[session.id], undefined);
+  assert.ok(Object.values(persisted.reservations).every(record => record.state === "RELEASED"));
+  assert.equal(tradeMovementLocks.count(), 0);
 });
 
 // ---------------------------------------------------------------- guardrail
