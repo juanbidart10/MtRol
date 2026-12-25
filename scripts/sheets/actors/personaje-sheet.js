@@ -1349,7 +1349,12 @@ export class PersonajeSheet extends ActorSheet {
   }
 
   _installDharmaBurnControls(html) {
+    // Fase 3E R2 (T31n-17): un rerender del mismo Actor no invalida un intento del HUD en curso. Se conservan
+    // solo las preparaciones con intento (`${actionKey}#${intentId}`); la nativa se reinicia como antes.
+    const intentEntries = [...(this._mtrolPreparedDharmaSpends ?? [])]
+      .filter(([key]) => typeof key === "string" && key.includes("#"));
     this._mtrolPreparedDharmaSpends = new Map();
+    for (const [key, context] of intentEntries) this._mtrolPreparedDharmaSpends.set(key, context);
     this._mtrolDharmaRoot = html;
 
     const availableDharma =

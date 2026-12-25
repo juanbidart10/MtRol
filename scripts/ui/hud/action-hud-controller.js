@@ -225,7 +225,9 @@ export function createActionHudController({
   }
 
   // ARMED/PROMPTING/EXECUTING → INVALIDATED, síncrono, con el id en `invalidatedIntents` (A-R4-01 §3).
-  function invalidateDharma(reason) {
+  // `silent`: la hoja ya avisó (MTROL_DHARMA_INTENT_INVALID trae su propio mensaje, con la variante «pudo
+  // quedar declarada»); el controlador no agrega «No se ejecutó nada» (R2.6 Q2.3).
+  function invalidateDharma(reason, { silent = false } = {}) {
     const intent = liveIntent();
     if (!intent) return false;
     invalidatedIntents.add(intent.intentId);
@@ -233,7 +235,7 @@ export function createActionHudController({
       kind: DHARMA_STATES.INVALIDATED,
       evidence: Object.freeze({ userId: intent.userId, intentId: intent.intentId, reason, actorUuid: intent.actorUuid, at: intent.armedAt })
     });
-    notify?.warn?.(hudLocalize("MTROL.ActionHud.Warn.DharmaCancelledIdentity"));
+    if (!silent) notify?.warn?.(hudLocalize("MTROL.ActionHud.Warn.DharmaCancelledIdentity"));
     rerender();
     return true;
   }
@@ -244,7 +246,14 @@ export function createActionHudController({
     if (!intent) return false;
     const during = dharma.kind !== DHARMA_STATES.ARMED;
     const problem = intentProblem(intent, { during });
-    return problem ? invalidateDharma(problem) : false;
+    if (!problem) return false;
+    // EXECUTING (R2.6 Q2.3): el handler ya corre y puede haber despachado. El id queda inválido en el acto
+    // (las fronteras restantes de la hoja cancelan con su aviso), sin anunciar cero efectos ni absorber.
+    if (dharma.kind === DHARMA_STATES.EXECUTING) {
+      invalidatedIntents.add(intent.intentId);
+      return true;
+    }
+    return invalidateDharma(problem);
   }
 
   // Revalidación síncrona que la hoja llama en cada frontera (A-R4-02 §5, R2.5, R2.6): intento vigente,
@@ -349,7 +358,8 @@ export function createActionHudController({
       // Resolución tardía o revalidación fallida (A-R4-01 §4) o frontera de la hoja inválida.
       onDiscarded: () => {
         if (!sameAttempt()) return;
-        invalidateDharma(intentProblem(dharma.intent, { during: true }) ?? "INVALIDATED_DURING_PROMPT");
+        const silent = dharma.kind === DHARMA_STATES.EXECUTING;
+        invalidateDharma(intentProblem(dharma.intent, { during: true }) ?? "INVALIDATED_DURING_PROMPT", { silent });
       }
     });
     try {

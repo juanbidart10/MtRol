@@ -79,8 +79,9 @@ function installRefreshHooks() {
     observeDharmaIdentity();
     scheduleRefresh();
   });
-  Hooks.on("updateActor", actor => { if (isHudActor(actor)) { observeDharmaIdentity(); scheduleRefresh(); } });
-  Hooks.on("deleteActor", actor => { if (isHudActor(actor)) { observeDharmaIdentity(); scheduleRefresh(); } });
+  // Sin filtrar por isHudActor: al perder OWNER `getActor()` ya no devuelve el Actor del intento (A-R4-01 §3).
+  Hooks.on("updateActor", actor => { observeDharmaIdentity(); if (isHudActor(actor)) scheduleRefresh(); });
+  Hooks.on("deleteActor", actor => { observeDharmaIdentity(); if (isHudActor(actor)) scheduleRefresh(); });
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(hook, item => { if (isHudActor(item?.parent)) scheduleRefresh(); });
   }
