@@ -1395,15 +1395,6 @@ export class PersonajeSheet extends ActorSheet {
     return this._mtrolPreparedDharmaSpends?.get(key) ?? null;
   }
 
-  // El saldo pudo bajar durante las esperas. Un gasto que no alcanza se rechaza
-  // después de cobrar MP y puede trabar la oposición: se tira sin Dharma, avisando.
-  _dropUnaffordableDharma(actionKey) {
-    const prepared = this._mtrolPreparedDharmaSpends?.get(actionKey);
-    if (!prepared || prepared.cost <= Number(this.actor.system?.recursos?.dharma)) return;
-    this._updatePreparedDharmaState(actionKey, null);
-    ui.notifications.warn("El Dharma disponible ya no alcanza: la tirada sale sin Dharma.");
-  }
-
   _updatePreparedDharmaState(actionKey, context = null) {
     if (!actionKey) return;
 
@@ -1446,6 +1437,15 @@ export class PersonajeSheet extends ActorSheet {
             : "Gastar Dharma";
       }
     });
+  }
+
+  // El saldo pudo bajar durante las esperas. Un gasto que no alcanza se rechaza
+  // después de cobrar MP y puede trabar la oposición: se tira sin Dharma, avisando.
+  _dropUnaffordableDharma(actionKey) {
+    const prepared = this._mtrolPreparedDharmaSpends?.get(actionKey);
+    if (!prepared || prepared.cost <= Number(this.actor.system?.recursos?.dharma)) return;
+    this._updatePreparedDharmaState(actionKey, null);
+    ui.notifications.warn("El Dharma disponible ya no alcanza: la tirada sale sin Dharma.");
   }
 
   async _onPrepareDharma(event) {
