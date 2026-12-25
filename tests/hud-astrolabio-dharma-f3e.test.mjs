@@ -232,3 +232,18 @@ test("F3E: _onRollAtributo y _onPrepareDharma sin limpieza de la clave entera; s
   assert.doesNotMatch(roll, /_updatePreparedDharmaState\(actionKey, null\)/);
   assert.match(sheetSource, /_mtrolSelectDharmaSpend\(\{ actor, formula, data \}\) \{\s*return selectDharmaSpendForRoll\(\{ actor, formula, data \}\);/);
 });
+
+// R2 (revisión de Claude sobre d1c9482, P1): T31n-17 dinámico con el `_installDharmaBurnControls` real.
+// Un rerender del mismo Actor (difusión de la oposición, diálogo de modo abierto) no invalida el intento.
+test("F3E R2 T31n-17: redibujar la hoja conserva la preparación del intento (K#I) y la frontera siguiente pasa", () => {
+  const sheet = makeSheet();
+  const ctrl = control({ intent: "I1" });
+  sheet._mtrolPreparedDharmaSpends.set("attribute:fuerza#I1", spend(2));
+  sheet._mtrolPreparedDharmaSpends.set("attribute:fuerza", spend(5));
+  const html = { find: () => ({ each() {} }) };
+  sheet._installDharmaBurnControls(html);
+  assert.deepEqual(sheet._mtrolPreparedDharmaSpends.get("attribute:fuerza#I1"), spend(2), "K#I sobrevive al rerender");
+  assert.equal(sheet._mtrolPreparedDharmaSpends.has("attribute:fuerza"), false, "la preparación nativa se reinicia como antes");
+  assert.equal(sheet._assertDharmaIntent(event(ctrl), "before-consume", "attribute:fuerza"), true);
+  assert.deepEqual(sheet._getPreparedDharmaSpend(event(ctrl)), spend(2));
+});

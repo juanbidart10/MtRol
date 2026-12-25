@@ -456,3 +456,61 @@ test("F3D: retirada la guarda F2-H6 — con el intento terminado se puede rearma
   }
   assert.deepEqual(fx.sheetA.handled.map(h => h.spend.cost), [1, 2]);
 });
+
+// R2 (revisión de Claude sobre d1c9482, P2): tras el despacho, un cambio de identidad no anuncia
+// «No se ejecutó nada» ni absorbe la activación siguiente (R2.6 Q2.3); el id igual queda inválido.
+test("F3D R2: cambio de identidad en EXECUTING después del despacho → sin aviso de cancelación ni absorción", async () => {
+  const fx = await ready();
+  await fx.controller.activateSlot(0);
+  const intentId = fx.state().intent.intentId;
+  const original = fx.sheetA._onCompetenciaRoll.bind(fx.sheetA);
+  fx.sheetA._onCompetenciaRoll = async event => {
+    const result = await original(event);       // despachado: gasto leído y tirada salida
+    fx.setActor(fx.actorB);
+    fx.controller.observeDharmaIdentity();
+    fx.setActor(fx.actorA);
+    return result;
+  };
+  const run = fx.controller.activateSlot(1);
+  await tick();
+  fx.sheetA.resolveNext(spend(2));
+  assert.equal(await run, true);
+  assert.deepEqual(fx.sheetA.handled, [{ spend: spend(2), intentId }]);
+  assert.equal(fx.notes.some(([, m]) => /No se ejecutó nada/.test(m)), false, "no se afirma cero efectos");
+  assert.equal(fx.state().kind, "IDLE");
+  assert.equal(fx.controller.isIntentInvalidated(intentId), true);
+  assert.equal(await fx.controller.activateSlot(1), true, "la siguiente activación no se absorbe");
+});
+
+// R2 (P2): con un cambio de identidad en EXECUTING antes del despacho, la frontera de la hoja cancela con su
+// propio aviso; el controlador no agrega «No se ejecutó nada» por su cuenta.
+test("F3D R2: cambio en EXECUTING antes del despacho → la hoja cancela; el controlador no duplica el aviso", async () => {
+  const fx = await ready();
+  await fx.controller.activateSlot(0);
+  const original = fx.sheetA._onCompetenciaRoll.bind(fx.sheetA);
+  fx.sheetA._onCompetenciaRoll = async event => {
+    fx.setActor(fx.actorB);
+    fx.controller.observeDharmaIdentity();
+    return original(event);
+  };
+  const run = fx.controller.activateSlot(1);
+  await tick();
+  fx.sheetA.resolveNext(spend(2));
+  assert.equal(await run, false);
+  assert.equal(fx.sheetA.handled.length, 0);
+  const cancelled = fx.notes.filter(([, m]) => /Se canceló el Dharma armado/.test(m));
+  assert.equal(cancelled.length, 0, "el aviso es el de la hoja");
+  assert.equal(fx.state().kind, "INVALIDATED");
+});
+
+// R2 (P2): en hud.js la revalidación de identidad no depende de que el Actor siga siendo el del HUD
+// (al perder OWNER `getActor()` ya no lo devuelve).
+test("F3D R2: hud.js revalida el Dharma en updateActor/deleteActor sin filtrar por el Actor actual del HUD", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../scripts/ui/hud.js", import.meta.url), "utf8");
+  for (const hook of ["updateActor", "deleteActor"]) {
+    const line = source.split("\n").find(l => l.includes(`Hooks.on("${hook}"`));
+    assert.ok(line, hook);
+    assert.match(line, /=>\s*\{\s*observeDharmaIdentity\(\);/, `${hook}: observeDharmaIdentity antes del filtro`);
+  }
+});
