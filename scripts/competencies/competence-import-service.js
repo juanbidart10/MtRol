@@ -65,6 +65,11 @@ export async function createCompetenceCopy(actor, item) {
 // Foundry puede cambiar el usuario o reemplazar su documento, así que una
 // referencia guardada al empezar no sirve como evidencia.
 export function assertCanAddItems(userId, actor = null) {
+  // Sin conexión Foundry deja la creación en cola y la envía al volver, cuando ya
+  // nadie la compara con lo que se agregó mientras tanto.
+  if (game.socket?.connected === false) {
+    fail("COMPETENCE_IMPORT_OFFLINE", "Se perdió la conexión con el servidor. No se agregó nada: volvé a intentarlo al reconectar.");
+  }
   const current = userId ? [
     authorityService.resolveUser(userId),
     game.user?.id === userId ? game.user : null
