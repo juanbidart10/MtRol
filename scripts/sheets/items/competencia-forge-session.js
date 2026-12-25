@@ -3,7 +3,13 @@
 // Traduce cada control de la pantalla al campo guardado y recuerda el valor que
 // se veía al empezar a editarlo. No escribe ni consulta el DOM: la autoridad
 // compara, valida y guarda.
-import { getOppositionActionDefinition, isReactiveUse, OPPOSITION_CAPABILITIES } from "../../actions/opposition-policy.js";
+import {
+  getOppositionActionDefinition,
+  getUseResolution,
+  isReactiveUse,
+  OPPOSITION_CAPABILITIES,
+  USE_RESOLUTIONS
+} from "../../actions/opposition-policy.js";
 import {
   COMPETENCE_FORGE_FIELDS,
   describeInvalidForgeValue,
@@ -102,8 +108,9 @@ export class CompetenceForgeSession {
   }
 
   #toggleUse(use, enabled) {
-    if (!Object.hasOwn(OPPOSITION_CAPABILITIES, use) || use === OPPOSITION_CAPABILITIES.MOVEMENT) return false;
     const { projected } = this;
+    if (!Object.hasOwn(OPPOSITION_CAPABILITIES, use)) return false;
+    if (use === OPPOSITION_CAPABILITIES.MOVEMENT && getUseResolution(projected) !== USE_RESOLUTIONS.BY_USE) return false;
     this.setField("system.capabilities", withReaction(
       toggle(getOppositionActionDefinition(projected).capabilities, use, enabled)
     ));

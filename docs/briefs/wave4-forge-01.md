@@ -1278,7 +1278,7 @@ Dictamen de la QA independiente del 2026-12-23. Un PASS automatizado no certific
 | FG-H12 | #37 · `fef479e` | CHANGES_REQUIRED | P1-03 corregido en `6bc6045`; QA focalizada de Codex e integración autorizada |
 | E1 | — | BLOCKED | PASS de este contrato y FG-H12 |
 | E2a | — | BLOCKED | E1 |
-| E2b | — | BLOCKED | E1, E2a y Fase 3 del HUD |
+| E2b | PR draft sobre #39 | En revisión | Integración de la Fase 3 y prueba en Foundry |
 | E3 parcial | #34 · `d306290` | PASS automatizado | Etiquetas, cadenas críticas, multiplicadores y pifias en Foundry real antes de la integración completa |
 | E4a | #33 · `3093820` | PASS automatizado | Certificación en Foundry |
 | E4b | — | BLOCKED | Integración de E3 y E4a, y E1 |
@@ -1298,7 +1298,9 @@ La Forja reemplaza a la hoja anterior en v1.4.5. Reparto:
 | Usos y daño en contraataque en la descripción del HUD | V2 |
 
 - `competencia-sheet.js` y su plantilla quedan en el código sin registrar, sólo para revertir. Se eliminan al certificar el reemplazo.
-- Hasta E2b, Movimiento se muestra y se conserva si la habilidad ya lo tenía, pero no se agrega ni se quita desde la Forja, tampoco con `by-use`. La autoridad rechaza agregarlo.
+- **Regla de consecuencia (E2b).** «Opciones avanzadas» permite pasar una habilidad a `by-use`. Lo decide el GM en cada habilidad: ninguna cambia sola y las nuevas siguen en `legacy`. Con consecuencia única, Movimiento se muestra y se conserva si ya estaba, pero no se agrega ni se quita; la autoridad rechaza agregarlo.
+- **Elección del uso (E2b).** La ficha pregunta sólo si hay más de un uso posible, después de la modalidad y antes de registrar, cobrar o tirar. Al responder ofrece los usos que la autoridad aceptaría, con `responseCapability` como sugerido. Cerrar no tiene efectos. Una respuesta ya declarada conserva su uso.
+- Con `by-use` se guarda sólo si hay al menos un uso, y cada uno se valida con su consecuencia.
 - Un número vacío o fuera de los límites del modelo se rechaza con su motivo, en la pantalla y en la autoridad. No se ajusta ni se escribe.
 - Daño en contraataque se edita en toda habilidad que cause Daño y permita Ataque o Contraataque: el atacante también la usa si le contraatacan y gana (§7, M1-01). Con cualquier otro uso queda bloqueado y se conserva.
 - Cerrar por cualquier vía suelta el borrador: eventos, imágenes o respuestas posteriores se ignoran.

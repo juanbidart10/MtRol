@@ -78,6 +78,14 @@ import {
 } from "../../actions/action-engine.js";
 
 import {
+  getActionUseReason,
+  getContextualUse,
+  getUseResolution,
+  resolveActionUse,
+  USE_RESOLUTIONS
+} from "../../actions/opposition-policy.js";
+
+import {
   COMPETENCE_MODE_IDS,
   getCompetenceExecutionModes,
   prepareCompetenceModeIntent,
@@ -192,6 +200,8 @@ import {
 import {
   selectOrbContextualMode
 } from "../../ui/special-ability-mode-selector.js";
+
+import { selectOwnTurnUse, selectResponseUse } from "../../ui/action-use-selector.js";
 
 import {
   buildInternalItemDragData,
@@ -2360,25 +2370,57 @@ export class PersonajeSheet extends ActorSheet {
       }
     }
 
-    const turnGuard = getActionGuard(actor, item, { kindOverride });
+    let turnGuard = getActionGuard(actor, item, { kindOverride });
     if (!turnGuard.allowed) {
       ui.notifications.warn(turnGuard.reason);
       return;
     }
 
     const executionModes = getCompetenceExecutionModes(item);
+    let selectedMode = null;
     if (executionModes.length > 0 && !actionMode) {
-      const selectedMode = await selectCompetenceExecutionMode(item);
+      selectedMode = await selectCompetenceExecutionMode(item);
       if (!selectedMode) return false;
       this._assertDharmaIntent(event, "after-mode", dharmaActionKey);
+    }
+
+    // Habilidad `by-use` (E2b): el uso se elige antes de registrar, cobrar o tirar nada.
+    const byUse = getUseResolution(item) === USE_RESOLUTIONS.BY_USE;
+    let actionUse = turnGuard.reactive ? null : getContextualUse(kindOverride);
+    if (byUse && !actionUse) {
+      const choice = turnGuard.reactive
+        ? await selectResponseUse({ actor, item, opposition: turnGuard.opposition })
+        : await selectOwnTurnUse(item, { declaredMode: selectedMode?.modeId ?? null });
+      if (choice.cancelled) return false;
+      this._assertDharmaIntent(event, "after-use", dharmaActionKey);
+      actionUse = choice.use;
+    }
+    if (byUse && !turnGuard.reactive) {
+      const ownUse = resolveActionUse({ item, use: actionUse, declaredMode: selectedMode?.modeId ?? null });
+      if (ownUse.reasonCode !== "OK") {
+        ui.notifications.warn(getActionUseReason(item, ownUse));
+        return false;
+      }
+      // El turno pudo cambiar mientras se elegía.
+      turnGuard = getActionGuard(actor, item, { kindOverride, actionUse: { use: actionUse } });
+      if (!turnGuard.allowed || turnGuard.reactive) {
+        ui.notifications.warn(turnGuard.reason ?? "El turno cambió mientras elegías el uso. Volvé a intentarlo.");
+        return false;
+      }
+      actionDefinition = getActionDefinitionFromItem(item, { use: actionUse });
+    }
+    const responseCapability = byUse ? actionUse : item.system?.responseCapability ?? null;
+
+    if (selectedMode) {
       const executionModeIntent = await prepareCompetenceModeIntent(actor, item, selectedMode);
       this._assertDharmaIntent(event, "after-mode", dharmaActionKey);
       actionMode = selectedMode.modeId;
       specialContext = { ...(specialContext ?? {}), executionModeIntent };
-      actionDefinition = getActionDefinitionFromItem(item, { declaredMode: actionMode });
+      actionDefinition = getActionDefinitionFromItem(item, { declaredMode: actionMode, use: actionUse });
     }
 
     if (
+      !byUse &&
       actionDefinition.capabilities?.includes("DODGE") &&
       actionDefinition.capabilities?.includes("REACTION") &&
       !turnGuard.reactive
@@ -2403,7 +2445,7 @@ export class PersonajeSheet extends ActorSheet {
         pendingActionId: turnGuard.opposition?.id ?? null,
         actor,
         item,
-        selectedCapability: item.system?.responseCapability ?? null,
+        selectedCapability: responseCapability,
         mode: item.system?.responseMode ?? null
       });
       if (!declaration) return false;
@@ -2451,11 +2493,12 @@ export class PersonajeSheet extends ActorSheet {
         const result = turnGuard.reactive
           ? await attachDefenseRollForActor({ actor, item, pendingActionId: turnGuard.opposition.id,
               transactionId: `opposition.respond:${attemptId}`, executeRoll: true, dharmaSpend,
-              specialContext, selectedCapability: item.system?.responseCapability ?? null,
+              specialContext, selectedCapability: responseCapability,
               mode: item.system?.responseMode ?? null })
           : await createPendingActionFromCompetencia({ actor, item, targetToken,
               id: attemptId, executeRoll: true, dharmaSpend, specialContext,
-              declaredMode: actionMode, actionModifiers: contextualModifiers.initial,
+              declaredMode: actionMode, selectedCapability: byUse ? actionUse : null,
+              actionModifiers: contextualModifiers.initial,
               damage: { modifiers: contextualModifiers.damage } });
         if (result) this._mtrolOppositionAttempts.delete(key);
         return result;
@@ -2475,7 +2518,8 @@ export class PersonajeSheet extends ActorSheet {
         formulaFallback: this._formulaCompetenciaPorNivel(nivel),
         dharmaSpend,
         actionMode,
-        rollModifiers: contextualModifiers.initial
+        rollModifiers: contextualModifiers.initial,
+        ...(byUse ? { actionUse: { use: actionUse } } : {})
       });
     } finally {
       this._updatePreparedDharmaState(preparedKey, null);
@@ -2489,7 +2533,7 @@ export class PersonajeSheet extends ActorSheet {
       resultadoCompetencia
     } = resultado;
 
-    if (item.system?.actionType === "defense") {
+    if (!byUse && item.system?.actionType === "defense") {
       const defenseResult =
         await attachDefenseRollForActor({
           actor,
@@ -2508,7 +2552,8 @@ export class PersonajeSheet extends ActorSheet {
       return;
     }
 
-    const isMovementAction = actionMode === "movement" ||
+    const finalUse = byUse ? { actionUse: { use: actionUse } } : {};
+    const isMovementAction = byUse ? actionUse === "MOVEMENT" : actionMode === "movement" ||
       kindOverride === "movement" ||
       item.system?.actionType === "movement" ||
       actionDefinition.resolutionResult === "movement";
@@ -2521,7 +2566,8 @@ export class PersonajeSheet extends ActorSheet {
         resultadoCompetencia,
         specialContext,
         targetActor,
-        targetToken
+        targetToken,
+        ...finalUse
       });
 
       if (!isMovementAction) await this._completarTurnoTrasAccion({ actor, item });
@@ -2537,7 +2583,8 @@ export class PersonajeSheet extends ActorSheet {
         resultadoCompetencia,
         specialContext,
         targetActor,
-        targetToken
+        targetToken,
+        ...finalUse
       });
       return;
     }
@@ -2547,7 +2594,8 @@ export class PersonajeSheet extends ActorSheet {
       item,
       consumoMP,
       resultadoCompetencia,
-      specialContext
+      specialContext,
+      ...finalUse
     });
     await this._completarTurnoTrasAccion({ actor, item });
 
@@ -2564,11 +2612,14 @@ export class PersonajeSheet extends ActorSheet {
     pendingResolutionId = null,
     pendingResolutionIds = [],
     targetActor = null,
-    targetToken = null
+    targetToken = null,
+    actionUse = null
   } = {}) {
     try {
       await finalizeResolvedCompetenciaUse(actor, item, resultadoCompetencia, {
-        specialContext,
+        // El turno sólo conoce el slot; la modalidad ya quedó registrada aparte.
+        specialContext: actionUse && !specialContext?.slot ? null : specialContext,
+        ...(actionUse ? { actionUse } : {}),
         pendingResolutionId,
         pendingResolutionIds,
         targetActorUuid: targetActor?.uuid ?? null,
@@ -2579,7 +2630,8 @@ export class PersonajeSheet extends ActorSheet {
       throw error;
     }
 
-    const executionMode = specialContext?.executionModeIntent ?? null;
+    // Moverse no ejecuta la mecánica de la modalidad.
+    const executionMode = actionUse?.use === "MOVEMENT" ? null : specialContext?.executionModeIntent ?? null;
     if (!executionMode) {
       await aplicarConsumoMP(
         actor,

@@ -6,7 +6,14 @@
 import { resolveActionDefinition } from "../actions/action-definition-resolver.js";
 import { assertCanonicalOffensiveConfiguration, validateCanonicalFormula } from "../actions/combat-ability-policy.js";
 import { MTROL_RESOLUTION_RESULTS } from "../actions/ability-config.js";
-import { DEFAULT_ALLOWED_RESPONSES, OPPOSITION_CAPABILITIES, resolveActionCapabilities } from "../actions/opposition-policy.js";
+import {
+  DEFAULT_ALLOWED_RESPONSES,
+  getUseResolution,
+  OPPOSITION_CAPABILITIES,
+  resolveActionCapabilities,
+  resolveActionUse,
+  USE_RESOLUTIONS
+} from "../actions/opposition-policy.js";
 import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
 import { MTROL_ORB_IDS } from "../progression/orb-registry.js";
 import { authoritativeWrite, liveAuthorityScope } from "../runtime/authority-boundary.js";
@@ -113,12 +120,18 @@ function withDerivedWrites(item, writes) {
   return derived;
 }
 
-// Movimiento no se puede agregar hasta que la ficha permita elegir el uso (E2b).
-// El que ya tenía la habilidad, guardado o heredado, se conserva.
+// Con consecuencia única, Movimiento no tendría efecto: sólo se agrega si depende
+// del uso. El que ya tenía la habilidad, guardado o heredado, se conserva.
 function newUseErrors(item, writes) {
   const { MOVEMENT } = OPPOSITION_CAPABILITIES;
-  return writes["system.capabilities"]?.includes(MOVEMENT) && !resolveActionCapabilities(item).capabilities.includes(MOVEMENT)
-    ? ["Movimiento todavía no se puede agregar a una habilidad."] : [];
+  return writes["system.capabilities"]?.includes(MOVEMENT) &&
+      !resolveActionCapabilities(item).capabilities.includes(MOVEMENT) &&
+      getUseResolution(projectItem(item, writes)) !== USE_RESOLUTIONS.BY_USE
+    ? ["Para agregar Movimiento, la consecuencia debe depender del uso."] : [];
+}
+
+function declaredUses(item) {
+  return [false, true].flatMap(reactive => resolveActionUse({ item, reactive }).available);
 }
 
 function executionModeErrors(modes) {
@@ -149,22 +162,32 @@ export function validateCompetenceForgeResult(item) {
   const modes = Array.from(system.executionModes ?? []);
   errors.push(...executionModeErrors(modes));
 
+  if (!Object.values(USE_RESOLUTIONS).includes(system.useResolution ?? USE_RESOLUTIONS.LEGACY)) {
+    errors.push("La regla de consecuencia no existe.");
+  }
+  // Con `by-use` cada uso tiene su consecuencia y se valida por separado.
+  const uses = getUseResolution(item) === USE_RESOLUTIONS.BY_USE ? declaredUses(item) : [null];
+  if (!uses.length) errors.push("Elegí al menos un uso: la consecuencia depende de él.");
+
   const definition = resolveActionDefinition(item);
   if (system.responseCapability && !(DEFAULT_ALLOWED_RESPONSES.includes(system.responseCapability) &&
       definition.capabilities.includes(system.responseCapability))) {
     errors.push("El tipo de respuesta no corresponde a los usos de la habilidad.");
   }
 
+  const definitions = uses.map(use => resolveActionDefinition(item, { use }));
   for (const declaredMode of [null, ...modes.map(mode => mode.modeId)]) {
-    try {
-      assertCanonicalOffensiveConfiguration({
-        item, declaredMode, definition: resolveActionDefinition(item, { declaredMode })
-      });
-    } catch (error) {
-      errors.push(error.message);
+    for (const use of uses) {
+      try {
+        assertCanonicalOffensiveConfiguration({
+          item, declaredMode, definition: resolveActionDefinition(item, { declaredMode, use })
+        });
+      } catch (error) {
+        errors.push(error.message);
+      }
     }
   }
-  if (definition.resolutionResult !== "damage") {
+  if (!definitions.some(({ resolutionResult }) => resolutionResult === "damage")) {
     for (const [field, options] of [
       ["formula", {}], ["damageFormula", { allowWeapons: true }], ["counterDamageFormula", { allowWeapons: true }]
     ]) {
