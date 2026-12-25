@@ -542,7 +542,7 @@ test("F3D R3: HUD oculto en EXECUTING después del despacho → sin aviso de can
 // R3 (P2-B, 3C / A-R2-04 §2): el atajo de ajustes abre el panel con el foco en su primer control, igual que el botón.
 test("F3C R3: el atajo de ajustes pide el foco del panel al abrir y el del botón al cerrar", async () => {
   const fx = await ready();
-  fx.app.rendered = true;
+  fx.controller.refresh();                     // crea y dibuja la app (contexto de teclas activo)
   const requests = [];
   fx.app.prepareConfigFocus = opening => requests.push(opening);
   assert.equal(fx.controller.handleSettingsKey(), true);

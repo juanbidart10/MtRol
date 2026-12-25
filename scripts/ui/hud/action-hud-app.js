@@ -243,11 +243,16 @@ export class MtrolActionHudApp extends ApplicationClass {
 
   static async #onPrevBank() { await this.controller.cycleBank(-1); }
   static async #onNextBank() { await this.controller.cycleBank(1); }
+  // Al abrir, el foco va al primer control del panel; al cerrar, vuelve al botón de ajustes.
+  // Lo usan el botón y el atajo de ajustes (A-R2-04 §2).
+  prepareConfigFocus(opening) {
+    this.#focusAfterRender = opening
+      ? ".mtrol-action-hud__config input, .mtrol-action-hud__config select"
+      : "[data-action='toggleConfig']";
+  }
+
   static #onToggleConfig() {
-    // Al abrir, el foco va al primer control del panel; al cerrar, vuelve al botón de ajustes.
-    this.#focusAfterRender = this.controller.isConfigMode()
-      ? "[data-action='toggleConfig']"
-      : ".mtrol-action-hud__config input, .mtrol-action-hud__config select";
+    this.prepareConfigFocus(!this.controller.isConfigMode());
     this.controller.toggleConfigMode();
   }
   static #onToggleDharma() { this.controller.toggleDharma(); }

@@ -177,7 +177,9 @@ export function createActionHudController({
     if (isEnabled()) {
       getApp()?.render({ force: true });
     } else {
-      invalidateDharma("HUD_HIDDEN");
+      // EXECUTING (R2.6 Q2.3): mismo tratamiento que un cambio de identidad, sin anunciar cero efectos.
+      if (dharma.kind === DHARMA_STATES.EXECUTING) invalidatedIntents.add(dharma.intent.intentId);
+      else invalidateDharma("HUD_HIDDEN");
       if (app?.rendered) app.close();
     }
   }
@@ -401,6 +403,8 @@ export function createActionHudController({
   function handleSettingsKey({ repeat = false } = {}) {
     if (!isKeyContextActive()) return false;
     if (repeat) return true;
+    // A-R2-04 §2: mismo foco que el botón (primer control al abrir, botón de ajustes al cerrar).
+    app?.prepareConfigFocus?.(!configMode);
     toggleConfigMode();
     return true;
   }
