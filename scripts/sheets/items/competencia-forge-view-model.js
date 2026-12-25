@@ -143,6 +143,9 @@ function describeCategory(category, label, domain) {
   return `${label} ${magical ? "mágic" : "físic"}${feminine ? "a" : "o"}`;
 }
 
+// La usa el ganador de un contraataque: quien contraataca o el atacante que lo recibe.
+const COUNTER_DAMAGE_USES = Object.freeze([OPPOSITION_CAPABILITIES.OFFENSIVE, OPPOSITION_CAPABILITIES.COUNTERATTACK]);
+
 function projectCounterDamage(system, { damage, capabilities, dealsDamage }) {
   const value = String(system.counterDamageFormula ?? "");
   const inherited = value.trim() === "";
@@ -151,7 +154,7 @@ function projectCounterDamage(system, { damage, capabilities, dealsDamage }) {
     placeholder: damage,
     effective: inherited ? damage : value.trim(),
     inherited,
-    enabled: dealsDamage && capabilities.includes(OPPOSITION_CAPABILITIES.COUNTERATTACK)
+    enabled: dealsDamage && COUNTER_DAMAGE_USES.some(use => capabilities.includes(use))
   };
 }
 

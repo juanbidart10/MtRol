@@ -68,6 +68,15 @@ test("M1-01 (AC-01): Contraataque declarado y gana el atacante ⇒ segunda fórm
   await assertLaunched(f, { source: f.attacker, variant: "COUNTERATTACK", formula: "9", inherited: false });
 });
 
+test("M1-01: el atacante usa su segunda fórmula aunque su habilidad sólo permita Ataque; vacía hereda y 0 es explícito", async t => {
+  for (const [value, formula, inherited] of [["9", "9", false], ["", "3", true], ["0", "0", false]]) {
+    const f = await open(t, { attackSystem: { capabilities: ["OFFENSIVE"], actionDomain: "PHYSICAL",
+      allowedResponses: ["DEFENSE", "DODGE", "COUNTERATTACK"], counterDamageFormula: value } });
+    await respond(f, [4]);
+    await assertLaunched(f, { source: f.attacker, variant: "COUNTERATTACK", formula, inherited });
+  }
+});
+
 test("M1-02 (AC-02): gana quien contraataca ⇒ segunda fórmula del contraatacante", async t => {
   const f = await open(t, { counterSystem: { counterDamageFormula: "7" } });
   await respond(f, [12]);
