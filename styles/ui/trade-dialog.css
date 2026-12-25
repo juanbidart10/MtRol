@@ -73,6 +73,10 @@
 /* TRADE-GM-RECOVERY-01: comercios en revisión. */
 /* Los botones de MtRol pisan la tipografía de íconos de Foundry en la barra de título; el tema usa !important. */
 .mtrol.mtrol-trade-recovery .window-header button { font-family: revert-layer !important; padding: revert-layer !important; }
+/* El brillo de los botones ocupa el mismo ::before que dibuja el ícono. */
+.mtrol.mtrol-trade-recovery .window-header button::before { all: revert-layer; }
+.mtrol-trade-recovery .window-content { container: trade-recovery / inline-size; overflow: hidden auto; }
+.mtrol-trade-recovery .trade-gm-shell { flex: none; }
 .trade-recovery-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; margin-top: 12px; }
 .trade-recovery-list { display: grid; gap: 6px; align-content: start; }
 .trade-recovery-list button { width: 100%; height: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; padding: 9px 10px; text-align: left; border: 1px solid #3e3527; background: #0f0e10; color: #efe3c4; }
@@ -102,6 +106,13 @@
 .trade-recovery-actions button { width: auto; height: auto; padding: 7px 14px; border: 1px solid #7a6330; background: #1b1712; color: #efe3c4; }
 .trade-recovery-actions span { margin-left: auto; color: #c9c0b0; }
 .trade-recovery-actions button.is-main { margin-left: auto; border-color: #7fae66; background: #22381a; color: #e3f3d8; }
+
+/* Según el ancho de la ventana, que se puede achicar, y no el de la pantalla. */
+@container trade-recovery (max-width: 700px) {
+  .trade-recovery-layout { grid-template-columns: minmax(0, 1fr); }
+  .trade-recovery-detail th,
+  .trade-recovery-detail td { padding: 6px 3px; overflow-wrap: anywhere; }
+}
 
 @media (max-width: 850px) {
   .trade-gm-sides,
