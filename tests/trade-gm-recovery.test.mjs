@@ -604,6 +604,9 @@ test("T09c: baja completa confirmada y el Item reaparece: retenido", async () =>
   assert.equal(actorWrites.some(entry => entry.rollback), false);
 });
 
+// Sólo lo confirmado: un registro de intención previo al débito no confirma nada.
+const confirmations = () => Object.keys(receiptOf().checkpoints).filter(key => /^(credit|debit):/.test(key));
+
 for (const [name, method, applied, start, field] of [
   ["parcial aplicado", "updateEmbeddedDocuments", true, () => afterCheckpoint(CREDIT_B), "debit"],
   ["parcial no aplicado", "updateEmbeddedDocuments", false, () => afterCheckpoint(CREDIT_B), null],
@@ -619,14 +622,14 @@ for (const [name, method, applied, start, field] of [
       if (applied) await original(...args);
       throw new Error("se perdió la respuesta");
     };
-    const steps = Object.keys(receiptOf().checkpoints).length;
+    const steps = confirmations();
     const result = await dispatchTradeRecoveryLocal(order);
     actor[method] = original;
     assert.equal(result.outcome, "held");
     if (field) assertHeld(session, result);
     assert.equal(result.reasonCode, "TRADE_EVIDENCE_CHANGED");
     assert.equal(result.itemsChanged, applied);
-    assert.equal(Object.keys(receiptOf().checkpoints).length, steps);
+    assert.deepEqual(confirmations(), steps);
     assert.equal(actorWrites.length, applied ? 1 : 0, "ni otro efecto ni compensación");
     if (field) return assertNoAction(session, field);
     // Sin ningún cambio comprobable se puede volver a revisar y reintentar.
@@ -641,7 +644,7 @@ test("T09d: cambio externo entre el débito y su checkpoint: no se confirma el c
   onActorWrite = kind => { if (kind === "update") setQuantity(actorA, "potion", 10); };
   const result = await dispatchTradeRecoveryLocal(order);
   assertHeld(session, result);
-  assert.equal(Object.keys(receiptOf().checkpoints).some(key => key.startsWith("debit")), false);
+  assert.equal(Object.keys(receiptOf().checkpoints).some(key => key.startsWith("debit:")), false);
   assert.equal(actorWrites.length, 1);
   await assertNoAction(session, "debit");
 });

@@ -272,3 +272,4 @@ Lo que el código decide donde el contrato no llegaba, o donde hubo que apartars
 6. **`confirmedCheckpoint` se exporta** desde `trade-transfer-service.js` para no duplicar la regla. `trade-authority.js` conserva un único escritor de las revisiones, compartido por el pase y la acción.
 7. **Aviso.** El pase avisa una vez por comercio y lo guarda en `notifiedTradeIds`.
 8. **Archivos no previstos en §9:** `trade-gm-monitor-app.js` y su plantilla (enlace a la ventana) y `init.js` (registro del menú).
+9. **Composición con #21 y #24.** #21 agrega el checkpoint de intención `debit-dispatch:<entryKey>` antes de cada débito. Al integrar, el diagnóstico tiene que reconocerlo como checkpoint de la entrada, sin tratarlo como débito confirmado, y la evidencia se vuelve a comprobar después de escribirlo.
