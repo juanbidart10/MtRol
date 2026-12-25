@@ -90,6 +90,25 @@ test("si el turno pasa mientras se elige, no se ejecuta", async t => {
   assert.deepEqual([state.rolled, mpOf(f.attacker), warnings.length], [0, mp, 1]);
 });
 
+test("si la habilidad vuelve a la consecuencia única mientras se elige, avisa y no se ejecuta", async t => {
+  const f = await ownTurn(t, { capabilities: ["OFFENSIVE", "MOVEMENT"] });
+  const mp = mpOf(f.attacker);
+  reset([], "MOVEMENT");
+  whileOpen = () => { f.attack.system.useResolution = "legacy"; };
+  assert.equal(await use(f.attacker, f.attack), false);
+  assert.deepEqual([state.rolled, mpOf(f.attacker), warnings.length], [0, mp, 1]);
+});
+
+test("una modalidad sin mecánica propia se rechaza antes de tirar, cobrar o gastar la acción", async t => {
+  const f = await ownTurn(t, { capabilities: ["OFFENSIVE"], resolutionResult: "utility", requiresOpposition: false,
+    executionModes: [{ modeId: "GOLPE", label: "Golpe", strategy: "narrative" }] });
+  const mp = mpOf(f.attacker), before = structuredClone(turnState(f));
+  reset([20]);
+  assert.equal(await use(f.attacker, f.attack), false);
+  assert.deepEqual([state.rolled, mpOf(f.attacker), turnState(f)], [0, mp, before]);
+  assert.match(warnings.join(), /Golpe/);
+});
+
 test("con un solo uso propio no se pregunta, aunque la habilidad también esquive", async t => {
   const f = await ownTurn(t, { capabilities: ["OFFENSIVE", "DODGE", "REACTION"] });
   reset([12]);
