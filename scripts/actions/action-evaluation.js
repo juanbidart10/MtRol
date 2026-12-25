@@ -20,7 +20,7 @@ import {
   resolveDamageSourceAttribute,
   validateCanonicalFormula
 } from "./combat-ability-policy.js";
-import { getContextualUse, getUseResolution, resolveActionUse } from "./opposition-policy.js";
+import { getContextualUse, getUseResolution, isReactiveUse, resolveActionUse } from "./opposition-policy.js";
 import { resolveSpellOrbRollBonus } from "../progression/orb-roll-bonus.js";
 import { resolveOrbRollPassiveBonus } from "../progression/orb-passive-effects.js";
 
@@ -448,7 +448,10 @@ export function prepareActionEvaluation({
     declaredModeDamageFormula = getCanonicalDamageFormula(item, mode);
     baseFormula = getCompetenciaRollFormula(item, { categoria, formulaFallback }) ?? "";
     if (baseFormula) validation = validateCanonicalFormula(baseFormula, { label: "formula" });
-    actionUse = resolveActionUse({ item, use: use ?? getContextualUse(mode), declaredMode: mode })?.use ?? null;
+    const requestedUse = use ?? getContextualUse(mode);
+    actionUse = resolveActionUse({
+      item, use: requestedUse, reactive: isReactiveUse(requestedUse), declaredMode: mode
+    })?.use ?? null;
     requiresTarget = mode !== "movement" && actionUse !== "MOVEMENT" &&
       requiresConfiguredTarget(item, categoria, damageFormula);
   } else {

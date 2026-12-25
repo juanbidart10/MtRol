@@ -15,7 +15,7 @@ import {
 } from "./action-evaluation.js";
 import { resolveActionDefinition } from "./action-definition-resolver.js";
 import { getCompetenceExecutionModes } from "./competence-mode-service.js";
-import { getUseResolution, USE_RESOLUTIONS } from "./opposition-policy.js";
+import { getUseResolution, isReactiveUse, USE_RESOLUTIONS } from "./opposition-policy.js";
 import { MTROL_CATEGORIES } from "../core/categories.js";
 import {
   getActionGuard,
@@ -86,8 +86,6 @@ function restriction(code, humanReason, { blocking = true } = {}) {
 
 function describeItemGates({ actor, item, prepared, mode, specialSlot, user, turnContext, deps }) {
   const restrictions = [];
-  const { use } = prepared.inputs;
-  const definition = resolveActionDefinition(item, { declaredMode: mode, use });
   const byUse = getUseResolution(item) === USE_RESOLUTIONS.BY_USE;
 
   // 1. Slot de Habilidad Especial (misma comprobación que `_executeCompetenciaRoll`).
@@ -113,10 +111,14 @@ function describeItemGates({ actor, item, prepared, mode, specialSlot, user, tur
   }
   const cooldown = deps.getItemCooldownStatus(item, turnContext);
   const guard = deps.getActionGuard(actor, item, {
-    kindOverride: kindOverrideForMode(mode), ...(byUse ? { actionUse: { use } } : {})
+    kindOverride: kindOverrideForMode(mode), ...(byUse ? { actionUse: { use: prepared.inputs.use } } : {})
   });
   // Con `by-use` cuentan los usos de este momento: los reactivos al responder, los propios si no.
   const currentUses = prepared.uses.filter(entry => entry.reactive === (guard.reactive === true));
+  const responding = byUse && guard.reactive === true;
+  // El uso implícito del turno propio no describe una respuesta.
+  const use = responding && !isReactiveUse(prepared.inputs.use) ? null : prepared.inputs.use;
+  const definition = resolveActionDefinition(item, { declaredMode: mode, use });
   const canMove = currentUses.some(entry => entry.use === "MOVEMENT");
   const useOpen = byUse && !use && currentUses.length > 1;
   const reactionOnly = byUse
@@ -155,7 +157,7 @@ function describeItemGates({ actor, item, prepared, mode, specialSlot, user, tur
   if (prepared.categoria === MTROL_CATEGORIES.PASIVA) {
     restrictions.push(restriction(CODES.PASSIVE, `${item.name} es una habilidad pasiva.`));
   }
-  if (prepared.requiresTarget && !prepared.inputs.target && !(byUse && (guard.reactive || reactionOnly))) {
+  if (prepared.requiresTarget && !prepared.inputs.target && !responding && !(byUse && reactionOnly)) {
     restrictions.push(useOpen && canMove
       ? restriction(CODES.TARGET_REQUIRED, `Seleccioná un objetivo para atacar con ${item.name}.`, { blocking: false })
       : restriction(CODES.TARGET_REQUIRED, `Seleccioná un objetivo antes de usar ${item.name}.`));
@@ -170,7 +172,7 @@ function describeItemGates({ actor, item, prepared, mode, specialSlot, user, tur
   }
 
   // Informativas (no bloquean).
-  if (definition.requiresOpposition && !(useOpen && canMove)) {
+  if (definition.requiresOpposition && !responding && !(useOpen && canMove)) {
     restrictions.push(restriction("OPPOSITION_REQUIRED", "Requiere oposición del objetivo.", { blocking: false }));
   }
   if (getCompetenceExecutionModes(item).length > 0 && !mode) {
