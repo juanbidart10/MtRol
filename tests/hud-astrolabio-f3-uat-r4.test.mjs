@@ -40,9 +40,38 @@ test("UAT-R4 D1: writeLayoutUpdate entrega a User#update un objeto mutable (Foun
   assert.deepEqual(changes, { ...payload.update });
 });
 
-test("UAT-R4 D2: hud.js limpia la evidencia de Dharma con Escape, sin consumir la tecla", async () => {
-  const source = await readFile(new URL("../scripts/ui/hud.js", import.meta.url), "utf8");
-  assert.match(source, /addEventListener\("keydown",[\s\S]{0,200}"Escape"[\s\S]{0,200}clearDharmaEvidence\(\)/);
-  const block = source.slice(source.indexOf('addEventListener("keydown"'), source.indexOf('addEventListener("keydown"') + 400);
-  assert.doesNotMatch(block, /preventDefault|stopPropagation/, "Escape sigue llegando a Foundry");
+test("UAT-R4 D2: Escape (atajo registrado, no keydown global) limpia la evidencia de Dharma sin consumir la tecla", async () => {
+  const { registerActionHudDharmaEscapeKeybinding, ACTION_HUD_DHARMA_ESCAPE_KEYBINDING } =
+    await import("../scripts/ui/hud/action-hud-dharma-escape-keybinding.js");
+  const registered = new Map();
+  let cleared = 0;
+  registerActionHudDharmaEscapeKeybinding({ register: (ns, name, config) => registered.set(`${ns}.${name}`, config) }, {
+    clearDharmaEvidence: () => { cleared += 1; return true; }
+  });
+  const config = registered.get(`mtrol.${ACTION_HUD_DHARMA_ESCAPE_KEYBINDING}`);
+  assert.ok(config);
+  assert.deepEqual(config.editable, [{ key: "Escape" }]);
+  assert.equal(config.onDown({}), false, "no consume: el Escape del núcleo sigue funcionando");
+  assert.equal(cleared, 1);
+  const hud = await readFile(new URL("../scripts/ui/hud.js", import.meta.url), "utf8");
+  assert.match(hud, /registerActionHudDharmaEscapeKeybinding\(game\.keybindings,\s*\{\s*clearDharmaEvidence: \(\) => controller\?\.clearDharmaEvidence\?\.\(\)/);
+});
+
+test("UAT-R4 D2: la evidencia se limpia y la activación siguiente ejecuta (controller)", async () => {
+  const user = { id: "uuuuuuuuuuuuuuu1", getFlag: () => null };
+  const settings = createSettings();
+  storage.registerActionHudSettings(settings, { scope: "user" });
+  const actor = { id: "aaaaaaaaaaaaaaa1", uuid: "Actor.aaaaaaaaaaaaaaa1", isOwner: true };
+  const notes = [];
+  const controller = controllerModule.createActionHudController({
+    user, settings, service: {}, resolveActor: () => actor, createApp: () => null,
+    notify: { warn: m => notes.push(m), info: m => notes.push(m) }
+  });
+  assert.equal(controller.clearDharmaEvidence(), false, "fuera de INVALIDATED no hace nada");
+  controller.toggleDharma(true);
+  assert.equal(controller.getDharmaState().kind, "ARMED");
+  controller.invalidateDharma("PROMPT_CANCELLED");
+  assert.equal(controller.getDharmaState().kind, "INVALIDATED");
+  assert.equal(controller.clearDharmaEvidence(), true);
+  assert.equal(controller.getDharmaState().kind, "IDLE");
 });

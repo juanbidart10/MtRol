@@ -607,7 +607,9 @@ export function createActionHudController({
     if (!keys.length || keys.some(key => !key.startsWith(prefix))) {
       throw new Error(hudLocalize("MTROL.ActionHud.Warn.LayoutWriteFailed"));
     }
-    return user.update(update);
+    // Copia mutable: Foundry escribe en el objeto de cambios (UAT 2026-12-25, D1). El payload construido
+    // sigue congelado; solo se entrega una copia plana con las mismas claves punteadas.
+    return user.update({ ...update });
   };
   const LAYOUT_NOTICES = Object.freeze({
     ASTROLABIO_LAYOUT_DRIFT: "MTROL.ActionHud.Warn.LayoutDrift",
