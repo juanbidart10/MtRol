@@ -31,7 +31,7 @@ const BASE = Object.freeze({
   actionDomain: "PHYSICAL", responseDomain: null, responseCapability: "DEFENSE",
   formula: "1d20 + @atributos.fuerza", damageFormula: "1d8", damageSourceAttribute: "fuerza",
   resolutionResult: "damage", requiresOpposition: true, ejecutaDanio: true, damageCostType: "none",
-  counterDamageFormula: "", executionModes: [], banner: "", descripcion: "", fx: { autocast: "", duracion: 5000 }
+  useResolution: "legacy", counterDamageFormula: "", executionModes: [], banner: "", descripcion: "", fx: { autocast: "", duracion: 5000 }
 });
 
 function item(system = {}, { id = "i1", type = "competencia" } = {}) {
@@ -244,7 +244,7 @@ test("M4-09: una lista es un solo campo; cambiar otra opción de la misma lista 
 
 test("campos ajenos, bloqueados o mal formados se rechazan antes de escribir", async () => {
   const current = item();
-  for (const field of ["system.useResolution", "system.technicalId", "system.fx", "system",
+  for (const field of ["system.technicalId", "system.fx", "system",
     "flags.mtrol.x", "_id", "ownership", "__proto__", "constructor", "system.capabilities.0"]) {
     const changes = Object.fromEntries([["system.nivel", edit(2, 3)]]);
     Object.defineProperty(changes, field, { value: edit(null, "x"), enumerable: true });
@@ -330,17 +330,33 @@ test("F5-03: los límites de la Forja son los del modelo", async () => {
   }
 });
 
-test("Movimiento no se puede agregar hasta E2b, tampoco con by-use; el guardado o heredado se conserva", async () => {
-  for (const useResolution of ["legacy", "by-use"]) {
-    const current = item({ useResolution });
-    const result = await save(current, { "system.capabilities": edit(BASE.capabilities, [...BASE.capabilities, "MOVEMENT"]) });
-    assert.deepEqual([result.status, current.updates.length], ["invalid", 0], useResolution);
-    assert.match(result.errors[0], /Movimiento todavía no se puede agregar/);
-  }
+test("Movimiento sólo se agrega si la consecuencia depende del uso; el guardado o heredado se conserva", async () => {
+  const addMovement = { "system.capabilities": edit(BASE.capabilities, [...BASE.capabilities, "MOVEMENT"]) };
+  const single = item();
+  const rejected = await save(single, addMovement);
+  assert.deepEqual([rejected.status, single.updates.length], ["invalid", 0]);
+  assert.match(rejected.errors[0], /la consecuencia debe depender del uso/);
+  assert.equal((await save(item({ useResolution: "by-use" }), addMovement)).status, "saved");
+  const both = item();
+  assert.equal((await save(both, { ...addMovement, "system.useResolution": edit("legacy", "by-use") })).status, "saved");
+  assert.equal(both.updates.length, 1);
   const stored = item({ capabilities: ["OFFENSIVE", "MOVEMENT"], responseCapability: null });
   const kept = await save(stored, { "system.capabilities": edit(["OFFENSIVE", "MOVEMENT"], ["OFFENSIVE", "MOVEMENT", "DODGE", "REACTION"]) });
   assert.equal(kept.status, "saved");
   const inherited = item({ capabilities: [], categoria: "hechizo", defenseType: "dodge", responseCapability: null });
   const widened = await save(inherited, { "system.capabilities": edit([], ["OFFENSIVE", "MOVEMENT", "DODGE", "REACTION", "DEFENSE"]) });
   assert.equal(widened.status, "saved");
+});
+
+test("E2b: según el uso, cada uno se valida con su consecuencia; sin usos no se guarda", async () => {
+  const activate = { "system.useResolution": edit("legacy", "by-use") };
+  const without = await save(item({ capabilities: [], actionType: "utility", effect: "none", resolutionResult: "utility", requiresOpposition: false, responseCapability: null }), activate);
+  assert.equal(without.status, "invalid");
+  assert.match(without.errors.join(), /al menos un uso/);
+  const counter = damageFormula => save(item({ capabilities: ["DODGE", "COUNTERATTACK", "REACTION"], resolutionResult: "utility",
+    requiresOpposition: false, responseCapability: null, damageFormula }), activate);
+  assert.equal((await counter("")).status, "invalid", "contraataque necesita fórmula normal");
+  assert.equal((await counter("1d8")).status, "saved");
+  const unknown = await save(item(), { "system.useResolution": edit("legacy", "otra") });
+  assert.match(unknown.errors.join(), /regla de consecuencia/);
 });
