@@ -1382,11 +1382,58 @@ export class PersonajeSheet extends ActorSheet {
     return event?.currentTarget?.closest?.(".mtrol-dharma-action") ?? null;
   }
 
-  _getPreparedDharmaSpend(event) {
-    const control = this._getDharmaActionControl(event);
+  // Fase 3E (A-R4-02 §1): clave del almacén transitorio. Sin intento (botón de la hoja) es `actionKey`, como
+  // siempre; con intento del HUD es `${actionKey}#${intentId}`, para que ninguna preparación pise a otra.
+  _preparedDharmaKey(control) {
     const actionKey = control?.dataset?.mtrolActionKey;
     if (!actionKey) return null;
-    return this._mtrolPreparedDharmaSpends?.get(actionKey) ?? null;
+    const intentId = control.dataset.mtrolDharmaIntent;
+    return intentId ? `${actionKey}#${intentId}` : actionKey;
+  }
+
+  _getPreparedDharmaSpend(event) {
+    const key = this._preparedDharmaKey(this._getDharmaActionControl(event));
+    if (!key) return null;
+    return this._mtrolPreparedDharmaSpends?.get(key) ?? null;
+  }
+
+  // Indirección del selector nativo (sin cambios en `selectDharmaSpendForRoll` ni en su UI).
+  _mtrolSelectDharmaSpend({ actor, formula, data }) {
+    return selectDharmaSpendForRoll({ actor, formula, data });
+  }
+
+  // Fase 3E (A-R4-02 §5, R2.5, R2.6): frontera fail-closed del intento de Dharma del HUD. Sin intento no se
+  // evalúa (ruta nativa idéntica). Con intento, de forma síncrona: revalidación del HUD, usuario y Actor del
+  // armado, OWNER vigente, clave de la acción ejecutada y preparación propia presente. Si falla, limpia solo
+  // `${actionKey}#${intentId}` y lanza MTROL_DHARMA_INTENT_INVALID; nunca usa la preparación nativa.
+  _assertDharmaIntent(event, phase, expectedActionKey = null, { declared = false } = {}) {
+    const control = this._getDharmaActionControl(event);
+    const intentId = control?.dataset?.mtrolDharmaIntent;
+    if (!intentId) return true;
+    const actionKey = control.dataset.mtrolActionKey;
+    const key = `${actionKey}#${intentId}`;
+    const user = game.user;
+    let valid = false;
+    try {
+      valid = typeof control.mtrolRevalidate === "function" && control.mtrolRevalidate() === true &&
+        control.dataset.mtrolIntentUserId === user?.id &&
+        control.dataset.mtrolIntentActorUuid === this.actor?.uuid &&
+        this.actor?.testUserPermission?.(user, "OWNER") === true &&
+        (expectedActionKey === null || actionKey === expectedActionKey) &&
+        this._mtrolPreparedDharmaSpends?.has(key) === true;
+    } catch {
+      valid = false;
+    }
+    if (valid) return true;
+    this._updatePreparedDharmaState(key, null);
+    // R2.6 Q2: tras una declaración de respuesta ya emitida no se afirma «sin efectos».
+    const error = new Error(declared
+      ? "Se canceló el Dharma del HUD. La respuesta pudo quedar declarada: volvé a ejecutarla desde el HUD o la hoja, o pedile al GM que resuelva la oposición."
+      : "Se canceló el Dharma del HUD: el intento ya no es válido. No se ejecutó nada.");
+    error.reasonCode = "MTROL_DHARMA_INTENT_INVALID";
+    error.phase = phase;
+    error.declared = declared === true;
+    throw error;
   }
 
   _updatePreparedDharmaState(actionKey, context = null) {
@@ -1442,24 +1489,33 @@ export class PersonajeSheet extends ActorSheet {
 
     if (!actionKey || !formula || button.disabled) return;
 
-    this._updatePreparedDharmaState(actionKey, null);
+    // A-R4-02 §2–3: solo se limpia y escribe la clave propia, y solo si esta llamada sigue siendo la última
+    // de esa clave (una resolución tardía no pisa una preparación posterior).
+    const key = this._preparedDharmaKey(control);
+    this._mtrolDharmaPrepareGen ??= new Map();
+    const generation = (this._mtrolDharmaPrepareGen.get(key) ?? 0) + 1;
+    this._mtrolDharmaPrepareGen.set(key, generation);
+    const isCurrent = () => this._mtrolDharmaPrepareGen.get(key) === generation;
+
+    this._updatePreparedDharmaState(key, null);
     button.disabled = true;
 
     try {
       const { data } = mtrolPrepararRollData(this.actor);
-      const context = await selectDharmaSpendForRoll({
+      const context = await this._mtrolSelectDharmaSpend({
         actor: this.actor,
         formula,
         data
       });
 
-      this._updatePreparedDharmaState(actionKey, context);
+      const intentValid = !control.dataset.mtrolDharmaIntent || control.mtrolRevalidate?.() === true;
+      if (isCurrent() && intentValid) this._updatePreparedDharmaState(key, context);
     } catch (error) {
       logger.warn("SHEET", "No se pudo preparar Dharma Burn", { error: error.message });
       ui.notifications.warn(
         error.message ?? "No se pudo preparar Dharma Burn."
       );
-      this._updatePreparedDharmaState(actionKey, null);
+      if (isCurrent()) this._updatePreparedDharmaState(key, null);
     } finally {
       if (button.isConnected) {
         const availableDharma =
@@ -1959,15 +2015,18 @@ export class PersonajeSheet extends ActorSheet {
 
     if (!attr) return;
 
+    this._assertDharmaIntent(event, "entry", `attribute:${attr}`);
     const control = this._getDharmaActionControl(event);
-    const actionKey = control?.dataset?.mtrolActionKey;
+    const preparedKey = this._preparedDharmaKey(control);
+    // Sin esperas entre la entrada y el despacho: before-consume coincide con before-dispatch (R2.6 Q1).
+    this._assertDharmaIntent(event, "before-consume", `attribute:${attr}`);
     const dharmaSpend = this._getPreparedDharmaSpend(event);
     try {
       await this._executeAtributoRoll(attr, {
         dharmaSpend
       });
     } finally {
-      this._updatePreparedDharmaState(actionKey, null);
+      this._updatePreparedDharmaState(preparedKey, null);
     }
   }
 
@@ -2275,6 +2334,12 @@ export class PersonajeSheet extends ActorSheet {
       return;
     }
 
+    // Fase 3E: fronteras del intento de Dharma del HUD (entry, after-mode, before-declare, before-consume,
+    // before-dispatch). Sin intento no se evalúan.
+    const dharmaActionKey = `item:${item.id}`;
+    let declarationAttempted = false;
+    this._assertDharmaIntent(event, "entry", dharmaActionKey);
+
     const actor = this.actor;
     let actionDefinition = getActionDefinitionFromItem(item);
 
@@ -2300,7 +2365,9 @@ export class PersonajeSheet extends ActorSheet {
     if (executionModes.length > 0 && !actionMode) {
       const selectedMode = await selectCompetenceExecutionMode(item);
       if (!selectedMode) return false;
+      this._assertDharmaIntent(event, "after-mode", dharmaActionKey);
       const executionModeIntent = await prepareCompetenceModeIntent(actor, item, selectedMode);
+      this._assertDharmaIntent(event, "after-mode", dharmaActionKey);
       actionMode = selectedMode.modeId;
       specialContext = { ...(specialContext ?? {}), executionModeIntent };
       actionDefinition = getActionDefinitionFromItem(item, { declaredMode: actionMode });
@@ -2325,6 +2392,8 @@ export class PersonajeSheet extends ActorSheet {
       targetToken = turnGuard.opposition?.sourceTokenUuid
         ? await fromUuid(turnGuard.opposition.sourceTokenUuid)
         : null;
+      this._assertDharmaIntent(event, "before-declare", dharmaActionKey);
+      declarationAttempted = true;
       const declaration = await declareOppositionResponse({
         pendingActionId: turnGuard.opposition?.id ?? null,
         actor,
@@ -2344,7 +2413,8 @@ export class PersonajeSheet extends ActorSheet {
     }
 
     const control = this._getDharmaActionControl(event);
-    const actionKey = control?.dataset?.mtrolActionKey;
+    const preparedKey = this._preparedDharmaKey(control);
+    this._assertDharmaIntent(event, "before-consume", dharmaActionKey, { declared: declarationAttempted });
     const dharmaSpend = this._getPreparedDharmaSpend(event);
     let resultado = null;
     const contextualModifiers = await adjudicateLevelDifferenceModifier({
@@ -2359,13 +2429,15 @@ export class PersonajeSheet extends ActorSheet {
       costoMP > 0 &&
       !getPrimaryActiveGM()
     ) {
-      this._updatePreparedDharmaState(actionKey, null);
+      this._updatePreparedDharmaState(preparedKey, null);
       ui.notifications.warn(MTROL_GM_REQUIRED_MESSAGE);
       return;
     }
 
     // The attempt is created before any Roll. An unknown ACK retains it for retry.
     if (turnGuard.reactive || actionDefinition.requiresOpposition) {
+      // R2.6 Q1: después de la última espera y antes de leer o crear attemptId (ningún intento obsoleto).
+      this._assertDharmaIntent(event, "before-dispatch", dharmaActionKey, { declared: declarationAttempted });
       this._mtrolOppositionAttempts ??= new Map();
       const key = `${actor.uuid}:${item.id}:${turnGuard.opposition?.id ?? targetToken?.id ?? targetToken?.uuid ?? "target"}`;
       const attemptId = this._mtrolOppositionAttempts.get(key) ?? foundry.utils.randomID();
@@ -2386,9 +2458,10 @@ export class PersonajeSheet extends ActorSheet {
         if (!["RECOVERY_REQUIRED", "ACK_UNKNOWN"].includes(error.reasonCode)) this._mtrolOppositionAttempts.delete(key);
         ui.notifications.warn(error.message);
         return false;
-      } finally { this._updatePreparedDharmaState(actionKey, null); }
+      } finally { this._updatePreparedDharmaState(preparedKey, null); }
     }
 
+    this._assertDharmaIntent(event, "before-dispatch", dharmaActionKey, { declared: declarationAttempted });
     try {
       resultado = await resolverCompetencia({
         actor,
@@ -2400,7 +2473,7 @@ export class PersonajeSheet extends ActorSheet {
         rollModifiers: contextualModifiers.initial
       });
     } finally {
-      this._updatePreparedDharmaState(actionKey, null);
+      this._updatePreparedDharmaState(preparedKey, null);
     }
 
     if (!resultado) return;

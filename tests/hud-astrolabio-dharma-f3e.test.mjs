@@ -44,7 +44,7 @@ function makeActor() {
     id: "aaaaaaaaaaaaaaa1", uuid: "Actor.aaaaaaaaaaaaaaa1",
     system: { recursos: { dharma: 3 }, atributos: { fuerza: 3 } },
     testUserPermission: (user, level) => level === "OWNER" && user?.id === game.user.id,
-    items: { get: () => null }
+    items: Object.assign([], { get: () => null })
   };
 }
 
@@ -230,5 +230,5 @@ test("F3E: _onRollAtributo y _onPrepareDharma sin limpieza de la clave entera; s
   assert.match(roll, /_assertDharmaIntent\(event, "entry"/);
   assert.match(roll, /_assertDharmaIntent\(event, "before-consume"/);
   assert.doesNotMatch(roll, /_updatePreparedDharmaState\(actionKey, null\)/);
-  assert.match(sheetSource, /_mtrolSelectDharmaSpend\(args\) \{\s*return selectDharmaSpendForRoll\(args\);/);
+  assert.match(sheetSource, /_mtrolSelectDharmaSpend\(\{ actor, formula, data \}\) \{\s*return selectDharmaSpendForRoll\(\{ actor, formula, data \}\);/);
 });

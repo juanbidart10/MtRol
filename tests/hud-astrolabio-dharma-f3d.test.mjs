@@ -180,6 +180,9 @@ async function ready() {
   const fx = createFixture();
   await fx.assign(0, { kind: "utility", utility: "burn-dharma" });
   await fx.assign(1, { kind: "item", itemId: "comp1" });
+  // La misma acción en otra ranura: slotLockKey impide reentrar en la misma ranura, así que la concurrencia
+  // de dos intentos sobre la misma acción (T31i/T31k) se produce desde dos ranuras.
+  await fx.assign(2, { kind: "item", itemId: "comp1" });
   fx.activations.length = 0;
   return fx;
 }
@@ -195,6 +198,7 @@ test("F3D T31f: BURN_DHARMA arma un intento único y el contexto refleja el mism
   assert.equal(fx.state().intent.userId, fx.user.id);
   const context = fx.controller.buildContext();
   assert.equal(context.dharmaArmed, true);
+  assert.equal(fx.controller.isDharmaArmed(), true);
   assert.equal(context.slots[0].armed, true, "aria-pressed de la ranura = estado del controlador");
   assert.equal(await fx.controller.activateSlot(0), true);
   assert.equal(fx.state().kind, "IDLE", "desarme consciente sin evidencia");
@@ -271,16 +275,20 @@ test("F3D T31c: pérdida de OWNER y HUD oculto invalidan; un rerender sin cambio
   assert.equal(hidden.activations.length, 0);
 });
 
-test("F3D T31d: con un selector abierto, otra activación de ranura no ejecuta (doble entrada)", async () => {
+test("F3D T31d: con un selector abierto la misma ranura no reentra; otra ranura ejecuta sin Dharma y sin tocar el intento", async () => {
   const fx = await ready();
   await fx.controller.activateSlot(0);
+  const intentId = fx.state().intent.intentId;
   const run = fx.controller.activateSlot(1);
   await tick();
-  assert.equal(await fx.controller.activateSlot(1), false);
-  assert.equal(fx.activations.length, 1);
+  assert.equal(fx.controller.isDharmaArmed(), false, "en curso: ya no está armado para la siguiente");
+  assert.equal(await fx.controller.activateSlot(0), false, "no se arma otro intento con uno en curso");
+  assert.equal(await fx.controller.activateSlot(1), false, "slotLockKey: la misma ranura no reentra");
+  assert.equal(await fx.controller.activateSlot(2), true, "otra ranura ejecuta");
+  assert.deepEqual(fx.sheetA.handled, [{ spend: null, intentId: null }], "sin Dharma");
   fx.sheetA.resolveNext(spend(1));
-  await run;
-  assert.equal(fx.sheetA.handled.length, 1);
+  assert.equal(await run, true);
+  assert.deepEqual(fx.sheetA.handled.at(-1), { spend: spend(1), intentId });
 });
 
 test("F3D T31e: selector cancelado → 0 handler, INVALIDATED(PROMPT_CANCELLED) y la siguiente activación absorbida", async () => {
@@ -342,7 +350,7 @@ test("F3D T31i: reloj constante; OWNER perdido o A→B→A durante el selector �
     assert.equal(await aba.controller.activateSlot(0), true);
     const second = aba.state().intent.intentId;
     assert.notEqual(second, first);
-    const runB = aba.controller.activateSlot(1);
+    const runB = aba.controller.activateSlot(2);
     await tick();
     assert.equal(aba.sheetA.pending.length, 2);
     aba.sheetA.resolveAt(1, spend(3)); // segundo intento
@@ -387,7 +395,7 @@ test("F3D T31k/T31l: dos intentos sobre la misma acción y preparación nativa c
   fx.setActor(fx.actorA);
   await fx.controller.activateSlot(0);
   const second = fx.state().intent.intentId;
-  const run2 = fx.controller.activateSlot(1);
+  const run2 = fx.controller.activateSlot(2);
   await tick();
   fx.sheetA.resolveAt(1, spend(2));
   assert.equal(await run2, true);

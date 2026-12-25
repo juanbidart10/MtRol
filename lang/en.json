@@ -88,6 +88,8 @@
         "SpecialRoute": "Runs as {label}"
       },
       "Warn": {
+        "DharmaCancelledIdentity": "The armed Dharma was cancelled: the character, user or permission changed, or the HUD was hidden. Nothing was executed.",
+        "DharmaPreviousCancelled": "The previous Dharma action was cancelled; this activation was not executed. Activate it again if you want it.",
         "DharmaBusy": "A HUD Dharma use is already in progress. Finish or cancel the open selector before arming another.",
         "LayoutDrift": "The HUD position changed in another session ({field}). It was moved back to the saved position: drag again to move it.",
         "LayoutLockedRemotely": "The HUD was locked in another session. The drag was cancelled without saving.",

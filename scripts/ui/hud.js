@@ -62,15 +62,25 @@ function installInvalidation() {
   });
 }
 
+// Fase 3D (A-R3-01): cambio de token, Actor, usuario o permiso → el intento de Dharma armado se revalida en
+// el acto (sin esperar el refresco diferido) y se invalida si su identidad ya no coincide.
+function observeDharmaIdentity() {
+  try { controller?.observeDharmaIdentity?.(); } catch (error) {
+    logger.warn("hud", "No se pudo revalidar el Dharma armado", { error: error?.message ?? String(error) });
+  }
+}
+
 function installRefreshHooks() {
-  Hooks.on("controlToken", scheduleRefresh);
+  Hooks.on("controlToken", () => { observeDharmaIdentity(); scheduleRefresh(); });
   Hooks.on("updateUser", (user, changes) => {
     if (user?.id !== game.user?.id) return;
     // Fase 3A (T20j): un bloqueo llegado durante el arrastre lo cancela antes del refresco.
     controller?.observeLayoutChange?.(user, changes);
+    observeDharmaIdentity();
     scheduleRefresh();
   });
-  Hooks.on("updateActor", actor => { if (isHudActor(actor)) scheduleRefresh(); });
+  Hooks.on("updateActor", actor => { if (isHudActor(actor)) { observeDharmaIdentity(); scheduleRefresh(); } });
+  Hooks.on("deleteActor", actor => { if (isHudActor(actor)) { observeDharmaIdentity(); scheduleRefresh(); } });
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(hook, item => { if (isHudActor(item?.parent)) scheduleRefresh(); });
   }

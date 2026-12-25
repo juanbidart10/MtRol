@@ -88,6 +88,8 @@
         "SpecialRoute": "Se ejecuta como {label}"
       },
       "Warn": {
+        "DharmaCancelledIdentity": "Se canceló el Dharma armado: cambió el personaje, el usuario o el permiso, o se ocultó el HUD. No se ejecutó nada.",
+        "DharmaPreviousCancelled": "La acción con Dharma anterior se canceló; esta activación no se ejecutó. Volvé a activarla si la querés.",
         "DharmaBusy": "Ya hay un Dharma del HUD en curso. Terminá o cancelá el selector abierto antes de armar otro.",
         "LayoutDrift": "La posición del HUD cambió en otra sesión ({field}). Se recolocó con lo guardado: repetí el arrastre para moverlo.",
         "LayoutLockedRemotely": "El HUD se bloqueó en otra sesión. El arrastre se canceló sin guardar.",

@@ -78,6 +78,8 @@ export const ACTION_HUD_I18N_FALLBACK = Object.freeze({
   "MTROL.ActionHud.Warn.NotOwner": "No controlás a este personaje.",
   "MTROL.ActionHud.Warn.SheetNoAction": "La hoja de este personaje no expone esta acción.",
   "MTROL.ActionHud.Warn.ExecutionFailed": "No se pudo ejecutar la acción.",
+  "MTROL.ActionHud.Warn.DharmaCancelledIdentity": "Se canceló el Dharma armado: cambió el personaje, el usuario o el permiso, o se ocultó el HUD. No se ejecutó nada.",
+  "MTROL.ActionHud.Warn.DharmaPreviousCancelled": "La acción con Dharma anterior se canceló; esta activación no se ejecutó. Volvé a activarla si la querés.",
   "MTROL.ActionHud.Warn.DharmaBusy": "Ya hay un Dharma del HUD en curso. Terminá o cancelá el selector abierto antes de armar otro.",
   "MTROL.ActionHud.Warn.LayoutDrift": "La posición del HUD cambió en otra sesión ({field}). Se recolocó con lo guardado: repetí el arrastre para moverlo.",
   "MTROL.ActionHud.Warn.LayoutLockedRemotely": "El HUD se bloqueó en otra sesión. El arrastre se canceló sin guardar.",
