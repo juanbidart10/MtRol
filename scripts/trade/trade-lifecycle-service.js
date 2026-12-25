@@ -17,6 +17,7 @@ import {
   tradeMovementLocks
 } from "./trade-proximity-service.js";
 
+import { findSourceShortfall } from "./trade-execution-correspondence.js";
 import { tradeAuditService } from "./trade-audit-service.js";
 import { logger } from "../utils/logger.js";
 
@@ -61,6 +62,21 @@ async function invalidateOfferedItem(session, participantKey, offer, reason) {
   return updated;
 }
 
+// R5 (P1-H5-08): si alguien ajeno al comercio baja un Item de origen antes de
+// que la ejecución termine, reponerlo después no demuestra la reversión.
+async function recordSourceShortfall(session, item, quantity) {
+  const detail = findSourceShortfall(session, { itemUuid: item.uuid, itemId: item.id, quantity });
+  if (!detail || session.execution.discrepancy) return null;
+  const { executionId } = session.execution;
+  return tradeSessionStore.recordInventoryDiscrepancy({
+    sessionId: session.id,
+    authorityUserId: game.user.id,
+    executionId,
+    detail,
+    operationId: `discrepancy-${executionId}`
+  });
+}
+
 export async function handleTradeItemMutation(item, {
   deleted = false,
   options = {}
@@ -68,7 +84,10 @@ export async function handleTradeItemMutation(item, {
   if (!game.user?.isGM || !isPrimaryActiveGM() || isOwnTradeMutation(options)) return null;
   const actorUuid = String(item?.parent?.uuid ?? item?.actor?.uuid ?? "");
   const session = sessionForActor(actorUuid);
-  if (!session || session.state === "EXECUTING") return null;
+  if (!session) return null;
+  if (["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) {
+    return recordSourceShortfall(session, item, deleted ? 0 : getItemQuantity(item));
+  }
   const participantKey = participantKeyForActor(session, actorUuid);
   const offer = participantKey ? offerForItem(session, participantKey, item) : null;
   if (!offer) return null;

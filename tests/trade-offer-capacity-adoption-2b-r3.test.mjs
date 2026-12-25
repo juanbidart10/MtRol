@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { SharedReservationLedger } from "../scripts/runtime/shared-reservation-ledger.js";
+import { setReceiptInRuntime } from "../scripts/runtime/receipt-store.js";
 import { TradeRuntimeRepository } from "../scripts/trade/trade-runtime-repository.js";
 import { TradeSessionStore } from "../scripts/trade/trade-session-service.js";
 
@@ -20,6 +21,11 @@ function fixture({ quantities = {}, repository = new TradeRuntimeRepository(), i
     repository,
     reservationLedger: ledger,
     resolveRealQuantity: reference => quantityByItem.get(reference.itemUuid) ?? 10,
+    resolveActor: uuid => ({
+      uuid, items: [...quantityByItem].map(([itemUuid, cantidad]) => ({
+        uuid: itemUuid, type: "objeto", system: { cantidad }, _source: { system: { cantidad } }
+      }))
+    }),
     resolveOfferItem: reference => ({
       itemUuid: reference.itemUuid,
       itemId: reference.itemId,
@@ -418,6 +424,19 @@ async function readyTradeWithReservation(fx, itemUuid, suffix = "one") {
   });
 }
 
+// Desde TRADE-AUTH-01 R4 cerrar una ejecución exige su receipt durable.
+const persistReceipt = (fx, session, executionId, itemUuid, outcome) => fx.repository.mutate(fx.repository.target, draft => {
+  const { id: sessionId, revision } = session;
+  setReceiptInRuntime(draft, executionId, {
+    transactionId: executionId, command: "trade.commit", sessionId, revision, checkpoints: {},
+    prepared: { plan: { sessionId, executionId, revision, entries: [{
+      participantKey: "participantA", sourceActorUuid: "Actor.a-one", targetActorUuid: "Actor.b-one",
+      itemUuid, itemId: null, quantity: 1, sourceQuantity: 1
+    }] } },
+    ...outcome
+  });
+});
+
 test("G3B.0 Trade transiciona reserva canónica RESERVED→COMMITTING→COMMITTED", async () => {
   const itemUuid = "Item.lifecycle-complete";
   const fx = fixture({ quantities: { [itemUuid]: 1 } });
@@ -428,10 +447,16 @@ test("G3B.0 Trade transiciona reserva canónica RESERVED→COMMITTING→COMMITTE
   });
   await fx.ledger.hydrateFromPersistence();
   assert.equal(fx.ledger.get(tradeId(session.id, itemUuid)).state, "COMMITTING");
-  await fx.store.completeSession({
-    sessionId: session.id, authorityUserId: "gm", executionId: "exec-complete",
-    operationId: "complete-capacity"
+  const complete = operationId => fx.store.completeSession({
+    sessionId: session.id, authorityUserId: "gm", executionId: "exec-complete", operationId
   });
+  await assert.rejects(complete("complete-without-receipt"), error => error.reasonCode === "TRADE_EVIDENCE_INSUFFICIENT");
+  await persistReceipt(fx, session, "exec-complete", itemUuid, {
+    status: "completed", result: {
+      ok: true, transactionId: "exec-complete", sessionId: session.id, executionId: "exec-complete", revision: session.revision
+    }
+  });
+  await complete("complete-capacity");
   await fx.ledger.hydrateFromPersistence();
   assert.equal(fx.ledger.get(tradeId(session.id, itemUuid)).state, "COMMITTED");
 });
@@ -461,6 +486,7 @@ test("G3B.0 Trade marca ROLLED_BACK cuando una ejecución falla con rollback pro
     sessionId: session.id, authorityUserId: "gm", executionId: "exec-rollback",
     revision: session.revision, operationId: "begin-rollback"
   });
+  await persistReceipt(fx, session, "exec-rollback", itemUuid, { status: "failed", failureSafety: "rolled-back" });
   await fx.store.failExecution({
     sessionId: session.id, authorityUserId: "gm", executionId: "exec-rollback",
     reason: "rollback-proven", operationId: "fail-rollback"
