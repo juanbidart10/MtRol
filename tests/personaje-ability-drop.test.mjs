@@ -282,6 +282,39 @@ test("en el Primary, el permiso perdido por quien pide o por quien escribe frena
   assert.ok((await remote) instanceof Error);
 });
 
+// Foundry guarda en cola lo que se pide sin conexión y lo envía al volver: esa
+// creación ya no se comprobaría contra lo que otro GM agregó mientras tanto.
+for (const [name, item] of [["competencia de catálogo", () => magic()], ["habilidad común", () => makeItem()],
+  ["objeto", () => makeItem({ type: "objeto", system: { tipoObjeto: "arma" } })]]) {
+  test(`sin conexión con el servidor no se deja una creación en cola (${name})`, async t => {
+    const actor = makeActor();
+    t.after(() => { delete game.socket.connected; });
+    dropped = item();
+    game.socket.connected = false;
+    await assert.rejects(importDroppedItem(actor, {}), error => /conexión/.test(error.userMessage));
+    assert.equal(actor.writes.length, 0);
+    game.socket.connected = true;
+    await importDroppedItem(actor, {});
+    assert.equal(actor.writes.length, 1);
+  });
+}
+
+test("el Primary que pierde la conexión mientras atiende un pedido no crea nada", async t => {
+  const actor = makeActor();
+  t.after(() => { delete game.socket.connected; });
+  dropped = magic();
+  game.user = secondGM;
+  const remote = importDroppedItem(actor, { type: "Item", uuid: "Item.source" }).catch(error => error);
+  await flush();
+  game.user = gm;
+  t.mock.method(Item.implementation, "fromDropData", async () => { game.socket.connected = false; return magic(); });
+  const response = await serve(sent[0], secondGM.id);
+  game.user = secondGM;
+  handleSocketResponse(response);
+  assert.match((await remote).userMessage, /conexión/);
+  assert.equal(actor.writes.length, 0);
+});
+
 test("el Primary revalida a quien pide y su propia primacía antes de crear", async t => {
   const actor = makeActor();
   dropped = magic();
