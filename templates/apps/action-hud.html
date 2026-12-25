@@ -1,50 +1,83 @@
-<div class="mtrol-action-hud" data-theme="{{theme}}">
+<div class="mtrol-action-hud mtrol-astrolabio" data-theme="{{theme}}"{{#if hasActor}} data-family="{{astrolabio.family}}" role="region" aria-label="{{astrolabio.regionLabel}}"{{/if}}>
   <div class="mtrol-action-hud__tooltip" id="mtrol-action-hud-tooltip" role="tooltip" hidden></div>
 
-  <header class="mtrol-action-hud__bar">
-    <span class="mtrol-action-hud__handle" title="{{labels.dragHud}}" aria-label="{{labels.dragHud}}"><i class="fas fa-grip-vertical" aria-hidden="true"></i></span>
-    {{#if hasActor}}
-      <span class="mtrol-action-hud__actor" title="{{themeLabel}}">{{actorName}}</span>
-      <nav class="mtrol-action-hud__banks" aria-label="{{labels.banks}}">
-        <button type="button" class="mtrol-action-hud__bank-step" data-action="prevBank" title="{{labels.prevBank}}" aria-label="{{labels.prevBank}}"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
-        {{#each banks}}
-          <button type="button" class="mtrol-action-hud__bank {{#if active}}is-active{{/if}}" data-action="selectBank" data-bank-index="{{index}}" aria-pressed="{{active}}" title="{{label}}" aria-label="{{ariaLabel}}">{{number}}</button>
-        {{/each}}
-        <button type="button" class="mtrol-action-hud__bank-step" data-action="nextBank" title="{{labels.nextBank}}" aria-label="{{labels.nextBank}}"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
-      </nav>
-      {{#each banks}}{{#if active}}<span class="mtrol-action-hud__bank-label">{{label}}</span>{{/if}}{{/each}}
-      <button type="button" class="mtrol-action-hud__tool mtrol-action-hud__dharma {{#if dharmaArmed}}is-active is-armed{{/if}}" data-action="toggleDharma" aria-pressed="{{dharmaArmed}}" title="{{dharmaTitle}}" aria-label="{{dharmaTitle}}"><i class="fas fa-fire" aria-hidden="true"></i></button>
-      <button type="button" class="mtrol-action-hud__tool {{#if configMode}}is-active{{/if}}" data-action="toggleConfig" aria-pressed="{{configMode}}" title="{{labels.configure}}" aria-label="{{labels.configure}}"><i class="fas fa-cog" aria-hidden="true"></i></button>
-    {{else}}
-      <span class="mtrol-action-hud__actor is-empty">{{emptyLabel}}</span>
-    {{/if}}
-    <button type="button" class="mtrol-action-hud__tool" data-action="hideHud" title="{{labels.hide}}" aria-label="{{labels.hide}}"><i class="fas fa-eye-slash" aria-hidden="true"></i></button>
-  </header>
-
   {{#if hasActor}}
-  <ol class="mtrol-action-hud__slots" aria-label="{{labels.slots}}">
-    {{#each slots}}
-      <li class="mtrol-action-hud__slot {{#if empty}}is-empty{{else}}is-{{category}} {{#if inert}}is-inert{{/if}} {{#unless available}}is-unavailable{{/unless}} {{#if armed}}is-armed{{/if}}{{/if}}"
-          data-slot-index="{{index}}" data-empty="{{empty}}" {{#unless empty}}draggable="true"{{/unless}}>
-        <button type="button" class="mtrol-action-hud__slot-button" data-action="activateSlot"
-                aria-label="{{ariaLabel}}" {{#unless empty}}aria-describedby="mtrol-action-hud-tooltip"{{/unless}}
-                {{#if inert}}aria-disabled="true"{{/if}}>
-          {{#unless empty}}<img src="{{img}}" alt="" draggable="false">{{/unless}}
-          <span class="mtrol-action-hud__key" aria-hidden="true">{{keyLabel}}</span>
-          {{#if inert}}<span class="mtrol-action-hud__badge" title="{{reason}}"><i class="fas fa-lock" aria-hidden="true"></i></span>{{/if}}
-        </button>
-        {{#if @root.configMode}}{{#unless empty}}
-          <button type="button" class="mtrol-action-hud__slot-clear" data-action="clearSlot" title="{{@root.labels.clearSlot}}" aria-label="{{@root.labels.clearSlot}}"><i class="fas fa-times" aria-hidden="true"></i></button>
-        {{/unless}}{{/if}}
-      </li>
-    {{/each}}
-  </ol>
+  {{!-- Astrolabio (Fase 2): contenedor 1280 × 400 con transformación uniforme. Cada hijo usa la geometría
+       de geometria.json; el z-index fija el orden de pintura y el orden del DOM sigue el de Tab. --}}
+  <div class="mtrol-astrolabio__frame">
+    <div class="mtrol-astrolabio__stage">
+      <span class="mtrol-astrolabio__sr mtrol-action-hud__actor">{{actorName}}</span>
+      <img class="mtrol-astrolabio__art" style="{{astrolabio.layout.conectorIzquierdo}}" src="{{astrolabio.assets.conectorIzquierdo}}" alt="" draggable="false">
+      <img class="mtrol-astrolabio__art" style="{{astrolabio.layout.marcoIzquierdo}}" src="{{astrolabio.assets.marcoIzquierdo}}" alt="" draggable="false">
+      <img class="mtrol-astrolabio__art" style="{{astrolabio.layout.conectorDerecho}}" src="{{astrolabio.assets.conectorDerecho}}" alt="" draggable="false">
+      <img class="mtrol-astrolabio__art" style="{{astrolabio.layout.marcoDerecho}}" src="{{astrolabio.assets.marcoDerecho}}" alt="" draggable="false">
+      <span class="mtrol-action-hud__handle" data-astrolabio-portrait style="{{astrolabio.layout.retrato}}" title="{{labels.dragHud}}" aria-label="{{labels.dragHud}}">
+        {{#if astrolabio.portrait}}<img src="{{astrolabio.portrait}}" alt="" draggable="false">{{/if}}
+      </span>
+      <img class="mtrol-astrolabio__art" style="{{astrolabio.layout.astrolabio}}" src="{{astrolabio.assets.astrolabio}}" alt="" draggable="false">
+      <img class="mtrol-astrolabio__art mtrol-astrolabio__medallion" style="{{astrolabio.layout.medallon}}" src="{{astrolabio.assets.medallon}}" alt="" draggable="false">
+      <div class="mtrol-astrolabio__bar" style="{{astrolabio.layout.hp}}" data-astrolabio-svg="hp" data-src="{{astrolabio.assets.barraHp}}" data-bar-transform="{{astrolabio.hp.transform}}" aria-hidden="true"></div>
+      <span class="mtrol-astrolabio__val mtrol-astrolabio__val--hp" style="{{astrolabio.layout.valHp}}" role="img" aria-label="{{astrolabio.hp.ariaText}}">{{astrolabio.hp.text}}</span>
+      <div class="mtrol-astrolabio__bar" style="{{astrolabio.layout.mp}}" data-astrolabio-svg="mp" data-src="{{astrolabio.assets.barraMp}}" data-bar-transform="{{astrolabio.mp.transform}}" aria-hidden="true"></div>
+      <span class="mtrol-astrolabio__val mtrol-astrolabio__val--mp" style="{{astrolabio.layout.valMp}}" role="img" aria-label="{{astrolabio.mp.ariaText}}">{{astrolabio.mp.text}}</span>
+      <img class="mtrol-astrolabio__art" style="{{astrolabio.layout.soporte}}" src="{{astrolabio.assets.soporte}}" alt="" draggable="false">
+      {{#if astrolabio.hasGem}}<img class="mtrol-astrolabio__art" style="{{astrolabio.layout.gema}}" src="{{astrolabio.assets.gema}}" alt="" draggable="false">{{/if}}
+
+      <nav class="mtrol-astrolabio__tabs" aria-label="{{labels.banks}}">
+        {{#each banks}}
+          <button type="button" class="mtrol-astrolabio__tab mtrol-action-hud__bank {{#if active}}is-active{{/if}}" style="{{tabStyle}}" data-action="selectBank" data-bank-index="{{index}}" aria-pressed="{{active}}" title="{{label}}" aria-label="{{ariaLabel}}">
+            {{#if tabIcon}}<img src="{{tabIcon}}" alt="" width="33" height="33" draggable="false">{{/if}}<span class="mtrol-astrolabio__tab-label">{{label}}</span>
+          </button>
+        {{/each}}
+      </nav>
+
+      <ol class="mtrol-action-hud__slots" aria-label="{{labels.slots}}">
+        {{!-- Ranura: icono recortado con el polígono de .action, UNA superposición (vacío «+», enfriamiento con
+             arco y contador reales, o candado), marco y placa de tecla a y −10. Todo texto entra escapado. --}}
+        {{#each slots}}
+          <li class="mtrol-action-hud__slot mtrol-astrolabio__slot {{#if empty}}is-empty{{else}}is-{{category}} {{#if inert}}is-inert{{/if}} {{#unless available}}is-unavailable{{/unless}} {{#if armed}}is-armed{{/if}}{{/if}} is-overlay-{{astro.overlay}}"
+              style="{{style}}" data-slot-index="{{index}}" data-empty="{{empty}}" {{#unless empty}}draggable="true"{{/unless}}>
+            <button type="button" class="mtrol-action-hud__slot-button" data-action="activateSlot"
+                    aria-label="{{astro.stateAriaLabel}}" {{#unless empty}}aria-describedby="mtrol-action-hud-tooltip"{{/unless}}
+                    {{#if inert}}aria-disabled="true"{{/if}}{{#if armed}} aria-pressed="true"{{/if}}>
+              {{#if empty}}
+                <img class="mtrol-astrolabio__action" src="{{@root.astrolabio.assets.fondoVacio}}" alt="" draggable="false">
+                <img class="mtrol-astrolabio__overlay mtrol-astrolabio__overlay--empty" src="{{@root.astrolabio.assets.equipar}}" alt="" width="32" height="32" draggable="false">
+              {{else}}
+                <img class="mtrol-astrolabio__action" src="{{img}}" alt="" draggable="false">
+                {{#if astro.isCooldown}}
+                  <span class="mtrol-astrolabio__overlay mtrol-astrolabio__cooldown" data-astrolabio-svg="cooldown" data-src="{{@root.astrolabio.assets.enfriamiento}}" data-arc="{{astro.arc}}" aria-hidden="true"></span>
+                  <b class="mtrol-astrolabio__counter" aria-hidden="true">{{astro.counter}}</b>
+                {{else if astro.isLock}}
+                  <img class="mtrol-astrolabio__overlay mtrol-astrolabio__lock" src="{{@root.astrolabio.assets.bloqueo}}" alt="" draggable="false">
+                {{/if}}
+              {{/if}}
+              <img class="mtrol-astrolabio__frame-art" src="{{@root.astrolabio.assets.marcoHabilidad}}" alt="" draggable="false">
+              <span class="mtrol-action-hud__key mtrol-astrolabio__key" aria-hidden="true">{{keyLabel}}</span>
+            </button>
+            {{#if @root.configMode}}{{#unless empty}}
+              <button type="button" class="mtrol-action-hud__slot-clear" data-action="clearSlot" title="{{@root.labels.clearSlot}}" aria-label="{{@root.labels.clearSlot}}"><i class="fas fa-times" aria-hidden="true"></i></button>
+            {{/unless}}{{/if}}
+          </li>
+        {{/each}}
+      </ol>
+
+      <button type="button" class="mtrol-astrolabio__control mtrol-action-hud__tool {{#if configMode}}is-active{{/if}}" style="{{astrolabio.layout.ajustes}}" data-action="toggleConfig" aria-pressed="{{configMode}}" aria-expanded="{{configMode}}" aria-controls="mtrol-action-hud-config" title="{{labels.configure}}" aria-label="{{labels.configure}}">
+        <img src="{{astrolabio.assets.configuracion}}" alt="" width="26" height="26" draggable="false">
+      </button>
+      <button type="button" class="mtrol-astrolabio__control mtrol-action-hud__tool" style="{{astrolabio.layout.visibilidad}}" data-action="hideHud" title="{{labels.hide}}" aria-label="{{labels.hide}}">
+        <img src="{{astrolabio.assets.visibilidad}}" alt="" width="26" height="26" draggable="false">
+      </button>
+    </div>
+  </div>
 
   {{#if configMode}}
-  <section class="mtrol-action-hud__config">
+  <section class="mtrol-action-hud__config" id="mtrol-action-hud-config" aria-label="{{labels.configure}}">
+    <button type="button" class="mtrol-action-hud__config-close" data-action="toggleConfig" title="{{labels.closeConfig}}" aria-label="{{labels.closeConfig}}"><i class="fas fa-times" aria-hidden="true"></i></button>
     <div class="mtrol-action-hud__config-row">
       {{#each banks}}
-        <label>{{configLabel}} <input type="text" maxlength="24" value="{{label}}" data-bank-label="{{index}}"></label>
+        <label>{{configLabel}} <input type="text" maxlength="24" value="{{editLabel}}" placeholder="{{label}}" data-bank-label="{{index}}"></label>
+        <button type="button" class="mtrol-action-hud__reset-label" data-action="resetBankLabel" data-bank-index="{{index}}" title="{{resetLabel}}" aria-label="{{resetLabel}}"{{#unless isCustom}} disabled{{/unless}}><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
       {{/each}}
       <label>{{labels.theme}}
         <select data-hud-theme>
@@ -69,5 +102,10 @@
     </div>
   </section>
   {{/if}}
+  {{else}}
+  <header class="mtrol-action-hud__bar">
+    <span class="mtrol-action-hud__actor is-empty">{{emptyLabel}}</span>
+    <button type="button" class="mtrol-action-hud__tool" data-action="hideHud" title="{{labels.hide}}" aria-label="{{labels.hide}}"><i class="fas fa-eye-slash" aria-hidden="true"></i></button>
+  </header>
   {{/if}}
 </div>

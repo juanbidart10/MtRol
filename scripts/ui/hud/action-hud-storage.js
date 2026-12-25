@@ -4,7 +4,8 @@
 // - Activación y posición: settings de alcance "user" (o "client" si el núcleo no lo ofrece).
 import {
   isValidDocumentId,
-  normalizeActionHudConfig
+  normalizeActionHudConfig,
+  persistedBankLabel
 } from "./action-hud-model.js";
 
 import {
@@ -41,7 +42,7 @@ export async function writeActionHudActorConfig(user, actorId, config, {
     version: normalized.version,
     activeBank: normalized.activeBank,
     theme: normalized.theme,
-    banks: normalized.banks.map(bank => ({ label: bank.label, slots: bank.slots.map(slot => slot ? { ...slot } : null) }))
+    banks: normalized.banks.map(bank => ({ label: persistedBankLabel(bank), slots: bank.slots.map(slot => slot ? { ...slot } : null) }))
   };
   await user.setFlag(ACTION_HUD_FLAG_SCOPE, actionHudActorFlagKey(actorId), plain);
   return normalized;
