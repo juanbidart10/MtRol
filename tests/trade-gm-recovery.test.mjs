@@ -831,9 +831,11 @@ test("T12: la acción espera el pase en curso, y un pase que llega durante la ac
   const session = await afterCheckpoint(CREDIT_A);
   const order = await request(session);
   const hold = gate();
-  onActorWrite = () => hold.promise;
+  const started = gate();
+  onActorWrite = () => { started.open(); return hold.promise; };
   const action = dispatchTradeRecoveryLocal(order);
-  for (let turn = 0; turn < 20; turn += 1) await tick();
+  // Espera el efecto, no una cantidad de turnos; si la acción termina antes, falla enseguida.
+  await Promise.race([started.promise, action]);
   assert.equal(actorWrites.length, 1);
   const lastRun = persisted.recovery.lastRunAt;
   let passed = false;
@@ -932,6 +934,7 @@ test("T16: personaje u objeto ausente: la ventana lo informa en lugar de fallar"
 test("T17: el informe sólo lleva los campos permitidos", async () => {
   const session = await afterCheckpoint(CREDIT_A);
   const secret = "SEÑUELO";
+  game.system = { version: "1.4.5-prueba", description: secret };
   actorA.items.get("potion").system.descripcion = secret;
   actorA.items.get("potion").flags.otro = secret;
   addItem(actorA, secret, 1);
@@ -942,9 +945,10 @@ test("T17: el informe sólo lleva los campos permitidos", async () => {
   const text = JSON.stringify(report);
   assert.equal(text.includes(secret), false);
   for (const userId of [playerA.id, playerB.id, gmA.id]) assert.equal(text.includes(`"${userId}"`), false);
-  assert.deepEqual(Object.keys(report), ["report", "schemaVersion", "generatedAt", "sessionId", "executionId", "state", "revision",
+  assert.deepEqual(Object.keys(report), ["report", "schemaVersion", "systemVersion", "generatedAt", "sessionId", "executionId", "state", "revision",
     "verdict", "detail", "discrepancy", "review", "participants", "items", "credits", "receipt", "reservations"]);
   assert.deepEqual(report.items.map(({ agreed, before, now }) => [agreed, before, now]), [[3, 10, 10], [20, 20, 20]]);
+  assert.equal(report.systemVersion, "1.4.5-prueba", "§6: el informe dice con qué versión se generó");
 });
 
 test("T18 (GMR-H1): en RECOVERY_REQUIRED el monitor no ofrece cancelar y dice adónde ir", async () => {
@@ -958,10 +962,11 @@ test("T20: diferencia registrada y luego corregida: se ven antes, diferencia y a
   const session = await reverted();
   setQuantity(actorA, "potion", 7);
   await A.recoverTradeTransactionsAuthoritative();
+  assert.equal((await view(session)).items[0].wrong, true);
   setQuantity(actorA, "potion", 10);
   const current = await assertNoAction(session);
   const [item] = current.items;
-  assert.deepEqual([item.beforeText, item.nowText], ["10", "10"]);
+  assert.deepEqual([item.beforeText, item.nowText, item.wrong], ["10", "10", false], "lo repuesto no se marca como distinto ahora");
   assert.match(current.discrepancy.text, /encontró 7/);
   assert.ok(current.discrepancy.at > 0);
 });
