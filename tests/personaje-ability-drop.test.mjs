@@ -79,6 +79,9 @@ async function serve(message, senderId) {
   return { action: "mtrolSocketResponse", requestId: message.requestId, targetUserId: senderId, ...reply };
 }
 
+/** Un rechazo local no espera al Primary: si queda pendiente, el pedido salió igual. */
+const withoutWaiting = promise => Promise.race([promise, flush().then(() => { throw new Error("el pedido salió igual"); })]);
+
 test.beforeEach(() => {
   Object.assign(gm, { isGM: true, active: true });
   Object.assign(secondGM, { isGM: true, active: true });
@@ -234,6 +237,50 @@ for (const [name, item] of [["competencia de catálogo", () => magic()], ["habil
     assert.equal(actor.writes.length, 0);
   });
 }
+
+for (const [name, item] of [["competencia de catálogo", () => magic()], ["habilidad común", () => makeItem()],
+  ["objeto", () => makeItem({ type: "objeto", system: { tipoObjeto: "arma" } })]]) {
+  test(`el usuario se reemplaza por otro documento sin rol GM durante la espera (${name}): cero escrituras`, async t => {
+    const actor = makeActor();
+    t.after(() => { game.users[0] = gm; });
+    t.mock.method(Item.implementation, "fromDropData", async () => {
+      game.user = game.users[0] = { ...gm, isGM: false };
+      return item();
+    });
+    await assert.rejects(withoutWaiting(importDroppedItem(actor, {})), /GM/);
+    assert.equal(actor.writes.length, 0);
+  });
+
+  test(`se pierde el permiso sobre el personaje durante la espera (${name}): cero escrituras`, async t => {
+    const actor = makeActor();
+    let allowed = true;
+    actor.canUserModify = (user, action) => { assert.equal(action, "update"); return user.id === gm.id && allowed; };
+    t.mock.method(Item.implementation, "fromDropData", async () => { allowed = false; return item(); });
+    await assert.rejects(importDroppedItem(actor, {}), error => /permiso/.test(error.userMessage));
+    assert.equal(actor.writes.length, 0);
+    allowed = true;
+    t.mock.restoreAll();
+    assert.equal((await drop(item(), actor)).actor.writes.length, 1, "con el permiso vigente sí entra");
+  });
+}
+
+test("en el Primary, el permiso perdido por quien pide o por quien escribe frena la copia", async () => {
+  const actor = makeActor();
+  dropped = magic();
+  game.user = secondGM;
+  const remote = importDroppedItem(actor, { type: "Item", uuid: "Item.source" }).catch(error => error);
+  await flush();
+  game.user = gm;
+  for (const denied of [secondGM.id, gm.id]) {
+    actor.canUserModify = user => user.id !== denied;
+    assert.equal((await serve(sent[0], secondGM.id)).reasonCode, "COMPETENCE_IMPORT_FORBIDDEN", denied);
+  }
+  assert.equal(actor.writes.length, 0);
+  const response = await serve(sent[0], player.id);
+  game.user = secondGM;
+  handleSocketResponse({ ...response, targetUserId: secondGM.id });
+  assert.ok((await remote) instanceof Error);
+});
 
 test("el Primary revalida a quien pide y su propia primacía antes de crear", async t => {
   const actor = makeActor();
