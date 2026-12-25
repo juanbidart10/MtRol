@@ -1450,9 +1450,23 @@ test("H5-R7-05: pausada, la sesión conserva el aviso en cada pase", async () =>
   assertRetained(session, "PAUSED");
 });
 
-test("H5-R7-06: salida legítima: reconfirmar la misma revisión termina el intercambio una sola vez", async () => {
-  const session = await interruptedBegin();
-  await handleTradeUserConnection(playerA, false);
+// Mismo Primary: falla la segunda escritura y no hay relevo ni pase que avise.
+async function beginWithFailedWrite() {
+  const session = await negotiateReadyForLastConfirm();
+  const write = game.settings.set;
+  game.settings.set = async (...args) => {
+    if (Object.values(persisted.reservations).some(record => record.state === "COMMITTING")) throw new Error("sin conexión");
+    return write(...args);
+  };
+  try { await assert.rejects(lastConfirm(session), /sin conexión/); } finally { game.settings.set = write; }
+  assert.deepEqual(persisted.recovery.requiredTradeIds, []);
+  return session;
+}
+
+test("H5-R7-06: sin relevo, el rechazo registra el aviso y reconfirmar la misma revisión termina una sola vez", async () => {
+  const session = await beginWithFailedWrite();
+  assert.deepEqual(await handleTradeUserConnection(playerA, false), []);
+  assertRetained(session);
   const completed = await A.confirmTradeSessionAuthoritative({
     sessionId: session.id, participantKey: "participantA", revision: session.revision, operationId: "r7-again"
   }, { requestingUserId: playerA.id });
@@ -1460,6 +1474,13 @@ test("H5-R7-06: salida legítima: reconfirmar la misma revisión termina el inte
   assertExactTransfer();
   assert.ok(Object.values(persisted.reservations).every(record => record.state === "COMMITTED"));
   assert.deepEqual([persisted.sessions, persisted.recovery.reviews, persisted.recovery.requiredTradeIds], [{}, {}, []]);
+});
+
+test("H5-R7-06b: tras un relevo los Items quedan en cuarentena (G0): reconfirmar se rechaza sin mover nada", async () => {
+  const session = await interruptedBegin();
+  await assert.rejects(lastConfirm(session), REFUSED);
+  assertRetained(session);
+  assert.equal(persisted.recovery.reviews[session.id].detail.field, "quarantine");
 });
 
 test("H5-R7-07: si al reconfirmar la validación previa falla, se informa ese motivo y todo sigue retenido", async () => {

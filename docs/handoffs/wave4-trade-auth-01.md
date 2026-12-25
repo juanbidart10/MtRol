@@ -2,12 +2,19 @@
 
 ```
 TASK: TRADE-AUTH-01
-REVISION: R6
+REVISION: R7
 RIESGO: CRÍTICO (autoridad y persistencia)
 BASE_SHA: develop 1863e64
-HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; HEAD R4: e35f851; RED R5: 36452a2; GREEN R5: 5ce9ecd; HEAD R5: af8cb42; RED R6: 6e65397; GREEN R6: ver PR)
+HEAD_SHA: ver PR (R1: 74d6483; RED R2: 8a8ee54; GREEN R2: 02972ec; HEAD R2: 626f845; RED R3: dad5192; HEAD R3: 1b85c2a; RED R4: 8d8bb36; HEAD R4: e35f851; RED R5: 36452a2; GREEN R5: 5ce9ecd; HEAD R5: af8cb42; RED R6: 6e65397; HEAD R6: 8c5a455; RED R7: c3023f2; GREEN R7: ver PR)
 STATUS: TRADE-AUTH-01_READY_FOR_QA (QA focalizada; no integrar antes)
 ```
+
+DELTA R7 (sobre 8c5a455) · desvío U1 de la certificación en Foundry
+- Iniciar el intercambio son dos escrituras: reservas a COMMITTING y sesión a EXECUTING. Con un corte entre ambas la sesión seguía READY, y una desconexión, una cancelación o un borrado la cerraban: las reservas quedaban huérfanas y el aviso se perdía.
+- `findBegunExecution` detecta esa situación en las reservas. El store rechaza con `TRADE_RESERVATION_MISMATCH` todo cierre sin ejecución (`cancelSession`, `cancelSessionByGM`, `finishForLifecycle`, `invalidateSession`) y todo cambio de revisión (`setOffer`, `invalidateOfferEntry`). El rechazo deja la revisión registrada en el acto. No cambia sesión, reservas ni Items.
+- El pase conserva el aviso con motivo y detalle, también si la sesión está pausada.
+- `beginExecution` sólo retoma un inicio a medias si las reservas son de esa ejecución y nada las contradice. Sin relevo, reconfirmar la misma revisión termina el intercambio una vez.
+- LÍMITE: tras un relevo la hidratación pone esos Items en cuarentena (regla G0, sin cambios), así que reconfirmar se rechaza y el comercio queda retenido sin salida propia. La ventana de comercio tampoco ofrece reconfirmar cuando ambos ya confirmaron.
 
 DELTA R6 (sobre af8cb42) · dictamen de Codex sobre R5
 - P1-H5-07, variante: con un origen repetido y otro omitido, el largo coincidía y nadie comprobaba el omitido. Ahora la oferta, la línea de base y el plan deben nombrar los mismos Items, uno a uno. Vale antes de cualquier salida (completada, sin efectos o reanudable) y también sin plan, donde la línea de base es la única lista de orígenes.
@@ -50,6 +57,7 @@ CAMBIOS NECESARIOS PARA LA RECUPERACIÓN (revisar con atención)
 - Antes, un relevo no disparaba el recovery Trade: sólo corría al recargar.
 
 TESTS
+- R7: 15 casos nuevos (176 en total); 14 fallan con el código de R6. El otro es el control sin intercambio iniciado.
 - R6: 25 casos nuevos (161 en total); 19 fallan con el código de R5. Los otros 6 repiten la línea de base con plan, que R5 ya retenía.
 - R5: 23 casos nuevos (136 en total). Los 24 casos R4-06 y R4-06c exigían que el rechazo directo no escribiera nada; ahora exigen que sólo registre la revisión.
 - R4: 56 casos nuevos en `tests/trade-auth-h5.test.mjs` (113 en total): estado x receipt x identidad x plan x inventario x camino. En el RED fallan 52, dos de ellos de R3 (R3-04b EXECUTING exige ahora RECOVERY_REQUIRED). `trade-offer-capacity-adoption-2b-r3` cerraba dos ejecuciones sin receipt; ahora lo persiste y además prueba el rechazo.

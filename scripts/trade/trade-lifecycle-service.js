@@ -17,7 +17,7 @@ import {
   tradeMovementLocks
 } from "./trade-proximity-service.js";
 
-import { findSourceShortfall } from "./trade-execution-correspondence.js";
+import { findSourceShortfall, TRADE_RESERVATION_MISMATCH } from "./trade-execution-correspondence.js";
 import { tradeAuditService } from "./trade-audit-service.js";
 import { logger } from "../utils/logger.js";
 
@@ -42,8 +42,22 @@ function sessionForActor(actorUuid) {
   return sessionId ? tradeSessionStore.getSession(sessionId) : null;
 }
 
+// R7 (U1): el store rechaza cerrar o renegociar un intercambio ya iniciado y
+// deja la revisión registrada. Para estos hooks no es una falla: queda retenido.
+async function unlessBegun(session, order) {
+  try {
+    return await order;
+  } catch (error) {
+    if (error.reasonCode !== TRADE_RESERVATION_MISMATCH) throw error;
+    logger.warn("RECOVERY", "trade session kept for review: its execution had begun", {
+      tradeId: session.id, status: session.state, transactionId: error.executionId ?? null, detail: error.detail
+    });
+    return null;
+  }
+}
+
 async function invalidateOfferedItem(session, participantKey, offer, reason) {
-  const updated = await tradeSessionStore.invalidateOfferEntry({
+  const updated = await unlessBegun(session, tradeSessionStore.invalidateOfferEntry({
     sessionId: session.id,
     authorityUserId: game.user.id,
     participantKey,
@@ -51,7 +65,8 @@ async function invalidateOfferedItem(session, participantKey, offer, reason) {
     itemId: offer.itemId,
     reason,
     operationId: `external-${session.id}-${session.revision}-${offer.itemId}-${reason}`
-  });
+  }));
+  if (!updated) return null;
   publishTradeSession(updated, { reason: "offer-entry-invalidated" });
   tradeAuditService.recordEvent(updated, "externalMutation", {
     participantKey,
@@ -105,13 +120,14 @@ export async function handleTradeItemMutation(item, {
 
 async function finishLifecycleSession(session, state, reason, operationId) {
   if (!session || session.state === "EXECUTING") return null;
-  const terminal = await tradeSessionStore.finishForLifecycle({
+  const terminal = await unlessBegun(session, tradeSessionStore.finishForLifecycle({
     sessionId: session.id,
     authorityUserId: game.user.id,
     state,
     reason,
     operationId
-  });
+  }));
+  if (!terminal) return null;
   tradeMovementLocks.releaseSession(terminal.id);
   publishTradeSession(terminal, { reason });
   tradeAuditService.recordEvent(terminal,

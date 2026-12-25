@@ -111,6 +111,22 @@ export function assertExecutionCorrespondence(runtime, options) {
   throw error;
 }
 
+// R7 (U1): iniciar el intercambio son dos escrituras, primero las reservas y
+// después la sesión. Si se corta entre ambas, la sesión parece no haber empezado
+// pero su capacidad ya es de la ejecución. Devuelve null o el rechazo que
+// corresponde a cualquier orden que la cierre o cambie su revisión.
+export function findBegunExecution(reservations, sessionId) {
+  const record = Array.from(reservations).find(({ domain, state, evidence }) =>
+    domain === "trade" && evidence?.sessionId === sessionId && !["RESERVED", "RELEASED"].includes(state));
+  if (!record) return null;
+  const error = new Error("El estado durable de las reservas indica que el intercambio ya había empezado; requiere revisión.");
+  return Object.assign(error, {
+    reasonCode: TRADE_RESERVATION_MISMATCH,
+    detail: mismatch("state", "RESERVED", record.state, record.operationId),
+    executionId: record.evidence.executionId ?? null
+  });
+}
+
 // R4 (P1-H5-05/06): frontera terminal. Única definición de qué demuestra lo
 // durable sobre una ejecución; la usan el recovery y el store, y se vuelve a
 // evaluar en cada escritura que cierra la sesión o sus reservas.
