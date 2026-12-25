@@ -89,7 +89,12 @@
         "SpecialRoute": "Runs as {label}"
       },
       "Warn": {
+        "DharmaCancelledIdentity": "The armed Dharma was cancelled: the character, user or permission changed, or the HUD was hidden. Nothing was executed.",
+        "DharmaPreviousCancelled": "The previous Dharma action was cancelled; this activation was not executed. Activate it again if you want it.",
         "DharmaBusy": "A HUD Dharma use is already in progress. Finish or cancel the open selector before arming another.",
+        "LayoutDrift": "The HUD position changed in another session ({field}). It was moved back to the saved position: drag again to move it.",
+        "LayoutLockedRemotely": "The HUD was locked in another session. The drag was cancelled without saving.",
+        "LayoutWriteFailed": "The HUD position could not be saved. The saved position was restored.",
         "DharmaNotEligible": "This action does not support Dharma: the sheet does not offer “Burn Dharma” for it or it has no eligible initial dice.",
         "SheetNoDharma": "This character's sheet does not expose Dharma preparation.",
         "NoCombat": "There is no active combat.",
@@ -142,10 +147,13 @@
         "Bank3": "MT Action HUD | Bank 3",
         "PrevBank": "MT Action HUD | Previous bank",
         "NextBank": "MT Action HUD | Next bank",
-        "Toggle": "MT Action HUD | Show or hide"
+        "Toggle": "MT Action HUD | Show or hide",
+        "Settings": "MT Action HUD: open or close settings"
       },
       "UI": {
         "DragHud": "Drag HUD",
+        "NoShortcut": "no shortcut",
+        "DragHudKeyboard": "Move HUD: arrow keys to move (Shift = fine step), Enter to save, Escape to cancel",
         "Banks": "Banks",
         "PrevBank": "Previous bank",
         "NextBank": "Next bank",
