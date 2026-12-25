@@ -282,11 +282,16 @@ const domain = () => structuredClone({
   sessions: persisted.sessions, reservations: persisted.reservations, recovery: persisted.recovery, trade: receiptOf(),
   items: [actorA, actorB].map(actor => actor.items.map(item => [item.id, item.system.cantidad]))
 });
+// Con una baja completa pendiente la sesión no cambia de estado: pasarla a
+// RECOVERY_REQUIRED haría imposible terminarla (GMR-R3, CGMR-P1-01).
 function assertHeld(session, result) {
+  const { checkpoints, prepared: { plan } } = receiptOf();
+  const pending = plan.entries.some(({ entryKey, remainingQuantity }) => remainingQuantity === 0 && !checkpoints[`debit:${entryKey}`]);
   assert.equal(result.outcome, "held");
-  assert.equal(result.state, "RECOVERY_REQUIRED");
-  assert.equal(persisted.sessions[session.id].state, "RECOVERY_REQUIRED");
-  assert.deepEqual(states(), ["RECOVERY_REQUIRED"]);
+  assert.equal(result.state, pending ? "EXECUTING" : "RECOVERY_REQUIRED");
+  assert.equal(persisted.sessions[session.id].state, result.state);
+  assert.deepEqual([...new Set(states())], [pending ? "COMMITTING" : "RECOVERY_REQUIRED"]);
+  assert.ok(persisted.recovery.reviews[session.id], "sigue a la vista del GM");
 }
 async function assertNoAction(session, field = null) {
   const current = await view(session);
@@ -669,6 +674,88 @@ test("T09d: cambio externo entre el débito y su checkpoint: no se confirma el c
   assert.equal(actorWrites.length, 1);
   await assertNoAction(session, "debit");
 });
+
+// CGMR-P1-01: el débito propio, releído y correcto, no es un cambio ajeno
+// aunque todavía no tenga checkpoint.
+async function reloadAndPass() {
+  await reload();
+  await A.recoverTradeTransactionsAuthoritative();
+}
+function failWrites(applied, count = 1) {
+  const write = game.settings.set;
+  let failed = 0;
+  game.settings.set = async (...args) => {
+    if (failed < count && applied()) { failed += 1; throw new Error("sin conexión"); }
+    return write(...args);
+  };
+  return () => { game.settings.set = write; return failed; };
+}
+const potionDebited = () => quantityOf(actorA, "potion") === 7;
+const coinDebited = () => quantityOf(actorB, "coin") === 0;
+for (const [name, start, applied, quantityB] of [
+  ["parcial, con una entrega completa pendiente", CREDIT_B, potionDebited],
+  ["parcial, sin entregas completas", CREDIT_B, potionDebited, 5],
+  ["completo", DEBIT_A, coinDebited]
+]) {
+  for (const count of [1, 2]) {
+    test(`T09e: débito propio ${name}: falla ${count === 1 ? "su checkpoint" : "también el registro de la compensación"} y conserva la salida`, async () => {
+      const session = await afterCheckpoint(start, { quantityB });
+      const order = await request(session);
+      const restore = failWrites(applied, count);
+      let result;
+      try { result = await dispatchTradeRecoveryLocal(order); } finally { assert.equal(restore(), count); }
+      assert.equal(result.outcome, "held");
+      assert.equal(result.state, "EXECUTING");
+      assert.equal(persisted.sessions[session.id].execution.discrepancy, undefined, "nadie ajeno cambió nada");
+      assert.equal(actorWrites.some(entry => entry.rollback), count === 1, "sin registro no se compensa");
+      await reloadAndPass();
+      assert.deepEqual(persisted.sessions, {});
+      assert.ok(states().every(state => state === "COMMITTED"));
+      if (quantityB) {
+        assert.deepEqual([["potion", actorA], ["potion", actorB], ["coin", actorA], ["coin", actorB]]
+          .map(([item, actor]) => quantityOf(actor, item)), [7, 3, 5, 15]);
+      } else assertExactTransfer();
+    });
+  }
+}
+
+test("T09f: falla el checkpoint del débito propio y a la vez otro cambia el origen: retenido, sin compensar", async () => {
+  const session = await afterCheckpoint(CREDIT_B);
+  const order = await request(session);
+  const restore = failWrites(() => {
+    if (!potionDebited()) return false;
+    setQuantity(actorA, "potion", 5);
+    return true;
+  });
+  let result;
+  try { result = await dispatchTradeRecoveryLocal(order); } finally { assert.equal(restore(), 1); }
+  assertHeld(session, result);
+  assert.equal(result.reasonCode, "TRADE_EVIDENCE_CHANGED");
+  assert.equal(quantityOf(actorA, "potion"), 5);
+  assert.equal(actorWrites.length, 1);
+  const { discrepancy } = persisted.sessions[session.id].execution;
+  assert.deepEqual([discrepancy.before, discrepancy.expected, discrepancy.actual], [10, 7, 5]);
+  await assertNoAction(session, "debit");
+});
+
+for (const [name, method, start] of [
+  ["parcial", "updateEmbeddedDocuments", CREDIT_B], ["completo", "deleteEmbeddedDocuments", DEBIT_A]
+]) {
+  test(`T09g: débito ${name} aplicado cuya respuesta se pierde: sin acción en la ventana, y el pase lo termina una vez`, async () => {
+    const session = await afterCheckpoint(start);
+    const order = await request(session);
+    const actor = name === "parcial" ? actorA : actorB;
+    const original = actor[method];
+    actor[method] = async (...args) => { await original(...args); throw new Error("se perdió la respuesta"); };
+    const result = await dispatchTradeRecoveryLocal(order);
+    actor[method] = original;
+    assertHeld(session, result);
+    await assertNoAction(session, "debit");
+    await reloadAndPass();
+    assert.deepEqual(persisted.sessions, {});
+    assertExactTransfer();
+  });
+}
 
 // ------------------------------------------------------------- T10–T15 concurrencia
 test("T10: doble click: un solo cierre y la misma respuesta; con otro operationId, ya cerrado", async () => {
