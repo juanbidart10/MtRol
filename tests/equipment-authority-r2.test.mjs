@@ -411,13 +411,19 @@ test("R2 D02 dos Owners concurrentes se serializan en el GM leyendo el estado vi
   ]);
 
   assert.deepEqual(results, [true, true]);
-  assert.equal(actor.system.equipamiento.cabeza, helmetB.id);
-  assert.equal(helmetA.system.equipado, false);
-  assert.equal(helmetB.system.equipado, true);
   assertConsistent(actor);
   assertNotInterleaved(actor);
   assert.deepEqual(actor.log.map(entry => entry.kind), ["slots", "flags", "slots", "flags"]);
-  assert.deepEqual(world.dispatched.map(entry => entry.requestingUserId), ["owner", "owner2"]);
+  // Qué pedido toma primero la exclusión del Actor no está definido. Sí lo está
+  // que cada uno se aplique una vez, que gane el último y que el otro quede desequipado.
+  const applied = actor.log.filter(entry => entry.kind === "slots")
+    .map(entry => entry.changes["system.equipamiento.cabeza"]);
+  assert.deepEqual([...applied].sort(), [helmetA.id, helmetB.id]);
+  const [replaced, winner] = applied[1] === helmetB.id ? [helmetA, helmetB] : [helmetB, helmetA];
+  assert.equal(actor.system.equipamiento.cabeza, winner.id);
+  assert.equal(winner.system.equipado, true);
+  assert.equal(replaced.system.equipado, false);
+  assert.deepEqual(world.dispatched.map(entry => entry.requestingUserId).sort(), ["owner", "owner2"]);
   assert.ok(receipts(actor).every(receipt => receipt.status === "completed"));
 });
 
