@@ -904,7 +904,7 @@ export async function getTradeRecoveryReport(sessionId, { requestingUserId = gam
   requireGMReader(requestingUserId);
   const review = await readTradeReview(sessionId);
   if (!review.session) throw rejected("TRADE_SESSION_ALREADY_CLOSED", "El comercio ya no está en revisión.");
-  return buildTradeRecoveryReport(review);
+  return buildTradeRecoveryReport({ ...review, systemVersion: globalThis.game?.system?.version ?? null });
 }
 
 /** Una acción por vez en cada época, y nunca a la par de un pase de recovery. */

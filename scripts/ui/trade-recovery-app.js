@@ -128,6 +128,8 @@ export class MtrolTradeRecoveryApp extends ApplicationClass {
       const confirmed = await DialogV2.confirm({
         window: { title: view.action.label },
         content: `<p><strong>${escape(view.title)}</strong></p>${confirmation(view)}`,
+        yes: { label: view.action.label },
+        no: { label: "Volver" },
         modal: true
       });
       if (!confirmed) return;

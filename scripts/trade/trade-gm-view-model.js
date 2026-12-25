@@ -279,8 +279,9 @@ export function buildTradeRecoveryView({ session, runtime, diagnosis, primary = 
   const known = VERDICT_TEXT[diagnosis.verdict] ?? null;
   const explained = known ? null : describeRecoveryDetail(diagnosis.detail, items);
   const discrepancy = session.execution?.discrepancy ?? null;
-  const flagged = new Set([diagnosis.detail, discrepancy]
-    .filter(detail => ["debit", "credit"].includes(detail?.field)).map(detail => detail.operationId));
+  // Un débito se marca mientras la cantidad de ahora no sea la esperada; lo ya repuesto queda en la diferencia registrada.
+  const isWrong = item => [diagnosis.detail, discrepancy].some(detail => detail?.operationId === item.itemUuid &&
+    (detail.field === "credit" || (detail.field === "debit" && (item.now ?? 0) !== (detail.expected ?? 0))));
   return {
     closed: false,
     sessionId: session.id,
@@ -299,7 +300,7 @@ export function buildTradeRecoveryView({ session, runtime, diagnosis, primary = 
       ...item,
       beforeText: item.before === null ? "—" : String(item.before),
       nowText: quantityText(item.now),
-      wrong: flagged.has(item.itemUuid)
+      wrong: isWrong(item)
     })),
     receiptText: receiptText(diagnosis.receipt),
     reservationText: reservationText(diagnosis),
@@ -321,7 +322,7 @@ export function buildTradeRecoveryView({ session, runtime, diagnosis, primary = 
 }
 
 /** Informe por lista de campos permitidos: nada más sale del mundo. */
-export function buildTradeRecoveryReport({ session, runtime, diagnosis, now = Date.now() }) {
+export function buildTradeRecoveryReport({ session, runtime, diagnosis, systemVersion = null, now = Date.now() }) {
   const plainDetail = detail => detail && {
     field: detail.field ?? null, operationId: detail.operationId ?? null,
     before: detail.before ?? null, expected: detail.expected ?? null, actual: detail.actual ?? null, at: detail.at ?? null
@@ -330,6 +331,7 @@ export function buildTradeRecoveryReport({ session, runtime, diagnosis, now = Da
   return {
     report: "mtrol-trade-recovery",
     schemaVersion: 1,
+    systemVersion,
     generatedAt: now,
     sessionId: session.id,
     executionId: diagnosis.executionId,
