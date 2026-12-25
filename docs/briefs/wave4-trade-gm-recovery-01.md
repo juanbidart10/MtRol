@@ -165,6 +165,7 @@ El panel traduce `detail.field` a qué falta y qué puede hacer el GM. Muestra t
 | `receipt` | No hay receipt y la sesión ya pasó a revisión | No |
 | `receipt.*`, `result.*` | El receipt es de otra operación, sesión o revisión | No |
 | `reservation`, `state`, `quantity`, otros de reservas | Las reservas no describen esta ejecución | No |
+| `begin` | El inicio se cortó entre las reservas y la sesión, que sigue READY (#41 R7) | No |
 | `quarantine` | El Item está en cuarentena de capacidad | Cuando la cuarentena se resuelva por su propia vía |
 
 Dos límites que conviene tener presentes:
@@ -273,3 +274,4 @@ Lo que el código decide donde el contrato no llegaba, o donde hubo que apartars
 7. **Aviso.** El pase avisa una vez por comercio y lo guarda en `notifiedTradeIds`.
 8. **Archivos no previstos en §9:** `trade-gm-monitor-app.js` y su plantilla (enlace a la ventana) y `init.js` (registro del menú).
 9. **Composición con #21 y #24.** #21 agrega el checkpoint de intención `debit-dispatch:<entryKey>` antes de cada débito. Al integrar, el diagnóstico tiene que reconocerlo como checkpoint de la entrada, sin tratarlo como débito confirmado, y la evidencia se vuelve a comprobar después de escribirlo.
+10. **#41 R7.** Un comercio cuyo inicio se cortó queda retenido en READY o PAUSED, con revisión y sin receipt. La ventana lo muestra como `INSUFFICIENT` (`begin`), sin acción (T04e). El monitor todavía ofrece Cancelar en ese caso y el store lo rechaza con el motivo. Darle una salida es una decisión aparte.

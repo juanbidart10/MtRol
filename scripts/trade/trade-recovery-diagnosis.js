@@ -6,6 +6,7 @@ import { getItemQuantity } from "../items/item-invariants.js";
 import { canonicalizeReceiptPayload, getReceiptFromRuntime } from "../runtime/receipt-store.js";
 import {
   EXECUTION_RESERVATION_STATES,
+  findBegunExecution,
   findExecutionMismatch,
   findResidualEffect,
   terminalEvidence
@@ -46,9 +47,10 @@ function sourceItem(actor, { itemUuid, itemId }) {
 
 const transferMark = item => item.flags?.mtrol?.tradeTransfer ?? null;
 
+// Incluye una sesión que todavía figura READY: si el inicio se cortó entre las
+// reservas y la sesión, #41 la retiene con su revisión (R7).
 export function isTradeUnderReview(runtime, session) {
-  return session?.state === "RECOVERY_REQUIRED" ||
-    (session?.state === "EXECUTING" && Boolean(runtime?.recovery?.reviews?.[session.id]));
+  return session?.state === "RECOVERY_REQUIRED" || Boolean(session && runtime?.recovery?.reviews?.[session.id]);
 }
 
 // La lista sale de las sesiones: una revisión sin sesión viva no se muestra.
@@ -177,7 +179,11 @@ export function diagnoseTradeSession(runtime, { sessionId, actors }) {
   const insufficient = detail => conclude(RECOVERY_VERDICTS.insufficient, detail);
   if (!snapshot) return insufficient(difference("sessionId", sessionId, null));
   const { executionId, discrepancy } = snapshot.session;
-  if (!executionId) return insufficient(difference("executionId", null, null));
+  if (!executionId) {
+    const begun = findBegunExecution(snapshot.reservations.map(({ operationId, state, executionId: reservedFor }) =>
+      ({ domain: "trade", operationId, state, evidence: { sessionId, executionId: reservedFor } })), sessionId);
+    return insufficient(begun ? { ...begun.detail, field: "begin" } : difference("executionId", null, null));
+  }
 
   const { outcome, detail, expected, receipt } = terminalEvidence(runtime, { sessionId, executionId });
   if (!outcome) return insufficient(detail);

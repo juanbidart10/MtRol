@@ -206,6 +206,9 @@ export function describeRecoveryDetail(detail, items = []) {
   if (field === "outcome") {
     return { text: "El registro demuestra otro resultado que el pedido.", hint: "Reevaluar ofrece la acción que corresponde." };
   }
+  if (field === "begin") {
+    return { text: "El intercambio se cortó justo al empezar: sus reservas quedaron tomadas y el comercio no llegó a registrarlo.", hint: null };
+  }
   if (field === "quarantine") {
     return { text: `${name} está en cuarentena de reservas.`, hint: "Se puede reevaluar cuando esa cuarentena se resuelva." };
   }

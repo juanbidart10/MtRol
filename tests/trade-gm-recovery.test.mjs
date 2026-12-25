@@ -424,6 +424,27 @@ function assertNoTransferPending(session) {
   assert.deepEqual([quantityOf(actorA, "potion"), quantityOf(actorB, "coin")], [10, 20]);
 }
 
+test("T04e (#41 R7): un inicio cortado tras las reservas se lista y se explica, sin acción posible", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  onSet = value => {
+    if (Object.values(value.reservations).some(record => record.state === "COMMITTING")) relayToB();
+  };
+  assert.ok(STALE(await lastConfirm(session).then(() => null, error => error)));
+  onSet = null;
+  relayBackToA();
+  await A.reconcileTradeAuthority();
+  assert.equal(persisted.sessions[session.id].state, "READY");
+  assert.deepEqual(tradeClientApi.listReviews().map(entry => entry.sessionId), [session.id]);
+  const before = domain();
+  const current = await assertNoAction(session, "begin");
+  assert.match(current.verdictText, /se cortó justo al empezar/);
+  await assert.rejects(act(session), code("TRADE_EVIDENCE_INSUFFICIENT"));
+  assert.equal((await A.getTradeRecoveryReport(session.id)).detail.field, "begin");
+  assert.deepEqual(domain(), before);
+  assert.deepEqual(actorWrites, []);
+  assertNoTransfer();
+});
+
 for (const [name, count] of [["parcial", 3], ["total", 4]]) {
   test(`T04b: débito ${name} aplicado sin checkpoint: no se atribuye y no hay acción`, async () => {
     const session = await afterWrite(count);
