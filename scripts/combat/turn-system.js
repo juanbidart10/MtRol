@@ -26,6 +26,13 @@ import {
 export { getActionCooldownStatus as getItemCooldownStatus } from "../actions/action-cooldown-service.js";
 
 import {
+  assertActionUse,
+  getActionUseReason,
+  getContextualUse,
+  resolveActionUse
+} from "../actions/opposition-policy.js";
+
+import {
   getPrimaryActiveGM,
   isPrimaryActiveGM,
   requestPrimaryGM
@@ -402,9 +409,10 @@ async function setTurnResolutionState(combatant, value) {
 async function advanceCurrentTurnOnce(context, {
   reason = "completed-action",
   completionId = null,
-  authority = null
+  authority = null,
+  keepMarkIfSent = false
 } = {}) {
-  return advanceTurnOnce(context, { reason, completionId, authority });
+  return advanceTurnOnce(context, { reason, completionId, authority, keepMarkIfSent });
 }
 
 // R7: scope autoritativo de las rutas de movimiento. Heredado (`{ authority }` o
@@ -687,12 +695,21 @@ export async function startCombatantTurnAuthoritative(combatant, context = getTu
   return writeTurnState(combatant, state);
 }
 
-export function getActionGuard(actor, item = null, { kindOverride = null, actionAttemptId = null } = {}) {
+export function getActionGuard(actor, item = null, {
+  kindOverride = null, actionAttemptId = null, actionUse = {}
+} = {}) {
   const context = getTurnContext();
-  const kind = ["offensive", "movement"].includes(kindOverride)
+  // Uso del turno propio de una habilidad `by-use`; nulo si tiene consecuencia única.
+  const ownUse = item ? resolveActionUse({
+    item, use: actionUse.use ?? getContextualUse(kindOverride), useResolution: actionUse.useResolution
+  }) : null;
+  const kind = ownUse?.kind ?? (["offensive", "movement"].includes(kindOverride)
     ? kindOverride
-    : item ? classifyTurnAction(item) : "normal";
+    : item ? classifyTurnAction(item, actionUse) : "normal");
+  const unavailableUse = ownUse?.reasonCode === "ACTION_USE_NOT_AVAILABLE"
+    ? { allowed: false, kind, reason: getActionUseReason(item, ownUse), reactive: false } : null;
 
+  if (!context.combat && unavailableUse) return unavailableUse;
   if (!context.combat) return { allowed: true, kind, reason: null, reactive: false };
 
   const isActiveActor = context.actor?.uuid === actor?.uuid || context.actor?.id === actor?.id;
@@ -707,6 +724,8 @@ export function getActionGuard(actor, item = null, { kindOverride = null, action
       reactive: false
     };
   }
+
+  if (unavailableUse && !reactive) return unavailableUse;
 
   const cooldown = getItemCooldownStatus(item, context);
   if (!cooldown.available) {
@@ -772,7 +791,11 @@ export function getActionGuard(actor, item = null, { kindOverride = null, action
     return { allowed: false, kind, reason: "La acción de este turno ya fue consumida." };
   }
 
-  return { allowed: true, kind, reason: null, reactive: false };
+  // Con más de un uso posible la acción se ofrece, pero hay que elegir antes de ejecutar.
+  return {
+    allowed: true, kind, reason: null, reactive: false,
+    ...(ownUse?.reasonCode === "ACTION_USE_REQUIRED" ? { availableUses: ownUse.available } : {})
+  };
 }
 
 export const canAct = actor => getActionGuard(actor).allowed;
@@ -809,9 +832,12 @@ async function finalizeTurnUseAuthoritative({
   pendingResolutionIds = [],
   targetActorUuid = null,
   targetTokenUuid = null,
-  actionAttemptId = null
+  actionAttemptId = null,
+  actionUse = null
 } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  // Regla ya fijada por la autoridad; por socket sólo viaja el uso.
+  useResolution = undefined
 } = {}) {
   if (!game.user?.isGM) throw new Error("La operación de turno requiere autoridad GM.");
   const actor = await resolveActorByUuid(actorUuid);
@@ -833,12 +859,15 @@ async function finalizeTurnUseAuthoritative({
     }
   }
 
-  if (!kindOverride && item.system?.resolutionResult === "movement") {
+  const use = actionUse?.use ?? getContextualUse(kindOverride);
+  const ownUse = resolveActionUse({ item, use, useResolution });
+  if (!ownUse && !kindOverride && item.system?.resolutionResult === "movement") {
     kindOverride = "movement";
   }
 
-  const guard = getActionGuard(actor, item, { kindOverride, actionAttemptId });
+  const guard = getActionGuard(actor, item, { kindOverride, actionAttemptId, actionUse: { use, useResolution } });
   if (!guard.allowed) throw new Error(guard.reason);
+  if (!guard.reactive) assertActionUse(item, ownUse);
 
   const context = getTurnContext();
   await markActionCooldownUsed(item, context);
@@ -930,7 +959,8 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
   pendingResolutionIds = [],
   targetActorUuid = null,
   targetTokenUuid = null,
-  actionAttemptId = null
+  actionAttemptId = null,
+  actionUse = null
 } = {}) {
   if (!activeCombat()) return null;
   if (game.user?.isGM) {
@@ -943,8 +973,9 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
       pendingResolutionIds,
       targetActorUuid,
       targetTokenUuid,
-      actionAttemptId
-    });
+      actionAttemptId,
+      actionUse
+    }, { useResolution: actionUse?.useResolution });
   }
   const response = await requestPrimaryGM("mtrolFinalizeTurnUse", {
     actorUuid: actor.uuid,
@@ -959,7 +990,8 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
     pendingResolutionId,
     pendingResolutionIds,
     targetActorUuid,
-    targetTokenUuid
+    targetTokenUuid,
+    ...(actionUse?.use ? { actionUse: { use: actionUse.use } } : {})
   });
   if (!response.ok) throw new Error(response.error ?? "No se pudo registrar la acción del turno.");
   return response.result;
@@ -970,12 +1002,16 @@ async function completeResolvedTurnActionAuthoritative({
   resolutionId = null,
   completionId = null
 } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  combat = game.combat,
+  authority = null,
+  keepMarkIfSent = false
 } = {}) {
   if (!game.user?.isGM) throw new Error("Cerrar una acción requiere autoridad GM.");
+  const boundary = (label, write) => authority ? authoritativeWrite(authority, label, write) : write();
   const actor = await resolveActorByUuid(actorUuid);
   if (!actor || !userOwnsActor(actor, requestingUserId)) throw new Error("El usuario no controla al Actor.");
-  const context = getTurnContext();
+  const context = getTurnContext(combat);
   if (context.actor?.uuid !== actor.uuid && context.actor?.id !== actor.id) {
     return { advanced: false, duplicate: true, reason: "turn-already-changed" };
   }
@@ -1000,18 +1036,26 @@ async function completeResolvedTurnActionAuthoritative({
   }
   const remainingIds = pendingIds.filter(id => id !== String(resolutionId));
   if (remainingIds.length > 0) {
-    await setTurnResolutionState(context.combatant, { ...pending, ids: remainingIds });
+    await boundary("turnResolution:setFlag",
+      () => setTurnResolutionState(context.combatant, { ...pending, ids: remainingIds }));
     return { advanced: false, duplicate: false, pending: true, remainingIds };
   }
-  await setTurnResolutionState(context.combatant, null);
+  await boundary("turnResolution:setFlag", () => setTurnResolutionState(context.combatant, null));
   return advanceCurrentTurnOnce(context, {
     reason: "resolved-action",
-    completionId: completionId ?? resolutionId ?? `action:${actor.uuid}:${context.round}:${context.turn}`
+    completionId: completionId ?? resolutionId ?? `action:${actor.uuid}:${context.round}:${context.turn}`,
+    authority,
+    keepMarkIfSent
   });
 }
 
-export async function completeResolvedTurnAction(actor, options = {}) {
-  if (!actor || !activeCombat()) return null;
+// `internal` ({ authority, combat, keepMarkIfSent }) es del cierre por daño y
+// nunca viaja por socket: con autoridad, la operación ya corre en el Primary GM.
+export async function completeResolvedTurnAction(actor, options = {}, internal = {}) {
+  if (!actor || !activeCombat(internal.combat ?? game.combat)) return null;
+  if (internal.authority) {
+    return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options }, internal);
+  }
   if (game.user?.isGM && isPrimaryActiveGM()) {
     return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options });
   }
@@ -1761,8 +1805,10 @@ function emitSemanticEvent(name, context, combatant) {
 
 async function handleCombatTransition(combat, changes, options = {}) {
   if (!game.user?.isGM || !isPrimaryActiveGM()) return;
-  if (!("round" in changes) && !("turn" in changes) && !("active" in changes)) return;
-  const previous = options.mtrolPreviousCombat ?? {};
+  // Sólo ronda o turno abren un turno. Elegir otro Combat cambia `active` en los
+  // dos, y del que se deja Foundry no informa la posición previa.
+  if (!("round" in changes) && !("turn" in changes)) return;
+  const previous = options.mtrolPreviousCombat?.[combat.id] ?? {};
   const context = getTurnContext(combat);
   const oldTurn = Number(previous.turn ?? -1);
   const oldRound = Number(previous.round ?? 0);
@@ -1800,7 +1846,12 @@ export function registerMtrolTurnHooks() {
     Hooks.callAll("mtrolCombatCreated", { combat });
   });
   Hooks.on("preUpdateCombat", (combat, _changes, options) => {
-    options.mtrolPreviousCombat = { round: combat.round, turn: combat.turn };
+    // Una operación puede tocar varios Combat con el mismo `options`: cada uno
+    // guarda su posición previa por ID.
+    options.mtrolPreviousCombat = {
+      ...options.mtrolPreviousCombat,
+      [combat.id]: { round: combat.round, turn: combat.turn }
+    };
   });
   Hooks.on("updateCombat", (combat, changes, options) => {
     handleCombatTransition(combat, changes, options).catch(error =>

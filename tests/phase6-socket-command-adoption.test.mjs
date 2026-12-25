@@ -79,7 +79,8 @@ test("proyección localizada mantiene todos los campos legacy y descarta campos 
 test("registry niega autoridad/identidad ausente antes de tocar dominio", async () => {
   let calls = 0; const instance = registry();
   registerProgressionCommands(instance, {
-    spendAttribute: () => calls++, spendCompetence: () => calls++, grantAwakening: () => calls++
+    spendAttribute: () => calls++, spendCompetence: () => calls++, grantAwakening: () => calls++,
+    updateAwakeningSelection: () => calls++
   });
   registerActionCommands(instance, { createReady: () => calls++, executeDamage: () => calls++ });
   for (const command of instance.handlers.keys()) {
@@ -94,7 +95,8 @@ test("errores de ownership, snapshot y recovery se propagan sin serialización n
   let projections = 0;
   const reject = async () => { throw failure; };
   registerProgressionCommands(instance, {
-    spendAttribute: reject, spendCompetence: reject, grantAwakening: reject
+    spendAttribute: reject, spendCompetence: reject, grantAwakening: reject,
+    updateAwakeningSelection: reject
   });
   registerActionCommands(instance, { createReady: reject, executeDamage: reject, serialize: () => projections++, getPending: () => projections++ });
   for (const command of instance.handlers.keys()) await assert.rejects(instance.dispatch(envelope(command), context), error => error === failure);
@@ -105,7 +107,7 @@ test("registros son idempotentes y no sustituyen handlers instalados", () => {
   const instance = registry(); registerActionCommands(instance); registerProgressionCommands(instance);
   const definitions = [...instance.handlers.values()];
   registerActionCommands(instance); registerProgressionCommands(instance);
-  assert.equal(instance.handlers.size, 7); assert.deepEqual([...instance.handlers.values()], definitions);
+  assert.equal(instance.handlers.size, 8); assert.deepEqual([...instance.handlers.values()], definitions);
 });
 
 test("nombres de transporte existentes convergen en los commands y rechazan prototype keys", async () => {

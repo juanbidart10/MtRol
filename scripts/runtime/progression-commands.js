@@ -4,17 +4,22 @@ import {
 } from "../actors/progression-advancement-service.js";
 import { commandRegistry } from "./runtime-foundation.js";
 import { authorityService } from "../core/authority-service.js";
-import { grantAwakeningSlotAuthoritative } from "../actors/awakening-service.js";
+import {
+  grantAwakeningSlotAuthoritative,
+  updateAwakeningSelectionAuthoritative
+} from "../actors/awakening-service.js";
 
 const SOCKET_COMMANDS = Object.freeze({
   mtrolSpendPendingAttribute: "progression.spend-attribute",
   mtrolSpendPendingCompetence: "progression.spend-competence",
-  mtrolGrantAwakening: "progression.awakening-grant"
+  mtrolGrantAwakening: "progression.awakening-grant",
+  mtrolUpdateAwakeningSelection: "progression.awakening-selection"
 });
 const SERVICES = Object.freeze({
   spendAttribute: spendPendingAttributePointAuthoritative,
   spendCompetence: spendPendingCompetencePointAuthoritative,
-  grantAwakening: grantAwakeningSlotAuthoritative
+  grantAwakening: grantAwakeningSlotAuthoritative,
+  updateAwakeningSelection: updateAwakeningSelectionAuthoritative
 });
 
 export function registerProgressionCommands(registry = commandRegistry, services = SERVICES) {
@@ -34,6 +39,11 @@ export function registerProgressionCommands(registry = commandRegistry, services
   if (!registry.has("progression.awakening-grant")) {
     registry.register("progression.awakening-grant", async (payload, context) => ({
       receipt: await services.grantAwakening(payload, { requestingUserId: context.requestingUserId })
+    }), options);
+  }
+  if (!registry.has("progression.awakening-selection")) {
+    registry.register("progression.awakening-selection", async (payload, context) => ({
+      receipt: await services.updateAwakeningSelection(payload, { requestingUserId: context.requestingUserId })
     }), options);
   }
   return registry;

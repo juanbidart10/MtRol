@@ -62,6 +62,7 @@ export const ACTION_HUD_I18N_FALLBACK = Object.freeze({
   "MTROL.ActionHud.Value.NoRestrictions": "Sin restricciones",
   "MTROL.ActionHud.Reason.OnCooldown": "En enfriamiento",
   "MTROL.ActionHud.Reason.ActionUnavailable": "Acción no disponible.",
+  "MTROL.ActionHud.Reason.EvaluationUnavailable": "Evaluación del motor no disponible.",
   "MTROL.ActionHud.Reason.ConsumableNotOwner": "El usuario no posee OWNER sobre el personaje.",
   "MTROL.ActionHud.Reason.ConsumableInvalid": "Consumible no válido.",
   "MTROL.ActionHud.Requirement.Opposition": "Requiere oposición del objetivo",

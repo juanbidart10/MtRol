@@ -795,7 +795,7 @@ export class PersonajeSheet extends ActorSheet {
       result = await importDroppedItem(this.actor, data);
     } catch (error) {
       logger.warn("SHEET", "Drop externo rechazado", { error: error?.message });
-      ui.notifications.warn("No se pudo leer el objeto arrastrado.");
+      ui.notifications.warn(error?.userMessage ?? "No se pudo leer el objeto arrastrado.");
       return false;
     }
     ui.notifications.info(`Objeto agregado: ${result.sourceName}`);

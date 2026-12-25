@@ -22,6 +22,17 @@ export const DEFAULT_ALLOWED_RESPONSES = Object.freeze([
   OPPOSITION_CAPABILITIES.COUNTERATTACK
 ]);
 
+export const USE_RESOLUTIONS = Object.freeze({ LEGACY: "legacy", BY_USE: "by-use" });
+
+// Clase de turno y consecuencia de cada uso (contrato §8). `null`: la configurada.
+const ACTION_USES = Object.freeze({
+  OFFENSIVE: Object.freeze({ reactive: false, kind: "offensive", resolutionResult: null }),
+  MOVEMENT: Object.freeze({ reactive: false, kind: "movement", resolutionResult: "movement" }),
+  DEFENSE: Object.freeze({ reactive: true, kind: "reaction", resolutionResult: "defense" }),
+  DODGE: Object.freeze({ reactive: true, kind: "reaction", resolutionResult: "movement" }),
+  COUNTERATTACK: Object.freeze({ reactive: true, kind: "reaction", resolutionResult: "damage" })
+});
+
 const VALID_CAPABILITIES = new Set(Object.values(OPPOSITION_CAPABILITIES));
 const VALID_DOMAINS = new Set(Object.values(OPPOSITION_DOMAINS));
 const CAPABILITY_ORDER = Object.values(OPPOSITION_CAPABILITIES);
@@ -107,6 +118,66 @@ export function resolveActionCapabilities(item = {}, { logger = null } = {}) {
   return { capabilities: mapped, legacyMapped: mapped.length > 0 };
 }
 
+export function getUseResolution(item) {
+  return item?.system?.useResolution === USE_RESOLUTIONS.BY_USE
+    ? USE_RESOLUTIONS.BY_USE : USE_RESOLUTIONS.LEGACY;
+}
+
+export function isReactiveUse(use) {
+  return ACTION_USES[use]?.reactive === true;
+}
+
+/** Uso que eligió el selector contextual `attack`/`movement`. */
+export function getContextualUse(mode) {
+  return { attack: "OFFENSIVE", offensive: "OFFENSIVE", movement: "MOVEMENT" }[mode] ?? null;
+}
+
+/**
+ * Uso de una habilidad `by-use` en su turno o al responder: única regla para el
+ * motor, la hoja y el HUD. Devuelve `null` si la habilidad tiene consecuencia
+ * única. `useResolution` fija la regla ya persistida, por si el Item cambió.
+ */
+export function resolveActionUse({
+  item,
+  use = null,
+  reactive = false,
+  declaredMode = null,
+  useResolution = getUseResolution(item)
+} = {}) {
+  if (useResolution !== USE_RESOLUTIONS.BY_USE) return null;
+  const available = getDeclaredUses(item, declaredMode).filter(key => isReactiveUse(key) === reactive);
+  const requested = String(use ?? "").trim().toUpperCase() || null;
+  const selected = requested ?? (available.length === 1 ? available[0] : null);
+  const valid = available.includes(selected);
+  return {
+    use: valid ? selected : null,
+    available,
+    reasonCode: valid ? "OK" : !requested && available.length > 1 ? "ACTION_USE_REQUIRED" : "ACTION_USE_NOT_AVAILABLE",
+    kind: valid ? ACTION_USES[selected].kind : !requested && available.length ? ACTION_USES[available[0]].kind : "reaction",
+    resolutionResult: valid ? ACTION_USES[selected].resolutionResult : null
+  };
+}
+
+export function assertActionUse(item, resolved) {
+  if (!resolved || resolved.reasonCode === "OK") return;
+  throw Object.assign(new Error(getActionUseReason(item, resolved)), { reasonCode: resolved.reasonCode });
+}
+
+export function getActionUseReason(item, { reasonCode }) {
+  return reasonCode === "ACTION_USE_REQUIRED"
+    ? `Elegí si usás ${item?.name} para atacar o para moverte.`
+    : `${item?.name} no puede usarse de esa forma en este momento.`;
+}
+
+// Usos declarados; una modalidad con capacidades propias sólo puede restringirlos.
+function getDeclaredUses(item, declaredMode) {
+  const { capabilities } = resolveActionCapabilities(item);
+  const own = Array.from(item?.system?.executionModes ?? [])
+    .find(mode => mode?.modeId === declaredMode)?.capabilities ?? [];
+  return Object.keys(ACTION_USES).filter(use =>
+    capabilities.includes(use) && (own.length === 0 || own.includes(use)));
+}
+
 export function resolveActionDomain(item = {}, { response = false } = {}) {
   const system = item?.system ?? {};
   return normalizeOppositionDomain(
@@ -155,10 +226,11 @@ export function evaluateOppositionResponseEligibility({
   selectedCapability = null,
   mode = null,
   guard = null,
+  useResolution = getUseResolution(item),
   logger = null
 } = {}) {
   const result = evaluateOppositionResponsePolicy({
-    actionDefinition: pendingAction, actor, item, selectedCapability, mode, logger
+    actionDefinition: pendingAction, actor, item, selectedCapability, mode, useResolution, logger
   });
   const selected = result.selectedCapability;
   const metadata = result.metadata;
@@ -184,7 +256,47 @@ export function evaluateOppositionResponseEligibility({
 
 // Shared mechanical policy. Preflight has an action definition but no pending
 // action yet; the authority additionally validates target, state and guard.
-export function evaluateOppositionResponsePolicy({
+export function evaluateOppositionResponsePolicy({ useResolution = null, ...options } = {}) {
+  return (useResolution ?? getUseResolution(options.item)) === USE_RESOLUTIONS.BY_USE
+    ? evaluateResponseByUse(options)
+    : evaluateResponseCapability(options);
+}
+
+/** Usos de la habilidad que pasan la política completa contra esa acción. */
+export function listValidResponseUses(options) {
+  const { available } = resolveActionUse({
+    item: options.item, reactive: true, declaredMode: options.mode ?? null, useResolution: USE_RESOLUTIONS.BY_USE
+  });
+  return available.filter(use => evaluateResponseCapability({ ...options, selectedCapability: use }).valid);
+}
+
+// `by-use`: vale si al menos un uso vale; con varios se elige y el preset sólo sugiere.
+function evaluateResponseByUse(options) {
+  const { item, selectedCapability = null, mode = null } = options;
+  const { available } = resolveActionUse({
+    item, reactive: true, declaredMode: mode, useResolution: USE_RESOLUTIONS.BY_USE
+  });
+  const requested = String(selectedCapability ?? "").trim().toUpperCase();
+  const validUses = listValidResponseUses(options);
+  const preset = item?.system?.responseCapability ?? null;
+  const use = requested || (validUses[0] ?? available[0] ?? "");
+  const result = evaluateResponseCapability({ ...options, selectedCapability: use });
+  const metadata = {
+    ...result.metadata,
+    useResolution: USE_RESOLUTIONS.BY_USE,
+    availableUses: validUses,
+    suggestedUse: validUses.includes(preset) ? preset : null
+  };
+  if (result.valid && !available.includes(use)) {
+    return invalid(use, "CAPABILITY_NOT_DECLARED", "La modalidad elegida no admite ese uso.", metadata);
+  }
+  if (!requested && validUses.length > 1) {
+    return invalid(null, "AMBIGUOUS_RESPONSE_CAPABILITY", "Elegí con qué uso respondés.", metadata);
+  }
+  return { ...result, metadata };
+}
+
+function evaluateResponseCapability({
   actionDefinition,
   actor,
   item,

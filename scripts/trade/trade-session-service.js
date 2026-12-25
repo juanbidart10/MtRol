@@ -1,3 +1,18 @@
+import { AuthorityBoundaryError } from "../core/authority-service.js";
+import { AuthorityScope, liveAuthorityScope } from "../runtime/authority-boundary.js";
+import {
+  assertExecutionCorrespondence,
+  EXECUTION_RESERVATION_STATES,
+  findBegunExecution,
+  findExecutionMismatch,
+  findResidualEffect,
+  insufficientEvidence,
+  isInventoryDiscrepancy,
+  terminalEvidence,
+  TRADE_EVIDENCE_INSUFFICIENT,
+  TRADE_RESERVATION_MISMATCH
+} from "./trade-execution-correspondence.js";
+
 export const TRADE_SESSION_STATES = Object.freeze({
   REQUESTED: "REQUESTED",
   NEGOTIATING: "NEGOTIATING",
@@ -23,6 +38,14 @@ const ACTIVE_STATES = new Set([
   TRADE_SESSION_STATES.PAUSED,
   TRADE_SESSION_STATES.RECOVERY_REQUIRED
 ]);
+
+// Sólo salen de estos estados con evidencia terminal demostrada.
+const EXECUTION_STATES = Object.freeze([
+  TRADE_SESSION_STATES.EXECUTING,
+  TRADE_SESSION_STATES.RECOVERY_REQUIRED
+]);
+
+const REJECTED_TERMINAL_REASONS = Object.freeze([TRADE_EVIDENCE_INSUFFICIENT, TRADE_RESERVATION_MISMATCH]);
 
 const MUTABLE_OFFER_STATES = new Set([
   TRADE_SESSION_STATES.NEGOTIATING,
@@ -134,6 +157,27 @@ function normalizeOfferEntries(entries, participant) {
   );
 }
 
+function adoptionOf(authority) {
+  return { gmUserId: authority?.gmUserId ?? null, epoch: authority?.epoch ?? null };
+}
+
+function sameAdoption(left, right) {
+  const a = adoptionOf(left);
+  const b = adoptionOf(right);
+  return a.gmUserId === b.gmUserId && a.epoch === b.epoch;
+}
+
+// Una ejecución ya iniciada saca su propia reserva de RESERVED: no es un
+// conflicto legacy. Ponerla en cuarentena impediría terminar el intercambio.
+function isExecutionReservation(session, canonical, legacy, quantity) {
+  return [TRADE_SESSION_STATES.EXECUTING, TRADE_SESSION_STATES.RECOVERY_REQUIRED].includes(session.state) &&
+    canonical.domain === "trade" &&
+    canonical.actorUuid === legacy.actorUuid &&
+    canonical.itemUuid === legacy.itemUuid &&
+    Number(canonical.quantity) === quantity &&
+    ["RESERVED", "COMMITTING", "RECOVERY_REQUIRED", "COMMITTED", "ROLLED_BACK"].includes(canonical.state);
+}
+
 function offersEqual(left, right) {
   return operationFingerprint("offer", left) === operationFingerprint("offer", right);
 }
@@ -217,6 +261,7 @@ export class TradeSessionStore {
     now = defaultNow,
     resolveRealQuantity = null,
     resolveOfferItem = null,
+    resolveActor = actorUuid => globalThis.fromUuid?.(actorUuid) ?? null,
     onSessionCreated = null,
     repository = null,
     reservationLedger = null,
@@ -226,6 +271,7 @@ export class TradeSessionStore {
     this.now = now;
     this.resolveRealQuantity = resolveRealQuantity;
     this.resolveOfferItem = resolveOfferItem;
+    this.resolveActor = resolveActor;
     this.onSessionCreated = onSessionCreated;
     this.repository = repository;
     this.reservationLedger = reservationLedger;
@@ -235,7 +281,13 @@ export class TradeSessionStore {
     this.reservationsByItem = new Map();
     this.operationReceipts = new Map();
     this.authority = { gmUserId: null, epoch: null };
+    // TRADE-AUTH-01: adopción durable de la que proviene esta memoria, y
+    // descriptor propio de este cliente (null hasta su primera adopción).
+    this.sourceAuthority = { gmUserId: null, epoch: null };
+    this.ownAuthority = null;
     this.mutationQueue = Promise.resolve();
+    // Baja de la guarda terminal de la orden en curso; la cola admite una.
+    this.releaseTerminalProof = null;
   }
 
   hydrateRuntime(runtime = {}) {
@@ -266,22 +318,55 @@ export class TradeSessionStore {
     return this.listSessions({ activeOnly: true });
   }
 
-  async hydrateFromPersistence() {
+  // TRADE-AUTH-01: serializada con las órdenes. Una orden en curso no puede
+  // restaurar ni persistir memoria anterior a la hidratación.
+  async hydrateFromPersistence({ authority = null } = {}) {
     if (!this.repository) return this.listSessions({ activeOnly: true });
+    const scope = this.#scopeFor(authority);
+    return this.#enqueue(() => this.#hydrate(scope));
+  }
+
+  async #hydrate(scope) {
     let runtime = await this.repository.ensure();
     this.reservationLedger?.hydrate?.(runtime);
     if (this.reservationLedger) {
-      await this.#reconcileLegacyReservations(runtime);
+      await this.#reconcileLegacyReservations(runtime, scope);
       runtime = await this.repository.ensure();
       this.reservationLedger.hydrate(runtime);
-      await this.#reconcileCanonicalReservationLifecycle(runtime);
+      await this.#reconcileCanonicalReservationLifecycle(runtime, scope);
       runtime = await this.repository.ensure();
       this.reservationLedger.hydrate(runtime);
     }
+    this.sourceAuthority = adoptionOf(runtime.authority);
     return this.hydrateRuntime(runtime);
   }
 
-  async #persistRuntime() {
+  // Scope explícito de la entrada o, en su defecto, el Primary local vigente al
+  // llamar. Sin AuthorityService (store aislado) rige el contrato ordinario.
+  #scopeFor(authority) {
+    if (authority instanceof AuthorityScope) return authority;
+    return this.authorityService ? liveAuthorityScope({ service: this.authorityService }) : null;
+  }
+
+  #writeContext(scope) {
+    return scope?.context ?? this.authorityService?.createWriteContext?.() ?? null;
+  }
+
+  #enqueue(run) {
+    const queued = this.mutationQueue.catch(() => undefined).then(run);
+    this.mutationQueue = queued;
+    return queued;
+  }
+
+  // Otro Primary adoptó el registro después de cargar esta memoria (relevo
+  // A→B→A u otra pestaña): se recarga y se vuelve a adoptar antes de operar.
+  async #refreshIfSuperseded(scope) {
+    if (!this.repository || !scope || !this.ownAuthority) return;
+    if (sameAdoption(this.repository.read().authority, this.sourceAuthority)) return;
+    await this.#adopt(this.ownAuthority, scope);
+  }
+
+  async #persistRuntime(authority = null, amend = null) {
     if (!this.repository) return null;
     const sessions = Object.fromEntries(
       [...this.sessions.values()]
@@ -289,16 +374,32 @@ export class TradeSessionStore {
         .map(session => [session.id, session.toObject?.() ?? clone(session)])
     );
     const operationReceipts = Object.fromEntries(this.operationReceipts);
-    const authority = clone(this.authority);
-    return this.repository.mutate(this.repository.target, draft => {
+    const adoption = clone(this.authority);
+    const result = await this.repository.mutate(this.repository.target, draft => {
+      // Las sesiones se reemplazan enteras: sólo pueden venir de la adopción vigente.
+      if (authority && !sameAdoption(draft.authority, this.sourceAuthority)) {
+        throw new AuthorityBoundaryError(
+          "Otro GM adoptó el registro de comercio; esta memoria quedó obsoleta.",
+          "TRADE_RUNTIME_SUPERSEDED"
+        );
+      }
       draft.sessions = clone(sessions);
       draft.operationReceipts = clone(operationReceipts);
       draft.authority = {
         ...draft.authority,
-        ...authority,
+        ...adoption,
         updatedAt: this.now()
       };
-    });
+      // Una sesión cerrada ya no tiene nada que revisar.
+      for (const id of Object.keys(draft.recovery?.reviews ?? {})) {
+        if (sessions[id]) continue;
+        delete draft.recovery.reviews[id];
+        draft.recovery.requiredTradeIds = draft.recovery.requiredTradeIds.filter(required => required !== id);
+      }
+      amend?.(draft);
+    }, authority ? { authority } : {});
+    this.sourceAuthority = adoptionOf(result.runtime.authority);
+    return result;
   }
 
   setQuantityResolver(resolveRealQuantity) {
@@ -390,7 +491,7 @@ export class TradeSessionStore {
     participantB,
     authority,
     operationId
-  }) {
+  }, { authority: scope = null } = {}) {
     return this.#runIdempotent("create-session", operationId, {
       participantA,
       participantB,
@@ -432,15 +533,15 @@ export class TradeSessionStore {
         this.#releaseSessionResources(session);
         throw error;
       }
-    });
+    }, scope);
   }
 
-  async acceptSession({ sessionId, participantKey = "participantB", requestingUserId, operationId }) {
+  async acceptSession({ sessionId, participantKey = "participantB", requestingUserId, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("accept-session", operationId, {
       sessionId,
       participantKey,
       requestingUserId
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertParticipant(session, participantKey, requestingUserId);
       if (participantKey !== "participantB") {
         throw new Error("La solicitud debe aceptarla participantB.");
@@ -452,21 +553,22 @@ export class TradeSessionStore {
       session.state = TRADE_SESSION_STATES.NEGOTIATING;
       session.updatedAt = this.now();
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async setOffer({ sessionId, participantKey, requestingUserId, entries, revision = null, operationId }) {
+  async setOffer({ sessionId, participantKey, requestingUserId, entries, revision = null, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("set-offer", operationId, {
       sessionId,
       participantKey,
       requestingUserId,
       entries,
       revision
-    }, async session => {
+    }, async (session, scope) => {
       const participant = this.#assertParticipant(session, participantKey, requestingUserId);
       if (!MUTABLE_OFFER_STATES.has(session.state)) {
         throw new Error("La sesión no admite cambios de oferta en su estado actual.");
       }
+      await this.#assertExecutionNotBegun(session);
       if (revision !== null && revision !== undefined && Number(revision) !== session.revision) {
         throw new Error("La oferta no corresponde a la revisión vigente.");
       }
@@ -514,7 +616,8 @@ export class TradeSessionStore {
         participantKey,
         participant,
         desiredEntries: normalizedEntries,
-        commandOperationId: operationId
+        commandOperationId: operationId,
+        scope
       });
 
       session.offers[participantKey] = clone(normalizedEntries);
@@ -530,7 +633,7 @@ export class TradeSessionStore {
       this.#rebuildSessionReservations(session);
 
       return session.toObject();
-    });
+    }, authority);
   }
 
   async confirmSession({
@@ -539,13 +642,13 @@ export class TradeSessionStore {
     requestingUserId,
     revision,
     operationId
-  }) {
+  }, { authority = null } = {}) {
     return this.#runSessionMutation("confirm-session", operationId, {
       sessionId,
       participantKey,
       requestingUserId,
       revision
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertParticipant(session, participantKey, requestingUserId);
       if (![TRADE_SESSION_STATES.NEGOTIATING, TRADE_SESSION_STATES.READY].includes(session.state)) {
         throw new Error("La sesión no admite confirmaciones en su estado actual.");
@@ -573,15 +676,15 @@ export class TradeSessionStore {
         : TRADE_SESSION_STATES.NEGOTIATING;
       session.updatedAt = this.now();
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async cancelSession({ sessionId, participantKey, requestingUserId, operationId }) {
+  async cancelSession({ sessionId, participantKey, requestingUserId, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("cancel-session", operationId, {
       sessionId,
       participantKey,
       requestingUserId
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertParticipant(session, participantKey, requestingUserId);
       if (session.state === TRADE_SESSION_STATES.CANCELLED) return session.toObject();
       if (session.state === TRADE_SESSION_STATES.EXECUTING) {
@@ -594,22 +697,22 @@ export class TradeSessionStore {
         throw new Error("La sesión ya terminó y no puede cancelarse.");
       }
 
-      await this.#releaseCanonicalCapacity(session, operationId);
+      await this.#releaseCanonicalCapacity(session, operationId, scope);
       this.#finishSession(session, TRADE_SESSION_STATES.CANCELLED);
       session.cancelledByUserId = String(requestingUserId);
       session.cancelledByRole = "PLAYER";
       session.cancelReason = "participant-cancelled";
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async cancelSessionByGM({ sessionId, authorityUserId, requestingUserId, reason, operationId }) {
+  async cancelSessionByGM({ sessionId, authorityUserId, requestingUserId, reason, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("cancel-session-by-gm", operationId, {
       sessionId,
       authorityUserId,
       requestingUserId,
       reason: String(reason ?? "Cancelado por GM")
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (session.state === TRADE_SESSION_STATES.CANCELLED) return session.toObject();
       if (session.state === TRADE_SESSION_STATES.EXECUTING) {
@@ -621,19 +724,19 @@ export class TradeSessionStore {
       if ([TRADE_SESSION_STATES.COMPLETED, TRADE_SESSION_STATES.INVALID].includes(session.state)) {
         throw new Error("La sesión ya terminó y no puede cancelarse.");
       }
-      await this.#releaseCanonicalCapacity(session, operationId);
+      await this.#releaseCanonicalCapacity(session, operationId, scope);
       this.#finishSession(session, TRADE_SESSION_STATES.CANCELLED);
       session.cancelledByUserId = normalizeRequiredString(requestingUserId, "GM que cancela");
       session.cancelledByRole = "GM";
       session.cancelReason = String(reason ?? "Cancelado por GM").trim().slice(0, 500) || "Cancelado por GM";
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async pauseSession({ sessionId, authorityUserId, requestingUserId, operationId }) {
+  async pauseSession({ sessionId, authorityUserId, requestingUserId, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("pause-session", operationId, {
       sessionId, authorityUserId, requestingUserId
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (session.state === TRADE_SESSION_STATES.PAUSED) return session.toObject();
       if (![TRADE_SESSION_STATES.NEGOTIATING, TRADE_SESSION_STATES.READY].includes(session.state)) {
@@ -649,13 +752,13 @@ export class TradeSessionStore {
       session.state = TRADE_SESSION_STATES.PAUSED;
       session.updatedAt = this.now();
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async resumeSession({ sessionId, authorityUserId, requestingUserId, operationId }) {
+  async resumeSession({ sessionId, authorityUserId, requestingUserId, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("resume-session", operationId, {
       sessionId, authorityUserId, requestingUserId
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (session.state !== TRADE_SESSION_STATES.PAUSED) {
         throw new Error("Sólo una sesión pausada puede reanudarse.");
@@ -672,18 +775,18 @@ export class TradeSessionStore {
       };
       session.updatedAt = this.now();
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async markRecoveryRequired({ sessionId, authorityUserId, reasonCode, operationId }) {
+  async markRecoveryRequired({ sessionId, authorityUserId, reasonCode, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("mark-recovery-required", operationId, {
       sessionId, authorityUserId, reasonCode
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (session.state === TRADE_SESSION_STATES.RECOVERY_REQUIRED) return session.toObject();
       await this.#transitionCanonicalCapacity(session, "RECOVERY_REQUIRED", operationId, {
         reasonCode: String(reasonCode ?? "TRADE_STATE_AMBIGUOUS")
-      });
+      }, scope);
       session.state = TRADE_SESSION_STATES.RECOVERY_REQUIRED;
       session.recovery = {
         required: true,
@@ -692,16 +795,16 @@ export class TradeSessionStore {
       };
       session.updatedAt = this.now();
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async beginExecution({ sessionId, authorityUserId, executionId, revision, operationId }) {
+  async beginExecution({ sessionId, authorityUserId, executionId, revision, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("begin-execution", operationId, {
       sessionId,
       authorityUserId,
       executionId,
       revision
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (session.state !== TRADE_SESSION_STATES.READY) {
         throw new Error("Solo una sesión READY puede comenzar a ejecutarse.");
@@ -715,9 +818,11 @@ export class TradeSessionStore {
       });
       if (!bothCurrent) throw new Error("Ambos participantes deben confirmar la revisión vigente.");
 
+      await this.#assertBegunCorresponds(session, normalizeRequiredString(executionId, "executionId"));
+      const sourceQuantities = await this.#readSourceQuantities(session);
       await this.#transitionCanonicalCapacity(session, "COMMITTING", operationId, {
         executionId: normalizeRequiredString(executionId, "executionId")
-      });
+      }, scope);
       session.state = TRADE_SESSION_STATES.EXECUTING;
       session.updatedAt = this.now();
       session.execution = {
@@ -725,20 +830,21 @@ export class TradeSessionStore {
         revision: session.revision,
         status: TRADE_SESSION_STATES.EXECUTING,
         startedAt: session.updatedAt,
+        sourceQuantities,
         completedAt: null,
         failedAt: null,
         failureReason: null
       };
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async completeSession({ sessionId, authorityUserId, executionId, operationId }) {
+  async completeSession({ sessionId, authorityUserId, executionId, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("complete-session", operationId, {
       sessionId,
       authorityUserId,
       executionId
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (session.state === TRADE_SESSION_STATES.COMPLETED) return session.toObject();
       if (![TRADE_SESSION_STATES.EXECUTING, TRADE_SESSION_STATES.RECOVERY_REQUIRED].includes(session.state)) {
@@ -747,39 +853,41 @@ export class TradeSessionStore {
       if (session.execution?.executionId !== String(executionId ?? "")) {
         throw new Error("El executionId no corresponde a la ejecución activa.");
       }
+      await this.#holdTerminalProof(session, "succeeded");
       await this.#transitionCanonicalCapacity(session, "COMMITTED", operationId, {
         executionId: String(executionId)
-      });
+      }, scope);
       session.execution.status = TRADE_SESSION_STATES.COMPLETED;
       session.execution.completedAt = this.now();
       this.#finishSession(session, TRADE_SESSION_STATES.COMPLETED);
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async failExecution({ sessionId, authorityUserId, executionId, reason, operationId }) {
+  async failExecution({ sessionId, authorityUserId, executionId, reason, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("fail-execution", operationId, {
       sessionId,
       authorityUserId,
       executionId,
       reason
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
-      if (session.state !== TRADE_SESSION_STATES.EXECUTING) {
-        throw new Error("Solo una sesión EXECUTING puede registrar un fallo.");
+      if (![TRADE_SESSION_STATES.EXECUTING, TRADE_SESSION_STATES.RECOVERY_REQUIRED].includes(session.state)) {
+        throw new Error("Solo una sesión EXECUTING o RECOVERY_REQUIRED puede registrar un fallo.");
       }
       if (session.execution?.executionId !== String(executionId ?? "")) {
         throw new Error("El executionId no corresponde a la ejecución activa.");
       }
+      await this.#holdTerminalProof(session, "withoutEffects");
       await this.#transitionCanonicalCapacity(session, "ROLLED_BACK", operationId, {
         executionId: String(executionId), reason: String(reason ?? "execution-failed")
-      });
+      }, scope);
       session.execution.status = TRADE_SESSION_STATES.INVALID;
       session.execution.failedAt = this.now();
       session.execution.failureReason = String(reason ?? "execution-failed");
       this.#finishSession(session, TRADE_SESSION_STATES.INVALID, reason ?? "execution-failed");
       return session.toObject();
-    });
+    }, authority);
   }
 
   async invalidateOfferEntry({
@@ -790,7 +898,7 @@ export class TradeSessionStore {
     itemId,
     reason,
     operationId
-  }) {
+  }, { authority = null } = {}) {
     return this.#runSessionMutation("invalidate-offer-entry", operationId, {
       sessionId,
       authorityUserId,
@@ -798,7 +906,7 @@ export class TradeSessionStore {
       itemUuid,
       itemId,
       reason
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (![TRADE_SESSION_STATES.NEGOTIATING, TRADE_SESSION_STATES.READY].includes(session.state)) {
         return session.toObject();
@@ -814,6 +922,7 @@ export class TradeSessionStore {
         entry.reason === String(reason ?? "external-mutation")
       );
       if (alreadyInvalid) return session.toObject();
+      await this.#assertExecutionNotBegun(session);
 
       session.invalidEntries = session.invalidEntries.filter(entry => !(
         entry.participantKey === participantKey &&
@@ -835,16 +944,16 @@ export class TradeSessionStore {
       session.updatedAt = this.now();
       this.#rebuildSessionReservations(session);
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async finishForLifecycle({ sessionId, authorityUserId, state, reason, operationId }) {
+  async finishForLifecycle({ sessionId, authorityUserId, state, reason, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("finish-for-lifecycle", operationId, {
       sessionId,
       authorityUserId,
       state,
       reason
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (!ACTIVE_STATES.has(session.state)) return session.toObject();
       if (session.state === TRADE_SESSION_STATES.EXECUTING) {
@@ -856,18 +965,18 @@ export class TradeSessionStore {
       const terminalState = state === TRADE_SESSION_STATES.CANCELLED
         ? TRADE_SESSION_STATES.CANCELLED
         : TRADE_SESSION_STATES.INVALID;
-      await this.#releaseCanonicalCapacity(session, operationId);
+      await this.#releaseCanonicalCapacity(session, operationId, scope);
       this.#finishSession(session, terminalState, reason);
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async invalidateSession({ sessionId, authorityUserId, reason, operationId }) {
+  async invalidateSession({ sessionId, authorityUserId, reason, operationId }, { authority = null } = {}) {
     return this.#runSessionMutation("invalidate-session", operationId, {
       sessionId,
       authorityUserId,
       reason
-    }, async session => {
+    }, async (session, scope) => {
       this.#assertAuthority(session, authorityUserId);
       if (session.state === TRADE_SESSION_STATES.INVALID) return session.toObject();
       if ([TRADE_SESSION_STATES.COMPLETED, TRADE_SESSION_STATES.CANCELLED].includes(session.state)) {
@@ -876,10 +985,10 @@ export class TradeSessionStore {
       if ([TRADE_SESSION_STATES.EXECUTING, TRADE_SESSION_STATES.RECOVERY_REQUIRED].includes(session.state)) {
         throw new Error("La sesión requiere resolución transaccional y no puede liberar reservas automáticamente.");
       }
-      await this.#releaseCanonicalCapacity(session, operationId);
+      await this.#releaseCanonicalCapacity(session, operationId, scope);
       this.#finishSession(session, TRADE_SESSION_STATES.INVALID, reason);
       return session.toObject();
-    });
+    }, authority);
   }
 
   reconcileAuthority({ gmUserId, epoch, reason = "authority-changed" } = {}) {
@@ -892,6 +1001,8 @@ export class TradeSessionStore {
     const invalidated = [];
     for (const session of this.sessions.values()) {
       if (!ACTIVE_STATES.has(session.state)) continue;
+      // Una ejecución pendiente sólo termina por la frontera terminal.
+      if (this.repository && EXECUTION_STATES.includes(session.state)) continue;
       this.#finishSession(session, TRADE_SESSION_STATES.INVALID, reason);
       invalidated.push(session.toObject());
     }
@@ -903,16 +1014,29 @@ export class TradeSessionStore {
     return invalidated;
   }
 
-  async adoptAuthority({ gmUserId, epoch } = {}) {
-    const normalizedGmId = normalizeRequiredString(gmUserId, "GM autoritativo");
-    const normalizedEpoch = normalizeRequiredString(epoch, "epoch de autoridad");
+  async adoptAuthority({ gmUserId, epoch } = {}, { authority = null } = {}) {
+    const descriptor = {
+      gmUserId: normalizeRequiredString(gmUserId, "GM autoritativo"),
+      epoch: normalizeRequiredString(epoch, "epoch de autoridad")
+    };
+    const scope = this.#scopeFor(authority);
+    return this.#enqueue(() => this.#adopt(descriptor, scope));
+  }
+
+  async #adopt(descriptor, scope) {
+    scope?.assert();
+    // Se adopta siempre desde el registro vigente, nunca desde memoria anterior.
+    if (scope && this.repository && !sameAdoption(this.repository.read().authority, this.sourceAuthority)) {
+      await this.#hydrate(scope);
+    }
     for (const session of this.sessions.values()) {
       if (!ACTIVE_STATES.has(session.state)) continue;
-      session.authority = { gmUserId: normalizedGmId, epoch: normalizedEpoch };
+      session.authority = { ...descriptor };
       session.updatedAt = this.now();
     }
-    this.authority = { gmUserId: normalizedGmId, epoch: normalizedEpoch };
-    await this.#persistRuntime();
+    this.authority = { ...descriptor };
+    this.ownAuthority = { ...descriptor };
+    await this.#persistRuntime(scope);
     return this.listSessions({ activeOnly: true });
   }
 
@@ -922,22 +1046,27 @@ export class TradeSessionStore {
     this.reservationsByItem.clear();
     this.operationReceipts.clear();
     this.authority = { gmUserId: null, epoch: null };
+    this.sourceAuthority = { gmUserId: null, epoch: null };
+    this.ownAuthority = null;
     this.mutationQueue = Promise.resolve();
     this.repository?.resetForTests?.();
   }
 
-  async #runSessionMutation(action, operationId, payload, operation) {
-    return this.#runIdempotent(action, operationId, payload, async () => {
+  async #runSessionMutation(action, operationId, payload, operation, authority = null) {
+    return this.#runIdempotent(action, operationId, payload, async scope => {
       const session = this.sessions.get(normalizeRequiredString(payload.sessionId, "sessionId"));
       if (!session) throw new Error("La sesión de comercio no existe.");
-      await operation(session);
+      await operation(session, scope);
       this.#recordOperation(session, operationId);
       return session.toObject();
-    });
+    }, authority);
   }
 
-  async #runIdempotent(action, operationId, payload, operation) {
-    const run = async () => {
+  async #runIdempotent(action, operationId, payload, operation, authority = null) {
+    // El scope se fija al llamar, no cuando la cola llega a esta orden.
+    const scope = this.#scopeFor(authority);
+    return this.#enqueue(async () => {
+      await this.#refreshIfSuperseded(scope);
       const normalizedOperationId = normalizeRequiredString(operationId, "operationId");
       const fingerprint = operationFingerprint(action, payload);
       const previous = this.operationReceipts.get(normalizedOperationId);
@@ -958,22 +1087,62 @@ export class TradeSessionStore {
         authority: clone(this.authority)
       };
       try {
-        const result = await operation();
+        const result = await operation(scope);
         this.operationReceipts.set(normalizedOperationId, {
           action,
           fingerprint,
           result: clone(result)
         });
-        await this.#persistRuntime();
+        await this.#persistRuntime(scope);
         return clone(result);
       } catch (error) {
         this.hydrateRuntime(before);
+        if (REJECTED_TERMINAL_REASONS.includes(error.reasonCode)) await this.#recordRejection(payload.sessionId, error, scope);
         throw error;
+      } finally {
+        this.releaseTerminalProof?.();
+        this.releaseTerminalProof = null;
       }
-    };
-    const queued = this.mutationQueue.catch(() => undefined).then(run);
-    this.mutationQueue = queued;
-    return queued;
+    });
+  }
+
+  // R5 (P1-H5-06/08): un cierre rechazado deja su motivo en el momento, sin
+  // esperar al recovery. No cambia estado, reservas ni receipts. Quien llamó
+  // recibe siempre el rechazo original, aunque el registro no pueda guardarse.
+  async #recordRejection(sessionId, { reasonCode, detail, executionId: begunExecutionId = null }, scope) {
+    const session = this.sessions.get(String(sessionId ?? ""));
+    if (!this.repository || !session) return;
+    const executionId = session.execution.executionId ?? begunExecutionId;
+    const recorded = this.repository.read().recovery.reviews[session.id];
+    const known = recorded?.executionId === executionId && recorded.reasonCode === reasonCode &&
+      JSON.stringify(recorded.detail) === JSON.stringify(detail);
+    const discovered = this.#rememberDiscrepancy(session, detail);
+    if (known && !discovered) return;
+    try {
+      await this.#persistRuntime(scope, draft => {
+        draft.recovery.reviews[session.id] = { executionId, reasonCode, detail, at: this.now() };
+        draft.recovery.requiredTradeIds = [...new Set([...draft.recovery.requiredTradeIds, session.id])];
+      });
+    } catch { /* La memoria conserva la discrepancia y sigue impidiendo el cierre. */ }
+  }
+
+  // La primera discrepancia es la que cuenta: no se reemplaza ni se borra.
+  #rememberDiscrepancy(session, detail) {
+    if (!isInventoryDiscrepancy(detail) || session.execution.discrepancy) return false;
+    session.execution.discrepancy = { ...detail, at: this.now() };
+    return true;
+  }
+
+  // Cambio ajeno al comercio que contradice la línea de base mientras la
+  // ejecución no terminó. Sólo se anota: no decide ni cierra nada.
+  async recordInventoryDiscrepancy({ sessionId, authorityUserId, executionId, detail, operationId }, { authority = null } = {}) {
+    return this.#runSessionMutation("record-inventory-discrepancy", operationId, {
+      sessionId, authorityUserId, executionId, detail
+    }, async session => {
+      this.#assertAuthority(session, authorityUserId);
+      if (!EXECUTION_STATES.includes(session.state) || session.execution?.executionId !== executionId) return;
+      this.#rememberDiscrepancy(session, detail);
+    }, authority);
   }
 
   #assertParticipant(session, participantKey, requestingUserId) {
@@ -985,6 +1154,71 @@ export class TradeSessionStore {
       throw new Error("El usuario no puede actuar como ese participante.");
     }
     return participant;
+  }
+
+  // Cantidades de origen antes de cualquier efecto: demuestran que no los hubo
+  // cuando la ejecución se interrumpe antes de guardar su plan.
+  async #readSourceQuantities(session) {
+    if (!this.repository || typeof this.resolveRealQuantity !== "function") return null;
+    const quantities = [];
+    for (const { actorUuid, itemUuid, itemId } of session.reservations) {
+      quantities.push({
+        actorUuid, itemUuid, itemId,
+        quantity: Number(await this.resolveRealQuantity({ actorUuid, itemUuid, itemId }))
+      });
+    }
+    return quantities;
+  }
+
+  // R4 (P1-H5-05/06): frontera terminal única. Exige la evidencia ahora y la
+  // mantiene hasta la escritura efectiva de las reservas y de la sesión, sea
+  // cual sea quien llame. Los Items se releen al liberar la capacidad; una vez
+  // liberada, sus dueños pueden cambiarlos. `#runIdempotent` da la baja.
+  // Sin repositorio no hay registro durable que demostrar: store en memoria.
+  async #holdTerminalProof(session, outcome) {
+    if (!this.repository) {
+      if (outcome === "withoutEffects" && session.state === TRADE_SESSION_STATES.RECOVERY_REQUIRED) {
+        throw insufficientEvidence("Falta evidencia de que el intercambio no dejó efectos.");
+      }
+      return;
+    }
+    const { id: sessionId, execution: { executionId } } = session;
+    const succeeded = outcome === "succeeded";
+    const targetState = succeeded ? "COMMITTED" : "ROLLED_BACK";
+    const states = succeeded ? EXECUTION_RESERVATION_STATES.applied : EXECUTION_RESERVATION_STATES.withoutEffects;
+    const actors = new Map();
+    if (!succeeded) {
+      for (const { actorUuid } of Object.values(session.participants)) {
+        actors.set(actorUuid, await this.resolveActor(actorUuid));
+      }
+    }
+    const prove = (runtime, { items }) => {
+      if (!succeeded && session.execution.discrepancy) {
+        throw insufficientEvidence("El inventario contradijo la reversión del intercambio.", session.execution.discrepancy);
+      }
+      const evidence = terminalEvidence(runtime, { sessionId, executionId });
+      if (evidence.outcome !== outcome) {
+        throw insufficientEvidence(succeeded
+          ? "El receipt no demuestra que el intercambio se haya transferido."
+          : "Falta evidencia de que el intercambio no dejó efectos.",
+        evidence.detail ?? { field: "outcome", operationId: null, expected: outcome, actual: evidence.outcome });
+      }
+      assertExecutionCorrespondence(runtime, { sessionId, executionId, states });
+      const residual = succeeded || !items ? null : findResidualEffect({ session, executionId, actors, ...evidence });
+      if (residual) throw insufficientEvidence("El inventario contradice que el intercambio se haya revertido.", residual);
+    };
+    prove(this.repository.read(), { items: true });
+
+    let released = false;
+    this.releaseTerminalProof = this.repository.holdTransitionGuard((current, next) => {
+      const releases = Object.values(next.reservations).some(record =>
+        record.domain === "trade" && record.evidence?.sessionId === sessionId &&
+        record.state === targetState && current.reservations[record.operationId]?.state !== targetState);
+      const closes = Boolean(current.sessions[sessionId]) && !next.sessions[sessionId];
+      if (!releases && !closes) return;
+      prove(current, { items: !released });
+      released ||= releases;
+    });
   }
 
   #assertAuthority(session, authorityUserId) {
@@ -999,7 +1233,7 @@ export class TradeSessionStore {
     }
   }
 
-  async #mutateOfferCapacity({ session, participantKey, participant, desiredEntries, commandOperationId }) {
+  async #mutateOfferCapacity({ session, participantKey, participant, desiredEntries, commandOperationId, scope }) {
     if (!this.reservationLedger) return null;
 
     await this.reservationLedger.hydrateFromPersistence?.();
@@ -1057,7 +1291,7 @@ export class TradeSessionStore {
       actorUuid: participant.actorUuid,
       desired: desiredIntent
     });
-    const authorityContext = this.authorityService?.createWriteContext?.() ?? null;
+    const authorityContext = this.#writeContext(scope);
     return this.reservationLedger.mutateReservationSet({
       mutationId: `trade-offer:${session.id}:${participantKey}:${normalizeRequiredString(commandOperationId, "operationId")}`,
       mutationFingerprint,
@@ -1068,9 +1302,33 @@ export class TradeSessionStore {
     });
   }
 
-  async #releaseCanonicalCapacity(session, commandOperationId) {
-    if (!this.reservationLedger) return null;
+  async #assertExecutionNotBegun(session) {
+    if (!this.reservationLedger) return;
     await this.reservationLedger.hydrateFromPersistence?.();
+    const begun = findBegunExecution(this.reservationLedger.list(), session.id);
+    if (begun) throw begun;
+  }
+
+  // Volver a iniciar lo que quedó a medias sólo vale si las reservas ya tomadas
+  // son las de esta misma ejecución y nada las contradice (cuarentena incluida).
+  async #assertBegunCorresponds(session, executionId) {
+    if (!this.reservationLedger || !this.repository) return;
+    await this.reservationLedger.hydrateFromPersistence?.();
+    const begun = findBegunExecution(this.reservationLedger.list(), session.id);
+    if (!begun) return;
+    const { id: sessionId, revision } = session;
+    const started = { ...session.toObject(), execution: { executionId, revision } };
+    const detail = findExecutionMismatch(
+      { ...this.repository.read(), sessions: { [sessionId]: started } },
+      { sessionId, executionId, states: ["COMMITTING"] }
+    );
+    if (detail) throw Object.assign(begun, { detail });
+  }
+
+  // Todo cierre sin ejecución pasa por acá: libera la capacidad completa o se rechaza.
+  async #releaseCanonicalCapacity(session, commandOperationId, scope = null) {
+    if (!this.reservationLedger) return null;
+    await this.#assertExecutionNotBegun(session);
     const records = this.reservationLedger.list().filter(record =>
       record.domain === "trade" &&
       record.evidence?.sessionId === session.id &&
@@ -1086,7 +1344,7 @@ export class TradeSessionStore {
       }))
       .sort((left, right) => left.operationId.localeCompare(right.operationId));
     const mutationId = `trade-cancel:${session.id}:${normalizeRequiredString(commandOperationId, "operationId")}`;
-    const authorityContext = this.authorityService?.createWriteContext?.() ?? null;
+    const authorityContext = this.#writeContext(scope);
     return this.reservationLedger.mutateReservationSet({
       mutationId,
       mutationFingerprint: operationFingerprint("trade-cancel-capacity", {
@@ -1100,7 +1358,7 @@ export class TradeSessionStore {
     });
   }
 
-  async #transitionCanonicalCapacity(session, targetState, commandOperationId, evidence = {}) {
+  async #transitionCanonicalCapacity(session, targetState, commandOperationId, evidence = {}, scope = null) {
     if (!this.reservationLedger) return null;
     await this.reservationLedger.hydrateFromPersistence?.();
     const records = this.reservationLedger.list().filter(record =>
@@ -1132,7 +1390,7 @@ export class TradeSessionStore {
       }))
       .sort((left, right) => left.operationId.localeCompare(right.operationId));
     const mutationId = `trade-capacity:${session.id}:${normalizeRequiredString(commandOperationId, "operationId")}:${targetState}`;
-    const authorityContext = this.authorityService?.createWriteContext?.() ?? null;
+    const authorityContext = this.#writeContext(scope);
     return this.reservationLedger.mutateReservationSet({
       mutationId,
       mutationFingerprint: operationFingerprint("trade-capacity-transition", {
@@ -1145,7 +1403,7 @@ export class TradeSessionStore {
     }, { authorityContext });
   }
 
-  async #reconcileCanonicalReservationLifecycle(runtime) {
+  async #reconcileCanonicalReservationLifecycle(runtime, scope = null) {
     const sessionIds = new Set(
       this.reservationLedger.list({ activeOnly: true })
         .filter(record => record.domain === "trade" && record.evidence?.sessionId)
@@ -1159,6 +1417,9 @@ export class TradeSessionStore {
         targetState = "RECOVERY_REQUIRED";
         reasonCode = "ORPHANED_TRADE_RESERVATION";
       } else if (session.state === TRADE_SESSION_STATES.EXECUTING) {
+        // El ledger ya registró recovery y la sesión no llegó a hacerlo.
+        if (this.reservationLedger.list({ activeOnly: true }).some(record =>
+          record.evidence?.sessionId === sessionId && record.state === "RECOVERY_REQUIRED")) continue;
         targetState = "COMMITTING";
         reasonCode = "TRADE_EXECUTION_RELOADED";
       } else if (session.state === TRADE_SESSION_STATES.RECOVERY_REQUIRED) {
@@ -1170,13 +1431,14 @@ export class TradeSessionStore {
         { id: sessionId },
         targetState,
         `hydrate-${targetState}`,
-        { reasonCode, reconciledFromRuntime: true }
+        { reasonCode, reconciledFromRuntime: true },
+        scope
       );
     }
   }
 
-  async #reconcileLegacyReservations(runtime) {
-    const authorityContext = this.authorityService?.createWriteContext?.() ?? null;
+  async #reconcileLegacyReservations(runtime, scope = null) {
+    const authorityContext = this.#writeContext(scope);
     for (const rawSession of Object.values(runtime.sessions ?? {})) {
       if (!rawSession?.id || !ACTIVE_STATES.has(rawSession.state)) continue;
       for (const legacy of rawSession.reservations ?? []) {
@@ -1195,6 +1457,7 @@ export class TradeSessionStore {
         const operationId = `trade:${rawSession.id}:${participantKey}:${itemUuid}`;
         const canonical = this.reservationLedger.get(operationId);
         if (canonical) {
+          if (isExecutionReservation(rawSession, canonical, legacy, quantity)) continue;
           if (canonical.domain !== "trade" || canonical.actorUuid !== legacy.actorUuid ||
               canonical.itemUuid !== itemUuid || canonical.state !== "RESERVED" ||
               Number(canonical.quantity) !== quantity) {

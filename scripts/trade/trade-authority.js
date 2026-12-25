@@ -11,6 +11,7 @@ import {
   isPrimaryActiveGM
 } from "../core/socket-requests.js";
 import { authorityService } from "../core/authority-service.js";
+import { AuthorityScope, isAuthorityLoss, liveAuthorityScope } from "../runtime/authority-boundary.js";
 import { logger } from "../utils/logger.js";
 
 import {
@@ -30,6 +31,16 @@ import {
   buildGMTradeView,
   buildPublicTradeSessionView
 } from "./trade-view-model.js";
+
+import {
+  assertExecutionCorrespondence,
+  EXECUTION_RESERVATION_STATES,
+  findBegunExecution,
+  insufficientEvidence,
+  terminalEvidence,
+  TRADE_EVIDENCE_INSUFFICIENT,
+  TRADE_RESERVATION_MISMATCH
+} from "./trade-execution-correspondence.js";
 
 import {
   prepareTradeTransferPlan,
@@ -131,6 +142,27 @@ function requirePrimaryGM() {
   }
   return game.user;
 }
+
+// TRADE-AUTH-01: scope de la entrada, capturado antes de cualquier espera. Con
+// uno heredado (comando) se conserva: nunca se renueva a mitad de la operación.
+function enterAuthority(authority = null) {
+  requirePrimaryGM();
+  return authority instanceof AuthorityScope ? authority : liveAuthorityScope();
+}
+
+// Época cuyo pase de recovery terminó y dejó su marcador durable. Un pase en
+// curso, interrumpido o con fallos reintentables no la consume.
+let recoveredGeneration = null;
+let recoveryInProgress = null; // { generation, pass }
+
+// Sólo una decisión humana los resuelve: repetir el pase no aporta nada.
+const REVIEW_REASONS = Object.freeze([
+  TRADE_RESERVATION_MISMATCH, TRADE_EVIDENCE_INSUFFICIENT, "TRADE_STATE_AMBIGUOUS", "RESERVATION_DELETE_OWNER_MISMATCH"
+]);
+
+// Ejecuciones vivas de este cliente (executionId → scope). El recovery no toca
+// una cuyo scope sigue vigente: la cierra la propia operación.
+const liveExecutionScopes = new Map();
 
 function requireUser(userId) {
   const user = game.users?.get?.(String(userId ?? "")) ?? null;
@@ -241,11 +273,20 @@ export async function initializeTradeAuthority() {
   const primary = getPrimaryActiveGM();
 
   if (game.user?.isGM && primary?.id === game.user.id) {
-    await tradeSessionStore.hydrateFromPersistence();
-    const recovered = await tradeSessionStore.adoptAuthority({
-      gmUserId: game.user.id,
-      epoch: LOCAL_AUTHORITY_EPOCH
-    });
+    const scope = liveAuthorityScope();
+    let recovered;
+    try {
+      await tradeSessionStore.hydrateFromPersistence({ authority: scope });
+      recovered = await tradeSessionStore.adoptAuthority({
+        gmUserId: game.user.id,
+        epoch: LOCAL_AUTHORITY_EPOCH
+      }, { authority: scope });
+    } catch (error) {
+      // Otra adopción se adelantó: la próxima orden de este cliente recarga.
+      if (!isAuthorityLoss(error) && error?.reasonCode !== "TRADE_RUNTIME_SUPERSEDED") throw error;
+      logger.warn("AUTHORITY", "trade adoption stopped: authority expired or superseded", { reasonCode: error.reasonCode });
+      return { primary: false, invalidated: [], recovered: [], authorityLost: true };
+    }
     for (const session of recovered) {
       try {
         const tokens = await resolveSessionTokens(session);
@@ -275,7 +316,14 @@ export async function initializeTradeAuthority() {
 }
 
 export async function reconcileTradeAuthority() {
-  return initializeTradeAuthority();
+  const result = await initializeTradeAuthority();
+  // Una primacía nueva hereda las ejecuciones que el Primary anterior ya no
+  // puede cerrar. Las reconexiones ordinarias no abren época y no recuperan.
+  if (result.primary && authorityService.isPrimaryGM() &&
+      authorityService.createWriteContext().generation !== recoveredGeneration) {
+    await recoverTradeTransactionsAuthoritative();
+  }
+  return result;
 }
 
 function authorityDescriptor() {
@@ -287,9 +335,10 @@ function authorityDescriptor() {
 }
 
 export async function createTradeSessionAuthoritative(payload = {}, {
-  requestingUserId
+  requestingUserId,
+  authority = null
 } = {}) {
-  const authority = authorityDescriptor();
+  const scope = enterAuthority(authority);
   const participantAUser = requireUser(requestingUserId);
   const participantBUser = requireUser(payload.participantBUserId);
   const actorA = await requireOwnedActor(payload.participantAActorUuid, participantAUser);
@@ -313,9 +362,9 @@ export async function createTradeSessionAuthoritative(payload = {}, {
       actorImg: String(actorB.img ?? "icons/svg/mystery-man.svg"),
       tokenUuid: payload.participantBTokenUuid ?? null
     },
-    authority,
+    authority: authorityDescriptor(),
     operationId: payload.operationId
-  });
+  }, { authority: scope });
 
   publishTradeSession(session, { reason: "session-requested" });
   auditEvent(session, "create", { message: "Solicitud creada" });
@@ -323,9 +372,10 @@ export async function createTradeSessionAuthoritative(payload = {}, {
 }
 
 export async function acceptTradeSessionAuthoritative(payload = {}, {
-  requestingUserId
+  requestingUserId,
+  authority = null
 } = {}) {
-  requirePrimaryGM();
+  const scope = enterAuthority(authority);
   await requireParticipantAuthorization(
     payload.sessionId,
     payload.participantKey ?? "participantB",
@@ -338,7 +388,7 @@ export async function acceptTradeSessionAuthoritative(payload = {}, {
     participantKey: payload.participantKey ?? "participantB",
     requestingUserId,
     operationId: payload.operationId
-  });
+  }, { authority: scope });
   try {
     tradeMovementLocks.lockSession(session, tokens);
   } catch (error) {
@@ -347,7 +397,7 @@ export async function acceptTradeSessionAuthoritative(payload = {}, {
       authorityUserId: game.user.id,
       reason: `movement-lock-failed:${error.message}`,
       operationId: `lock-failed-${payload.operationId}`
-    });
+    }, { authority: scope });
     publishTradeSession(invalid, { reason: "movement-lock-failed" });
     auditEvent(invalid, "invalidation", { message: error.message });
     await persistTerminalAudit(invalid);
@@ -359,9 +409,10 @@ export async function acceptTradeSessionAuthoritative(payload = {}, {
 }
 
 export async function setTradeOfferAuthoritative(payload = {}, {
-  requestingUserId
+  requestingUserId,
+  authority = null
 } = {}) {
-  requirePrimaryGM();
+  const scope = enterAuthority(authority);
   await requireParticipantAuthorization(
     payload.sessionId,
     payload.participantKey,
@@ -374,7 +425,7 @@ export async function setTradeOfferAuthoritative(payload = {}, {
     entries: payload.entries ?? [],
     revision: payload.revision ?? null,
     operationId: payload.operationId
-  });
+  }, { authority: scope });
   publishTradeSession(session, { reason: "offer-updated" });
   await tradeAuditService.captureCanonicalOffers(session);
   auditEvent(session, "setOffer", {
@@ -385,9 +436,10 @@ export async function setTradeOfferAuthoritative(payload = {}, {
 }
 
 export async function confirmTradeSessionAuthoritative(payload = {}, {
-  requestingUserId
+  requestingUserId,
+  authority = null
 } = {}) {
-  requirePrimaryGM();
+  const scope = enterAuthority(authority);
   await requireParticipantAuthorization(
     payload.sessionId,
     payload.participantKey,
@@ -399,7 +451,7 @@ export async function confirmTradeSessionAuthoritative(payload = {}, {
     requestingUserId,
     revision: payload.revision,
     operationId: payload.operationId
-  });
+  }, { authority: scope });
   publishTradeSession(session, { reason: "confirmation-updated" });
   auditEvent(session, "confirm", {
     participantKey: payload.participantKey,
@@ -411,7 +463,7 @@ export async function confirmTradeSessionAuthoritative(payload = {}, {
     sessionId: session.id,
     revision: session.revision,
     executionId: `trade:${session.id}:${session.revision}`
-  });
+  }, { authority: scope });
 }
 
 async function validateExecutionParticipants(session) {
@@ -456,8 +508,8 @@ async function createTradeCompletionMessage(session, receipt) {
   }
 }
 
-export async function executeTradeSessionAuthoritative(payload = {}) {
-  const gm = requirePrimaryGM();
+export async function executeTradeSessionAuthoritative(payload = {}, { authority = null } = {}) {
+  const scope = enterAuthority(authority);
   const session = tradeSessionStore.getSession(payload.sessionId);
   if (!session) throw new Error("La sesión de comercio no existe.");
 
@@ -473,10 +525,10 @@ export async function executeTradeSessionAuthoritative(payload = {}) {
     if (["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) {
       const completed = await tradeSessionStore.completeSession({
         sessionId: session.id,
-        authorityUserId: gm.id,
+        authorityUserId: scope.context.authorityUserId,
         executionId,
         operationId: `complete-${executionId}`
-      });
+      }, { authority: scope });
       tradeMovementLocks.releaseSession(completed.id);
       publishTradeSession(completed, { reason: "execution-recovered-completed" });
       await persistTerminalAudit(completed, { executionResult: previousReceipt });
@@ -499,12 +551,18 @@ export async function executeTradeSessionAuthoritative(payload = {}) {
       resolveActor: actorUuid => fromUuid(actorUuid)
     });
   } catch (error) {
-    const invalid = await tradeSessionStore.invalidateSession({
-      sessionId: session.id,
-      authorityUserId: gm.id,
-      reason: `execution-prevalidation-failed:${error.message}`,
-      operationId: `invalidate-${executionId}`
-    });
+    let invalid;
+    try {
+      invalid = await tradeSessionStore.invalidateSession({
+        sessionId: session.id,
+        authorityUserId: scope.context.authorityUserId,
+        reason: `execution-prevalidation-failed:${error.message}`,
+        operationId: `invalidate-${executionId}`
+      }, { authority: scope });
+    } catch (rejection) {
+      // Ya iniciada: queda retenida, y quien confirmó recibe el motivo real.
+      throw rejection.reasonCode === TRADE_RESERVATION_MISMATCH ? error : rejection;
+    }
     tradeMovementLocks.releaseSession(invalid.id);
     publishTradeSession(invalid, { reason: "execution-prevalidation-failed" });
     auditEvent(invalid, "invalidation", { message: error.message });
@@ -514,27 +572,57 @@ export async function executeTradeSessionAuthoritative(payload = {}) {
     throw error;
   }
 
+  liveExecutionScopes.set(executionId, scope);
+  try {
+    return await runTradeExecution({ session, plan, executionId, revision: payload.revision, scope });
+  } finally {
+    if (liveExecutionScopes.get(executionId) === scope) liveExecutionScopes.delete(executionId);
+  }
+}
+
+async function failProvenExecution(session, executionId, scope, error) {
+  try {
+    return await tradeSessionStore.failExecution({
+      sessionId: session.id,
+      authorityUserId: scope.context.authorityUserId,
+      executionId,
+      reason: `execution-rolled-back:${error.cause?.message ?? error.message}`,
+      operationId: `fail-${executionId}`
+    }, { authority: scope });
+  } catch (rejection) {
+    if (!REVIEW_REASONS.includes(rejection.reasonCode)) throw rejection;
+    return null;
+  }
+}
+
+async function runTradeExecution({ session, plan, executionId, revision, scope }) {
   const executing = await tradeSessionStore.beginExecution({
     sessionId: session.id,
-    authorityUserId: gm.id,
+    authorityUserId: scope.context.authorityUserId,
     executionId,
-    revision: payload.revision,
+    revision,
     operationId: `begin-${executionId}`
-  });
+  }, { authority: scope });
   publishTradeSession(executing, { reason: "execution-started" });
   auditEvent(executing, "execute", { message: `Ejecución ${executionId} iniciada` });
 
   let receipt;
   try {
-    receipt = await tradeTransferCoordinator.executePlan(plan);
+    receipt = await tradeTransferCoordinator.executePlan(plan, { authority: scope });
   } catch (error) {
-    if (error.transactionRolledBack !== true) {
+    // Sin primacía no hay cierre local: la ejecución queda para el Primary vigente.
+    if (isAuthorityLoss(error)) throw error;
+    // Revertida en memoria no alcanza: si lo durable no lo demuestra, a revisión.
+    const invalid = error.transactionRolledBack === true
+      ? await failProvenExecution(session, executionId, scope, error)
+      : null;
+    if (!invalid) {
       const recoveryRequired = await tradeSessionStore.markRecoveryRequired({
         sessionId: session.id,
-        authorityUserId: gm.id,
+        authorityUserId: scope.context.authorityUserId,
         reasonCode: error.reasonCode ?? "TRADE_COMMIT_INTERRUPTED",
         operationId: `recovery-required-${executionId}`
-      });
+      }, { authority: scope });
       publishTradeSession(recoveryRequired, { reason: "execution-recovery-required" });
       logger.error("RECOVERY", "trade commit requires recovery", {
         tradeId: session.id,
@@ -545,15 +633,6 @@ export async function executeTradeSessionAuthoritative(payload = {}) {
       });
       throw error;
     }
-    const invalid = await tradeSessionStore.failExecution({
-      sessionId: session.id,
-      authorityUserId: gm.id,
-      executionId,
-      reason: error.rollbackSucceeded
-        ? `execution-rolled-back:${error.cause?.message ?? error.message}`
-        : `execution-rollback-incomplete:${error.cause?.message ?? error.message}`,
-      operationId: `fail-${executionId}`
-    });
     tradeMovementLocks.releaseSession(invalid.id);
     publishTradeSession(invalid, { reason: "execution-failed" });
     auditEvent(invalid, "rollback", {
@@ -572,10 +651,10 @@ export async function executeTradeSessionAuthoritative(payload = {}) {
 
   const completed = await tradeSessionStore.completeSession({
     sessionId: session.id,
-    authorityUserId: gm.id,
+    authorityUserId: scope.context.authorityUserId,
     executionId,
     operationId: `complete-${executionId}`
-  });
+  }, { authority: scope });
   tradeMovementLocks.releaseSession(completed.id);
   publishTradeSession(completed, { reason: "execution-completed" });
   auditEvent(completed, "complete", { message: "Transferencia completada" });
@@ -584,56 +663,163 @@ export async function executeTradeSessionAuthoritative(payload = {}) {
   return completed;
 }
 
-export async function recoverTradeTransactionsAuthoritative() {
-  const gm = requirePrimaryGM();
+// Ningún Item cambió, o todo se revirtió: la sesión no puede quedar EXECUTING
+// para siempre ni darse por completada.
+async function closeWithoutEffects(session, executionId, scope, reason) {
+  const invalid = await tradeSessionStore.failExecution({
+    sessionId: session.id,
+    authorityUserId: scope.context.authorityUserId,
+    executionId,
+    reason,
+    operationId: `fail-${executionId}`
+  }, { authority: scope });
+  tradeMovementLocks.releaseSession(invalid.id);
+  publishTradeSession(invalid, { reason: "execution-failed" });
+  await persistTerminalAudit(invalid, {
+    executionResult: { success: false, error: reason }
+  });
+}
+
+// En A→B→A la ejecución caducada de este mismo cliente puede seguir en vuelo y
+// el recovery se une a ella: si cae por autoridad y este pase sigue vigente, se
+// reconcilia una vez más desde el receipt durable.
+async function recoverInterruptedExecution(executionId, scope) {
+  try {
+    return await tradeTransferCoordinator.recoverExecution(executionId, { authority: scope });
+  } catch (error) {
+    if (!isAuthorityLoss(error) || !scope.holds()) throw error;
+    return tradeTransferCoordinator.recoverExecution(executionId, { authority: scope });
+  }
+}
+
+function assertReservations(session, executionId, states) {
+  assertExecutionCorrespondence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId, states });
+}
+
+// Lo durable decide el camino; la evidencia terminal la exige el store.
+async function recoverSession(session, executionId, scope) {
+  const { inProgress, applied } = EXECUTION_RESERVATION_STATES;
+  const { outcome, detail, receipt: durable } =
+    terminalEvidence(tradeRuntimeRepository.read(), { sessionId: session.id, executionId });
+  if (outcome === "withoutEffects") {
+    return closeWithoutEffects(session, executionId, scope,
+      durable?.status === "failed" ? "execution-rolled-back" : "execution-interrupted-before-effects");
+  }
+  if (!outcome) {
+    throw insufficientEvidence("Lo durable no demuestra cómo terminó el intercambio.", detail);
+  }
+  assertReservations(session, executionId, outcome === "succeeded" || durable.result?.ok ? applied : inProgress);
+  const receipt = await recoverInterruptedExecution(executionId, scope);
+  assertReservations(session, executionId, applied);
+  const completed = await tradeSessionStore.completeSession({
+    sessionId: session.id,
+    authorityUserId: scope.context.authorityUserId,
+    executionId,
+    operationId: `complete-${executionId}`
+  }, { authority: scope });
+  tradeMovementLocks.releaseSession(completed.id);
+  publishTradeSession(completed, { reason: "execution-recovered" });
+  await persistTerminalAudit(completed, { executionResult: receipt });
+}
+
+// Sin evidencia de cómo terminó, la sesión no sigue EXECUTING: queda retenida
+// con su capacidad hasta que alguien la revise.
+async function holdForReview(session, executionId, scope) {
+  if (session.state !== "EXECUTING") return;
+  try {
+    const held = await tradeSessionStore.markRecoveryRequired({
+      sessionId: session.id,
+      authorityUserId: scope.context.authorityUserId,
+      reasonCode: TRADE_EVIDENCE_INSUFFICIENT,
+      operationId: `review-${executionId}`
+    }, { authority: scope });
+    publishTradeSession(held, { reason: "execution-recovery-required" });
+  } catch (error) {
+    // Reservas incompatibles con la transición: se conserva todo como está.
+    logger.warn("RECOVERY", "trade session kept as is for review", {
+      tradeId: session.id, transactionId: executionId, reasonCode: error.reasonCode ?? null, error: error.message
+    });
+  }
+}
+
+// Los pases de una misma época no se solapan: el segundo se une al que está en
+// curso. Una época nueva abre el suyo.
+export async function recoverTradeTransactionsAuthoritative({ authority = null } = {}) {
+  const scope = enterAuthority(authority);
+  const { generation } = scope.context;
+  if (recoveryInProgress?.generation === generation) return recoveryInProgress.pass;
+  const current = { generation, pass: runRecoveryPass(scope) };
+  recoveryInProgress = current;
+  try {
+    return await current.pass;
+  } finally {
+    if (recoveryInProgress === current) recoveryInProgress = null;
+  }
+}
+
+async function runRecoveryPass(scope) {
   const recovered = [];
   const required = [];
+  const reviews = {};
+  let retryable = false;
   for (const session of tradeSessionStore.listSessions({ activeOnly: true })) {
-    if (session.state === "READY") {
-      required.push(session.id);
+    if (!["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) {
+      const begun = findBegunExecution(Object.values(tradeRuntimeRepository.read().reservations), session.id);
+      if (begun || session.state === "READY") required.push(session.id);
+      if (begun && !liveExecutionScopes.get(begun.executionId)?.holds()) {
+        const { executionId, reasonCode, detail } = begun;
+        reviews[session.id] = { executionId, reasonCode, detail, at: Date.now() };
+      }
       continue;
     }
-    if (!["EXECUTING", "RECOVERY_REQUIRED"].includes(session.state)) continue;
     const executionId = session.execution?.executionId;
     if (!executionId) {
       required.push(session.id);
       continue;
     }
+    if (liveExecutionScopes.get(executionId)?.holds()) continue;
     try {
-      const receipt = await tradeTransferCoordinator.recoverExecution(executionId);
-      const completed = await tradeSessionStore.completeSession({
-        sessionId: session.id,
-        authorityUserId: gm.id,
-        executionId,
-        operationId: `complete-${executionId}`
-      });
-      tradeMovementLocks.releaseSession(completed.id);
-      publishTradeSession(completed, { reason: "execution-recovered" });
-      await persistTerminalAudit(completed, { executionResult: receipt });
+      await recoverSession(session, executionId, scope);
       recovered.push(session.id);
     } catch (error) {
+      if (!scope.holds()) return { recovered, required, authorityLost: true };
+      const reasonCode = error.reasonCode ?? error.cause?.reasonCode ?? "TRADE_RECOVERY_REQUIRED";
       required.push(session.id);
+      if (reasonCode === TRADE_EVIDENCE_INSUFFICIENT) await holdForReview(session, executionId, scope);
+      if (!scope.holds()) return { recovered, required, authorityLost: true };
+      if (REVIEW_REASONS.includes(reasonCode)) {
+        reviews[session.id] = { executionId, reasonCode, detail: error.detail ?? null, at: Date.now() };
+      } else retryable = true;
       logger.error("RECOVERY", "trade recovery remains required", {
         tradeId: session.id,
         transactionId: executionId,
         status: session.state,
-        reasonCode: error.reasonCode ?? "TRADE_RECOVERY_REQUIRED",
+        reasonCode,
+        detail: error.detail ?? null,
         error: error.message
       });
     }
   }
-  await tradeRuntimeRepository.mutate(tradeRuntimeRepository.target, draft => {
-    draft.recovery.lastRunAt = Date.now();
-    draft.recovery.lastResult = required.length ? "recovery-required" : "recovered";
-    draft.recovery.requiredTradeIds = required;
-  });
+  try {
+    await tradeRuntimeRepository.mutate(tradeRuntimeRepository.target, draft => {
+      draft.recovery.lastRunAt = Date.now();
+      draft.recovery.lastResult = required.length ? "recovery-required" : "recovered";
+      draft.recovery.reviews = reviews;
+      draft.recovery.requiredTradeIds = required;
+    }, { authority: scope });
+  } catch (error) {
+    if (!isAuthorityLoss(error)) throw error;
+    return { recovered, required, authorityLost: true };
+  }
+  if (!retryable) recoveredGeneration = scope.context.generation;
   return { recovered, required };
 }
 
 export async function cancelTradeSessionAuthoritative(payload = {}, {
-  requestingUserId
+  requestingUserId,
+  authority = null
 } = {}) {
-  requirePrimaryGM();
+  const scope = enterAuthority(authority);
   await requireParticipantAuthorization(
     payload.sessionId,
     payload.participantKey,
@@ -644,7 +830,7 @@ export async function cancelTradeSessionAuthoritative(payload = {}, {
     participantKey: payload.participantKey,
     requestingUserId,
     operationId: payload.operationId
-  });
+  }, { authority: scope });
   tradeMovementLocks.releaseSession(session.id);
   publishTradeSession(session, { reason: "session-cancelled" });
   auditEvent(session, "cancel", { participantKey: payload.participantKey, message: "Cancelado por participante" });
@@ -653,9 +839,10 @@ export async function cancelTradeSessionAuthoritative(payload = {}, {
 }
 
 export async function cancelTradeSessionByGMAuthoritative(payload = {}, {
-  requestingUserId
+  requestingUserId,
+  authority = null
 } = {}) {
-  const authority = requirePrimaryGM();
+  const scope = enterAuthority(authority);
   const requestingGM = game.users?.get?.(String(requestingUserId ?? ""));
   if (!requestingGM?.isGM || !requestingGM.active) {
     throw new Error("Sólo un GM activo puede cancelar un comercio desde supervisión.");
@@ -665,11 +852,11 @@ export async function cancelTradeSessionByGMAuthoritative(payload = {}, {
   await tradeAuditService.captureCanonicalOffers(current);
   const session = await tradeSessionStore.cancelSessionByGM({
     sessionId: payload.sessionId,
-    authorityUserId: authority.id,
+    authorityUserId: scope.context.authorityUserId,
     requestingUserId: requestingGM.id,
     reason: payload.reason,
     operationId: payload.operationId
-  });
+  }, { authority: scope });
   tradeMovementLocks.releaseSession(session.id);
   publishTradeSession(session, { reason: "session-cancelled-by-gm" });
   auditEvent(session, "cancel", { message: `Cancelado por GM: ${session.cancelReason}` });
@@ -677,36 +864,36 @@ export async function cancelTradeSessionByGMAuthoritative(payload = {}, {
   return session;
 }
 
-function requireRequestingGM(requestingUserId) {
-  const authority = requirePrimaryGM();
+function requireRequestingGM(requestingUserId, inherited = null) {
+  const scope = enterAuthority(inherited);
   const requestingGM = game.users?.get?.(String(requestingUserId ?? ""));
   if (!requestingGM?.isGM || !requestingGM.active) {
     throw new Error("La intervención de comercio es exclusiva para un GM activo.");
   }
-  return { authority, requestingGM };
+  return { scope, requestingGM };
 }
 
-export async function pauseTradeSessionAuthoritative(payload = {}, { requestingUserId } = {}) {
-  const { authority, requestingGM } = requireRequestingGM(requestingUserId);
+export async function pauseTradeSessionAuthoritative(payload = {}, { requestingUserId, authority = null } = {}) {
+  const { scope, requestingGM } = requireRequestingGM(requestingUserId, authority);
   const session = await tradeSessionStore.pauseSession({
     sessionId: payload.sessionId,
-    authorityUserId: authority.id,
+    authorityUserId: scope.context.authorityUserId,
     requestingUserId: requestingGM.id,
     operationId: payload.operationId
-  });
+  }, { authority: scope });
   publishTradeSession(session, { reason: "session-paused" });
   auditEvent(session, "pause", { message: `Pausado por GM ${requestingGM.id}` });
   return session;
 }
 
-export async function resumeTradeSessionAuthoritative(payload = {}, { requestingUserId } = {}) {
-  const { authority, requestingGM } = requireRequestingGM(requestingUserId);
+export async function resumeTradeSessionAuthoritative(payload = {}, { requestingUserId, authority = null } = {}) {
+  const { scope, requestingGM } = requireRequestingGM(requestingUserId, authority);
   const session = await tradeSessionStore.resumeSession({
     sessionId: payload.sessionId,
-    authorityUserId: authority.id,
+    authorityUserId: scope.context.authorityUserId,
     requestingUserId: requestingGM.id,
     operationId: payload.operationId
-  });
+  }, { authority: scope });
   publishTradeSession(session, { reason: "session-resumed" });
   auditEvent(session, "resume", { message: `Reanudado por GM ${requestingGM.id}` });
   return session;

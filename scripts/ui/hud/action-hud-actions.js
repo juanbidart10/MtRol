@@ -73,6 +73,9 @@ function getActorItem(actor, itemId) {
   return actor?.items?.get?.(itemId) ?? null;
 }
 
+// HUD-API-01: centinela de «la API del motor existe pero su evaluación falló» (distinto de API ausente = null).
+const ENGINE_READ_FAILED = Object.freeze({ engineReadFailed: true });
+
 function attributeLabel(attribute) {
   return FX_ATRIBUTOS[attribute]?.label ?? attribute;
 }
@@ -243,12 +246,18 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     if (resolved.category === "attribute") {
       const attribute = resolved.descriptor.attribute;
       const read = readEngineDescription(actor, resolved);
-      if (read?.dharma) {
-        if (read.dharma.eligible !== true || !text(read.dharma.previewFormula)) return null;
-        return { actionKey: read.dharma.actionKey, formula: read.dharma.previewFormula, section: "atributos" };
+      if (read === ENGINE_READ_FAILED) return null;
+      // HUD-API-01 R2: con la API presente, Dharma sale sólo de read.dharma bien formado; el respaldo de la
+      // plantilla queda limitado al adaptador sin describeAction (read === null).
+      if (read) {
+        const prep = engineDharma(read, `attribute:${attribute}`);
+        return prep ? { actionKey: prep.actionKey, formula: prep.previewFormula, section: "atributos" } : null;
       }
       return { actionKey: `attribute:${attribute}`, formula: attributeSheetDharmaFormula(actor, attribute), section: "atributos" };
     }
+    const read = readEngineDescription(actor, resolved);
+    if (read === ENGINE_READ_FAILED) return null;
+    if (read && !engineDharma(read, `item:${resolved.item.id}`)) return null;
     const view = safe(() => engine.prepareExecutableItemData(resolved.item, null, actor), null);
     const formula = text(view?.mtrolRollFormula);
     if (view?.mtrolDharmaEligible !== true || !formula) return null;
@@ -386,7 +395,10 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
   }
 
   // HUD-ENGINE-API: lectura pura del motor (misma preparación y puertas que la ejecución).
-  // null si el motor no la ofrece o falla: entonces se usa la descripción R5 (HUD-01 Gate 1).
+  // null sólo si el motor NO ofrece la API (adaptador antiguo): entonces se usa la descripción R5 (HUD-01 Gate 1).
+  // HUD-API-01: si la API existe pero lanza o devuelve una descripción sin `availability.allowed` booleano
+  // (R2: `{}`, `{availability:{}}`, allowed no booleano, availability no objeto), se devuelve ENGINE_READ_FAILED;
+  // nunca se cae al respaldo local (no acredita disponibilidad, fórmula ni Dharma).
   function readEngineDescription(actor, resolved) {
     if (typeof engine.describeAction !== "function") return null;
     const input = { actor, user: user ?? globalThis.game?.user ?? null };
@@ -400,7 +412,36 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       input.targetToken = safe(() => engine.getTargetToken?.(), null) ?? null;
     }
     const description = safe(() => engine.describeAction(input), null);
-    return description?.availability ? description : null;
+    return isEngineRead(description) ? description : ENGINE_READ_FAILED;
+  }
+
+  function isEngineRead(description) {
+    const availability = description?.availability;
+    return !!description && typeof description === "object" &&
+      !!availability && typeof availability === "object" && typeof availability.allowed === "boolean";
+  }
+
+  // HUD-API-01 R2: preparación Dharma de una lectura válida, o null si falta, no es elegible o no es de esta acción.
+  function engineDharma(read, expectedActionKey) {
+    const dharma = read?.dharma;
+    if (!dharma || typeof dharma !== "object" || typeof dharma.eligible !== "boolean") return null;
+    // R3: previewFormula debe ser cadena con contenido; text() convertiría objetos, arrays, números o booleanos.
+    if (dharma.eligible !== true || dharma.actionKey !== expectedActionKey ||
+      typeof dharma.previewFormula !== "string" || !dharma.previewFormula.trim()) return null;
+    return dharma;
+  }
+
+  // HUD-API-01: evaluación del motor no disponible → acción no disponible, sin fórmula ni Dharma.
+  function engineReadFailedDetail() {
+    const reason = L("MTROL.ActionHud.Reason.EvaluationUnavailable");
+    return {
+      available: false,
+      unavailableReason: reason,
+      fields: [
+        field("formula", L("MTROL.ActionHud.Field.Formula"), reason, "na"),
+        field("availability", L("MTROL.ActionHud.Field.Availability"), availabilityValue(false, reason), "na")
+      ]
+    };
   }
 
   function formulaFields(read) {
@@ -548,6 +589,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
 
   function describeCompetency(actor, resolved) {
     const read = readEngineDescription(actor, resolved);
+    if (read === ENGINE_READ_FAILED) return engineReadFailedDetail();
     // AST-04 (Astrolabio Fase 2): la misma lectura viaja, sin exponerse, a la proyección `structured`.
     if (read) return { ...describeCompetencyFromEngine(actor, resolved, read), engineRead: read };
     const item = resolved.item;
@@ -680,9 +722,14 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     };
     let detail;
     let engineRead = null;
+    let attributeRead = null;
     if (resolved.status !== "ready" && resolved.status !== "inert") {
       detail = { available: false, unavailableReason: resolved.reason, fields: [field("availability", L("MTROL.ActionHud.Field.Availability"), resolved.reason, "na")] };
-    } else if (resolved.category === "attribute" && (engineRead = readEngineDescription(actor, resolved))) {
+    } else if (resolved.category === "attribute" && (attributeRead = readEngineDescription(actor, resolved)) === ENGINE_READ_FAILED) {
+      // HUD-API-01: el centinela no se guarda en engineRead (sólo lecturas válidas del motor viajan como lectura).
+      detail = engineReadFailedDetail();
+    } else if (resolved.category === "attribute" && attributeRead) {
+      engineRead = attributeRead;
       detail = describeAttributeFromEngine(actor, resolved, engineRead);
     } else if (resolved.category === "attribute") {
       const attribute = resolved.descriptor.attribute;

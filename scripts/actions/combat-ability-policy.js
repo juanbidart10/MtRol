@@ -1,20 +1,72 @@
 import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
 import {
-  evaluateOppositionResponsePolicy
+  evaluateOppositionResponsePolicy,
+  getUseResolution,
+  isReactiveUse,
+  listValidResponseUses,
+  USE_RESOLUTIONS
 } from "./opposition-policy.js";
+
+import { parseAttributeRollFormula } from "../rolls/attribute-roll-formula.js";
 
 const ATTRIBUTE_REFERENCE = /@atributos\.([A-Za-z0-9_]+)/g;
 const COMPETENCY_REFERENCE = /@competencias\.([A-Za-z0-9_]+)/g;
 const COMPETENCY_DIE_REFERENCE = /@competenciasDado\b(?:\.([A-Za-z0-9_.]*))?/g;
 const KNOWN_ROOT_REFERENCE = /@([A-Za-z][A-Za-z0-9_]*)/g;
 const KNOWN_ROOTS = Object.freeze([
-  "atributos", "competencias", "competenciasDado", "armas", "recursos", "vitales",
+  "atributos", "atributosTirada", "competencias", "competenciasDado", "armas", "recursos", "vitales",
   "mano", "manoDer", "manoIzq"
 ]);
 
+export const DAMAGE_VARIANTS = Object.freeze({ NORMAL: "NORMAL", COUNTERATTACK: "COUNTERATTACK" });
+
+// Usos del slot contextual de Orbe: viajan como modo declarado sin ser modalidades.
+const CONTEXTUAL_USE_MODES = Object.freeze(["attack", "movement"]);
+
+function findExecutionMode(item, declaredMode) {
+  return Array.from(item?.system?.executionModes ?? []).find(candidate => candidate?.modeId === declaredMode);
+}
+
+/**
+ * Fórmula de daño de una habilidad y de dónde sale: única regla para el motor, la
+ * hoja, la Forja y el HUD. Con COUNTERATTACK usa la segunda fórmula del mismo
+ * ámbito (modalidad o Item); vacía, hereda la normal al leer. "0" es explícito.
+ * `strictMode` rechaza una modalidad declarada que ya no existe.
+ */
+export function resolveDamageFormula(item, declaredMode = null, {
+  variant = DAMAGE_VARIANTS.NORMAL,
+  strictMode = false
+} = {}) {
+  const mode = findExecutionMode(item, declaredMode);
+  if (strictMode && declaredMode && !mode && !CONTEXTUAL_USE_MODES.includes(declaredMode)) {
+    throw Object.assign(new Error(`${item?.name ?? "La habilidad"} ya no tiene la modalidad declarada.`), {
+      reasonCode: "DECLARED_MODE_MISSING"
+    });
+  }
+  const source = mode ? "mode" : "item";
+  if (variant === DAMAGE_VARIANTS.COUNTERATTACK) {
+    const formula = String((mode ?? item?.system)?.counterDamageFormula ?? "").trim();
+    if (formula !== "") return { formula, inherited: false, source };
+  }
+  return {
+    formula: readNormalDamageFormula(item, mode),
+    inherited: variant === DAMAGE_VARIANTS.COUNTERATTACK,
+    source
+  };
+}
+
+/** Atributo de origen de esa variante; sin uno propio, hereda el normal. */
+export function resolveDamageSourceAttribute(item, { variant = DAMAGE_VARIANTS.NORMAL } = {}) {
+  const system = item?.system ?? {};
+  const own = variant === DAMAGE_VARIANTS.COUNTERATTACK ? system.counterDamageSourceAttribute : null;
+  return [own, system.damageSourceAttribute].find(key => MTROL_EFFECT_ATTRIBUTE_KEYS.includes(key)) ?? null;
+}
+
 export function getCanonicalDamageFormula(item, declaredMode = null) {
-  const mode = Array.from(item?.system?.executionModes ?? [])
-    .find(candidate => candidate?.modeId === declaredMode);
+  return resolveDamageFormula(item, declaredMode).formula;
+}
+
+function readNormalDamageFormula(item, mode) {
   if (mode && Object.hasOwn(mode, "damageFormula")) {
     return String(mode.damageFormula ?? "").trim();
   }
@@ -36,7 +88,8 @@ export function validateCanonicalFormula(formula, {
     return { valid: false, formula: text, errors: [`${label} vacía.`] };
   }
 
-  const errors = [];
+  // `@atributosTirada` sólo como sumando, y etiquetas `[mtrol:` reservadas al motor.
+  const errors = [...parseAttributeRollFormula(text).errors];
   for (const match of text.matchAll(ATTRIBUTE_REFERENCE)) {
     if (!MTROL_EFFECT_ATTRIBUTE_KEYS.includes(match[1])) {
       errors.push(`Atributo desconocido: @atributos.${match[1]}.`);
@@ -101,21 +154,34 @@ export function appendModifiersToFormula(formula, modifiers = []) {
 
 export function findTechnicallyCompatibleResponses(targetActor, actionDefinition) {
   return Array.from(targetActor?.items ?? []).filter(item =>
-    evaluateOppositionResponsePolicy({ actionDefinition, actor: targetActor, item }).valid
+    getUseResolution(item) === USE_RESOLUTIONS.BY_USE
+      ? hasExecutableResponseUse(item, targetActor, actionDefinition)
+      : evaluateOppositionResponsePolicy({ actionDefinition, actor: targetActor, item }).valid
   );
 }
 
-export function assertCanonicalOffensiveConfiguration({ item, targetActor, definition, declaredMode = null }) {
+// Un contraataque sin fórmula normal se rechazaría al declararlo.
+function hasExecutableResponseUse(item, actor, actionDefinition) {
+  const mode = item.system.responseMode ?? null;
+  return listValidResponseUses({ actionDefinition, actor, item, mode })
+    .some(use => use !== "COUNTERATTACK" || resolveDamageFormula(item, mode).formula !== "");
+}
+
+export function assertCanonicalOffensiveConfiguration({ item, targetActor, definition, declaredMode = null, strictMode = false }) {
   if (definition?.resolutionResult !== "damage") return true;
   const initial = validateCanonicalFormula(item?.system?.formula || item?.system?.formulaTirada, {
     label: "formula"
   });
-  const damage = validateCanonicalFormula(getCanonicalDamageFormula(item, declaredMode), {
-    allowWeapons: true,
-    label: "damageFormula"
-  });
+  const validateDamage = (formula, label) => validateCanonicalFormula(formula, { allowWeapons: true, label });
+  const damage = validateDamage(resolveDamageFormula(item, declaredMode, { strictMode }).formula, "damageFormula");
+  const counter = resolveDamageFormula(item, declaredMode, { variant: DAMAGE_VARIANTS.COUNTERATTACK, strictMode });
+  // Heredada es la misma fórmula: no hace falta validarla dos veces.
+  const counterDamage = counter.inherited ? damage : validateDamage(counter.formula, "fórmula de daño en contraataque");
   if (!initial.valid) throw new Error(`Configuración inválida de ${item?.name}: ${initial.errors.join(" ")}`);
   if (!damage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${damage.errors.join(" ")}`);
+  if (!counterDamage.valid) throw new Error(`Configuración inválida de ${item?.name}: ${counterDamage.errors.join(" ")}`);
+  // Al responder con `by-use`, dominio y uso ya los validó la política de respuesta.
+  if (isReactiveUse(definition.use)) return true;
   if (!definition.actionDomain) throw new Error(`${item?.name} no tiene actionDomain válido.`);
   if (!Array.isArray(definition.allowedResponses) || definition.allowedResponses.length === 0) {
     throw new Error(`${item?.name} no declara allowedResponses.`);

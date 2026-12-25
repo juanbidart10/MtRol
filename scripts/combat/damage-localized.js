@@ -289,7 +289,9 @@ export async function aplicarDanioLocalizado({
   combatId = null,
   damageSourceAttribute = null,
   localizacionRoll = null,
-  transactionId = null
+  transactionId = null,
+  authority = null,
+  execution = null
 } = {}) {
   logger.debug("DAMAGE", "damage request started", {
     actorUuid: actor?.uuid ?? null,
@@ -363,6 +365,8 @@ export async function aplicarDanioLocalizado({
       targetActor: actorObjetivo,
       targetTokenDocument,
       transactionId,
+      authority,
+      execution,
       payload: {
         transactionId,
         danio: danioFinal,

@@ -1,4 +1,5 @@
 import { preUpdateActorDispatcher, updateActorDispatcher } from "../core/hook-dispatcher.js";
+import { documentedException } from "../runtime/authority-boundary.js";
 import { logger } from "../utils/logger.js";
 
 const DEATH_TRANSITION_DATA = new Map();
@@ -290,24 +291,39 @@ function clearDeathFxKeys(actor) {
   actorDeathFxKeys.delete(actor.uuid);
 }
 
-async function setDeathStatus(actor, statusId, active) {
-  const currentlyActive =
-    actorHasStatus(actor, statusId);
+function getPersistedHpValue(actor) {
+  return toNumber(actor?._source?.system?.vitales?.hp?.value ?? actor?.system?.vitales?.hp?.value, 0);
+}
 
-  if (currentlyActive === active) return false;
+// FORGE-01 E1 (D-16): el estado de muerte es función del HP persistido, no del
+// valor capturado al empezar ni de la operación que lo cambió. Se relee justo
+// antes de cada escritura y se repite si cambió mientras tanto. Nunca escribe HP.
+const DEATH_STATUS_CONVERGENCE_LIMIT = 5;
 
+async function convergeDeathStatus(actor, statusId) {
+  let changed = false;
   syncingActors.add(actor.uuid);
-
   try {
-    await actor.toggleStatusEffect(statusId, {
-      active,
-      overlay: true
-    });
+    for (let attempt = 0; attempt < DEATH_STATUS_CONVERGENCE_LIMIT; attempt += 1) {
+      const active = getPersistedHpValue(actor) <= 0;
+      if (actorHasStatus(actor, statusId) === active) break;
+      await documentedException("actor:death-status", () => actor.toggleStatusEffect(statusId, {
+        active,
+        overlay: true
+      }));
+      changed = true;
+    }
   } finally {
     syncingActors.delete(actor.uuid);
   }
+  return changed;
+}
 
-  return true;
+/** Recalcula una vez el estado de muerte, sin efectos visuales. */
+export async function convergeDeathState(actor) {
+  if (!actor?.system?.vitales?.hp || !canManageActorDeath(actor) || syncingActors.has(actor.uuid)) return false;
+  const statusId = resolveDeathStatusId();
+  return statusId ? convergeDeathStatus(actor, statusId) : false;
 }
 
 export async function syncDeathState(actor, options = {}) {
@@ -334,7 +350,8 @@ export async function syncDeathState(actor, options = {}) {
   if (!statusId) return false;
 
   if (died) {
-    await setDeathStatus(actor, statusId, true);
+    await convergeDeathStatus(actor, statusId);
+    if (getPersistedHpValue(actor) > 0) return false;
 
     const targetToken =
       await resolveTargetToken(options.mtrolDeathTargetTokenUuid);
@@ -349,7 +366,8 @@ export async function syncDeathState(actor, options = {}) {
   }
 
   if (revived) {
-    await setDeathStatus(actor, statusId, false);
+    await convergeDeathStatus(actor, statusId);
+    if (getPersistedHpValue(actor) <= 0) return false;
     clearDeathFxKeys(actor);
     return true;
   }

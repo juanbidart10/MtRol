@@ -23,7 +23,8 @@ const RESOURCE_ORIGINS = new Set([
   "dharma-spend",
   "consumable",
   "passive-effect",
-  "awakening-grant"
+  "awakening-grant",
+  "awakening-selection"
 ]);
 
 const RESTORABLE_RESOURCES = new Set(["hp", "mp"]);
@@ -105,15 +106,20 @@ export async function runActorResourceTransaction(
         origin: normalized.origin,
         ...normalized.metadata
       },
+      // FG-H12: scope opcional del llamador; sin él, contrato previo.
+      authority: transaction.authority ?? null,
       apply: async ({ checkpoint }) => {
         let mutationStarted = false;
         const beforeWrite = async () => {
-          if (mutationStarted) return;
-          mutationStarted = true;
-          await checkpoint("resource-write-intent", { actorUuid: normalized.actorUuid });
+          if (!mutationStarted) {
+            mutationStarted = true;
+            await checkpoint("resource-write-intent", { actorUuid: normalized.actorUuid });
+          }
+          // Vale para cada escritura, no sólo para la primera.
+          transaction.authority?.assert();
         };
         let result;
-        try { result = await operation(actor, { beforeWrite }); }
+        try { result = await operation(actor, { beforeWrite, checkpoint }); }
         catch (error) {
           // Only audited internal callers opt in; never infer safety from a
           // missing checkpoint in an arbitrary operation callback.
@@ -131,7 +137,22 @@ export async function runActorResourceTransaction(
       },
       reconcile: async persistedReceipt => {
         const applied = persistedReceipt.checkpoints?.["resource-applied"];
-        if (!applied) return { resolved: false };
+        if (!applied) {
+          // P1-E4A-01: una operación que lo declara puede reconciliar un
+          // resultado ambiguo sólo con evidencia durable del dominio (el estado
+          // persistido coincide con la intención registrada). Sin evidencia
+          // positiva el recibo sigue en revisión: nunca se libera solo.
+          if (typeof transaction.reconcileFromState !== "function") return { resolved: false };
+          const recovered = await transaction.reconcileFromState(actor, persistedReceipt);
+          if (!recovered) return { resolved: false };
+          return { resolved: true, result: {
+            ...recovered,
+            actorUuid: normalized.actorUuid,
+            transactionId: normalized.transactionId,
+            origin: normalized.origin,
+            replayed: true
+          } };
+        }
         return { resolved: true, result: persistedReceipt.result ?? {
           ...applied,
           actorUuid: normalized.actorUuid,
@@ -193,7 +214,8 @@ export async function restoreActorResourceAuthoritative(actor, resource, amount,
   origin = "consumable",
   parentTransactionId = null,
   commit = null,
-  updateOptions = {}
+  updateOptions = {},
+  authority = null
 } = {}) {
   const normalizedResource = String(resource ?? "").trim().toLowerCase();
   const normalizedAmount = Number(amount);
@@ -212,7 +234,8 @@ export async function restoreActorResourceAuthoritative(actor, resource, amount,
     transactionId,
     origin,
     metadata: { parentTransactionId },
-    tracksWrites: true
+    tracksWrites: true,
+    authority
   }, async (canonicalActor, { beforeWrite }) => {
     const resourceData = canonicalActor.system?.vitales?.[normalizedResource];
     const before = Number(resourceData?.value);

@@ -17,7 +17,9 @@ async function destroyEquippedItemInternal({
   item,
   slot = null,
   reason = "destruido",
-  createChatMessage = false
+  createChatMessage = false,
+  // Frontera del llamador, revalidada antes de cada escritura de la destrucción.
+  boundary = (_label, write) => write()
 } = {}) {
   if (!actor || !item?.id) {
     return {
@@ -65,7 +67,7 @@ async function destroyEquippedItemInternal({
         ])
       );
 
-    await actor.update(updates);
+    await boundary("actor:equipment-slot", () => actor.update(updates));
   }
 
   const itemStillExists =
@@ -74,14 +76,14 @@ async function destroyEquippedItemInternal({
     null;
 
   if (itemStillExists) {
-    await actor.deleteEmbeddedDocuments(
+    await boundary("actor:delete-item", () => actor.deleteEmbeddedDocuments(
       "Item",
       [currentItem.id]
-    );
+    ));
   }
 
   if (createChatMessage) {
-    await ChatMessage.create({
+    await boundary("chatMessage:create:destruction", () => ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
       content: `
         <div class="mtrol-chat-card">
@@ -89,7 +91,7 @@ async function destroyEquippedItemInternal({
           <p>${escapeHTML(reason)}</p>
         </div>
       `
-    });
+    }));
   }
 
   return {

@@ -200,6 +200,7 @@ export function resolveEffects(context, {
 
   return Object.freeze({
     formulaData: state.formulaData ?? context.formulaData,
+    componentMultipliers: Object.freeze({ ...state.componentMultipliers }),
     value: state.currentDamage ?? state.value ?? null,
     resourceIntents: Object.freeze(state.resourceIntents ?? []),
     immunityPolicies: Object.freeze(state.immunityPolicies ?? []),

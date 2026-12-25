@@ -9,7 +9,7 @@ globalThis.foundry = {
 };
 
 const users = new Map([
-  ["gm", { id: "gm", isGM: true }],
+  ["gm", { id: "gm", isGM: true, active: true }],
   ["owner", { id: "owner", isGM: false }]
 ]);
 const actors = new Map();

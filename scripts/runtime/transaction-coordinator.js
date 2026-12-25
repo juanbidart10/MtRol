@@ -49,6 +49,12 @@ export class TransactionCoordinator {
     return store.get(target, transactionId);
   }
 
+  // Operación viva en este cliente. No dice nada de otros clientes.
+  isInFlight(scope, transactionId) {
+    const { target } = this.resolveStore(scope);
+    return this.inFlight.has(`${target.uuid ?? target.id ?? target.scopeId ?? "runtime"}:${transactionId}`);
+  }
+
   // Damage and resources share the affected Actor, not the attacker. Orbs use
   // the same Actor write boundary. No gameplay state is stored in this queue.
   recoveryKey(scope, command, metadata = {}) {
