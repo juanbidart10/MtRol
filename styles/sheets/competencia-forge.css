@@ -1,8 +1,7 @@
 /* =========================================================
    MTROL - FORJA DE HABILIDADES (FORGE-01 V1)
 
-   Todo cuelga de `.mtrol-forja`, la clase de la ventana. La pantalla no está
-   activada: ninguna hoja registrada usa todavía esta clase.
+   Todo cuelga de `.mtrol-forja`, la clase de la ventana.
 
    La geometría sale del diseño aprobado, de 1536 x 1024. `--u` es un píxel
    de ese diseño, escalado al ancho real de la ventana.

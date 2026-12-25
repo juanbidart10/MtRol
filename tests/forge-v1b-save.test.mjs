@@ -31,7 +31,7 @@ const BASE = Object.freeze({
   actionDomain: "PHYSICAL", responseDomain: null, responseCapability: "DEFENSE",
   formula: "1d20 + @atributos.fuerza", damageFormula: "1d8", damageSourceAttribute: "fuerza",
   resolutionResult: "damage", requiresOpposition: true, ejecutaDanio: true, damageCostType: "none",
-  executionModes: [], banner: "", descripcion: "", fx: { autocast: "", duracion: 5000 }
+  counterDamageFormula: "", executionModes: [], banner: "", descripcion: "", fx: { autocast: "", duracion: 5000 }
 });
 
 function item(system = {}, { id = "i1", type = "competencia" } = {}) {
@@ -140,7 +140,7 @@ test("M4-04b: habilidades distintas no se esperan entre sí y un fallo no traba 
 
 test("M4-05: reenviar el mismo guardado no escribe otra vez", async () => {
   const current = item();
-  const changes = { "system.nivel": edit(2, 3), "system.capabilities": edit(BASE.capabilities, ["OFFENSIVE", "DEFENSE", "REACTION", "MOVEMENT"]) };
+  const changes = { "system.nivel": edit(2, 3), "system.capabilities": edit(BASE.capabilities, ["OFFENSIVE", "DEFENSE", "REACTION", "DODGE"]) };
   assert.equal((await save(current, changes)).status, "saved");
   assert.equal((await save(current, changes)).status, "unchanged");
   assert.equal(current.updates.length, 1);
@@ -171,7 +171,9 @@ test("la validación usa los validadores reales: fórmula, dominio, respuestas y
     ["f5", "system.actionDomain", "PHYSICAL", null],
     ["f6", "system.executionModes", [], mode({ damageFormula: "@nada" })],
     ["f7", "system.executionModes", [], [...mode(), ...mode()]],
-    ["f8", "system.executionModes", [], mode({ counterDamageFormula: "1d4" })],
+    ["f8", "system.executionModes", [], mode({ counterDamageFormula: "@nada" })],
+    ["f8b", "system.executionModes", [], mode({ inventado: "1d4" })],
+    ["f8c", "system.counterDamageFormula", "", "1d8 + @atributos.magia"],
     ["f9", "system.damageSourceAttribute", "fuerza", "magia"],
     ["f10", "name", "Tajo", "  "]
   ]) {
@@ -234,7 +236,7 @@ test("M4-08c: relevo del Primary antes de escribir, esperando en la cola o leyen
 
 test("M4-09: una lista es un solo campo; cambiar otra opción de la misma lista es conflicto", async () => {
   const current = item({ capabilities: [...BASE.capabilities, "DODGE"] });
-  const result = await save(current, { "system.capabilities": edit(BASE.capabilities, [...BASE.capabilities, "MOVEMENT"]) });
+  const result = await save(current, { "system.capabilities": edit(BASE.capabilities, [...BASE.capabilities, "COUNTERATTACK"]) });
   assert.equal(result.status, "conflict");
   assert.deepEqual(result.conflicts[0].current, [...BASE.capabilities, "DODGE"]);
   assert.equal(current.updates.length, 0);
@@ -242,7 +244,7 @@ test("M4-09: una lista es un solo campo; cambiar otra opción de la misma lista 
 
 test("campos ajenos, bloqueados o mal formados se rechazan antes de escribir", async () => {
   const current = item();
-  for (const field of ["system.counterDamageFormula", "system.useResolution", "system.technicalId", "system.fx", "system",
+  for (const field of ["system.useResolution", "system.technicalId", "system.fx", "system",
     "flags.mtrol.x", "_id", "ownership", "__proto__", "constructor", "system.capabilities.0"]) {
     const changes = Object.fromEntries([["system.nivel", edit(2, 3)]]);
     Object.defineProperty(changes, field, { value: edit(null, "x"), enumerable: true });
@@ -252,7 +254,8 @@ test("campos ajenos, bloqueados o mal formados se rechazan antes de escribir", a
     { "system.nivel": { original: 2, draft: 3, force: true } }]) {
     await assert.rejects(save(current, changes), reason("COMPETENCE_SAVE_PAYLOAD_INVALID"));
   }
-  for (const [field, draft] of [["system.nivel", "3"], ["system.nivel", 2.5], ["system.nivel", null], ["system.formula", null],
+  for (const [field, draft] of [["system.nivel", "3"], ["system.nivel", 2.5], ["system.nivel", null], ["system.nivel", 9], ["system.nivel", 0], ["system.effectDuration", -2], ["system.cooldown", -1],
+    ["system.fx.duracion", -1], ["system.fx.escala", -0.5], ["system.formula", null],
     ["system.capabilities", "OFFENSIVE"], ["system.capabilities", [1]], ["system.requiresTarget", "true"], ["system.fx.escala", NaN]]) {
     await assert.rejects(save(current, { [field]: edit(null, draft) }), reason("COMPETENCE_SAVE_VALUE_INVALID"), field);
   }
@@ -300,4 +303,44 @@ test("el command y la acción de socket llegan al servicio en el Primary, sin re
 test("el servicio no está conectado a la hoja actual", async () => {
   const sheet = await readFile(new URL("../scripts/sheets/items/competencia-sheet.js", import.meta.url), "utf8");
   assert.doesNotMatch(sheet, /competence-forge/);
+});
+
+test("F5-03: el rechazo de un número explica el límite, y los decimales y negativos válidos se guardan", async () => {
+  const current = item();
+  await assert.rejects(save(current, { "system.nivel": edit(2, 9) }), /Nivel debe ser un número entero entre 1 y 5\./);
+  await assert.rejects(save(current, { "system.fx.escala": edit(1, -1) }), /Escala debe ser un número igual o mayor que 0\./);
+  assert.equal(current.updates.length, 0);
+  const valid = { "system.effectIntensity": edit(undefined, -0.5), "system.fx.escala": edit(undefined, 2.7) };
+  assert.equal((await save(current, valid)).status, "saved");
+});
+
+test("F5-03: los límites de la Forja son los del modelo", async () => {
+  class Field { constructor(first, second) { this.children = first; Object.assign(this, second ?? first); } }
+  const fields = Object.fromEntries(["String", "Number", "Array", "Schema", "Boolean", "HTML"].map(kind => [`${kind}Field`, class extends Field { kind = kind; }]));
+  foundry.data = { fields };
+  foundry.abstract = { TypeDataModel: class {} };
+  const { CompetenciaDataModel } = await import("../models/competencia-model.js");
+  const schema = CompetenciaDataModel.defineSchema();
+  const numeric = Object.entries(draftModule.COMPETENCE_FORGE_FIELDS).filter(([, { type }]) => ["integer", "number"].includes(type));
+  assert.equal(numeric.length, 6);
+  for (const [path, { type, min, max }] of numeric) {
+    const [, key, child] = path.split(".");
+    const field = child ? schema[key].children[child] : schema[key];
+    assert.deepEqual([type === "integer", min, max], [field.integer === true, field.min, field.max], path);
+  }
+});
+
+test("Movimiento no se puede agregar hasta E2b, tampoco con by-use; el guardado o heredado se conserva", async () => {
+  for (const useResolution of ["legacy", "by-use"]) {
+    const current = item({ useResolution });
+    const result = await save(current, { "system.capabilities": edit(BASE.capabilities, [...BASE.capabilities, "MOVEMENT"]) });
+    assert.deepEqual([result.status, current.updates.length], ["invalid", 0], useResolution);
+    assert.match(result.errors[0], /Movimiento todavía no se puede agregar/);
+  }
+  const stored = item({ capabilities: ["OFFENSIVE", "MOVEMENT"], responseCapability: null });
+  const kept = await save(stored, { "system.capabilities": edit(["OFFENSIVE", "MOVEMENT"], ["OFFENSIVE", "MOVEMENT", "DODGE", "REACTION"]) });
+  assert.equal(kept.status, "saved");
+  const inherited = item({ capabilities: [], categoria: "hechizo", defenseType: "dodge", responseCapability: null });
+  const widened = await save(inherited, { "system.capabilities": edit([], ["OFFENSIVE", "MOVEMENT", "DODGE", "REACTION", "DEFENSE"]) });
+  assert.equal(widened.status, "saved");
 });

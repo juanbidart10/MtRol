@@ -20,8 +20,8 @@ import {
 } from "../sheets/actors/personaje-sheet.js";
 
 import {
-  CompetenciaSheet
-} from "../sheets/items/competencia-sheet.js";
+  CompetenciaForgeSheet
+} from "../sheets/items/competencia-forge-sheet.js";
 
 import {
   ObjetoSheet
@@ -212,9 +212,11 @@ export async function initMtrol() {
   // REGISTER ITEM SHEETS
   // =========================
 
+  // La Forja es el único editor de habilidades. La hoja anterior sigue en
+  // `competencia-sheet.js`, sin registrar, sólo para una reversión.
   ItemsCollection.registerSheet(
     "mtrol",
-    CompetenciaSheet,
+    CompetenciaForgeSheet,
     {
       types: ["competencia"],
       makeDefault: true

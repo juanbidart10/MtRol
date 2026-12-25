@@ -6,19 +6,20 @@
 import { resolveActionDefinition } from "../actions/action-definition-resolver.js";
 import { assertCanonicalOffensiveConfiguration, validateCanonicalFormula } from "../actions/combat-ability-policy.js";
 import { MTROL_RESOLUTION_RESULTS } from "../actions/ability-config.js";
-import { DEFAULT_ALLOWED_RESPONSES } from "../actions/opposition-policy.js";
+import { DEFAULT_ALLOWED_RESPONSES, OPPOSITION_CAPABILITIES, resolveActionCapabilities } from "../actions/opposition-policy.js";
 import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
 import { MTROL_ORB_IDS } from "../progression/orb-registry.js";
 import { authoritativeWrite, liveAuthorityScope } from "../runtime/authority-boundary.js";
 import {
   compareForgeDraft,
+  describeInvalidForgeValue,
   isCompetenceForgeField,
   isSameForgeValue,
   isValidForgeValue,
   normalizeForgeValue
 } from "./competence-forge-draft.js";
 
-const EXECUTION_MODE_KEYS = Object.freeze(["modeId", "label", "strategy", "resolutionResult", "damageFormula"]);
+const EXECUTION_MODE_KEYS = Object.freeze(["modeId", "label", "strategy", "resolutionResult", "damageFormula", "counterDamageFormula"]);
 
 const itemSaveQueues = new Map();
 
@@ -56,7 +57,7 @@ function assertPayload(payload) {
       invalid(`${field} debe incluir su valor original y el nuevo`);
     }
     if (!isValidForgeValue(field, normalizeForgeValue(field, change.draft))) {
-      fail("COMPETENCE_SAVE_VALUE_INVALID", `El valor de ${field} no es válido.`);
+      fail("COMPETENCE_SAVE_VALUE_INVALID", describeInvalidForgeValue(field));
     }
   }
   return changes;
@@ -112,6 +113,14 @@ function withDerivedWrites(item, writes) {
   return derived;
 }
 
+// Movimiento no se puede agregar hasta que la ficha permita elegir el uso (E2b).
+// El que ya tenía la habilidad, guardado o heredado, se conserva.
+function newUseErrors(item, writes) {
+  const { MOVEMENT } = OPPOSITION_CAPABILITIES;
+  return writes["system.capabilities"]?.includes(MOVEMENT) && !resolveActionCapabilities(item).capabilities.includes(MOVEMENT)
+    ? ["Movimiento todavía no se puede agregar a una habilidad."] : [];
+}
+
 function executionModeErrors(modes) {
   const errors = [];
   const ids = modes.map(mode => String(mode.modeId ?? "").trim());
@@ -156,7 +165,9 @@ export function validateCompetenceForgeResult(item) {
     }
   }
   if (definition.resolutionResult !== "damage") {
-    for (const [field, options] of [["formula", {}], ["damageFormula", { allowWeapons: true }]]) {
+    for (const [field, options] of [
+      ["formula", {}], ["damageFormula", { allowWeapons: true }], ["counterDamageFormula", { allowWeapons: true }]
+    ]) {
       errors.push(...validateCanonicalFormula(system[field], { required: false, label: field, ...options }).errors);
     }
   }
@@ -197,7 +208,7 @@ export async function saveCompetenceForgeAuthoritative(payload = {}, {
     }
     const writes = withDerivedWrites(item, comparison.writes);
     if (!Object.keys(writes).length) return { status: "unchanged", itemUuid };
-    const errors = validateCompetenceForgeResult(projectItem(item, writes));
+    const errors = [...newUseErrors(item, writes), ...validateCompetenceForgeResult(projectItem(item, writes))];
     if (errors.length) return { status: "invalid", itemUuid, errors };
 
     const updated = await authoritativeWrite(authority, "competence:forge-save", () => {
