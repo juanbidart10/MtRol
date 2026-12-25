@@ -46,7 +46,7 @@ export function findPendingActionMessage(pendingActionId, presentationType) {
   ) ?? null;
 }
 
-function canShowDamageButton(pendingAction, result) {
+export function canShowDamageButton(pendingAction) {
   return pendingAction.status === "resolved" &&
     pendingAction.winnerResolutionResult === "damage" &&
     pendingAction.damage?.available === true &&
@@ -155,7 +155,7 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
   const source = p.sourceActorName ?? "Iniciador";
   const target = p.targetActorName ?? "Objetivo";
   const capability = RESPONSE_LABELS[p.responseDeclaration?.selectedCapability] ?? "Respuesta";
-  const damageAvailable = canShowDamageButton(p, result);
+  const damageAvailable = canShowDamageButton(p);
   const movementAvailable = canShowReactionMovementButton(p);
   const status = p.status === "cancelled" ? "Cancelada"
     : p.status === "recovery-required" ? "Requiere revisión del GM"
