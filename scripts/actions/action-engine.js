@@ -2720,7 +2720,9 @@ export async function completeReactionMovementAuthoritative(
   if (sourceActor) {
     await boundary("turn:complete-resolved-action", () => completeResolvedTurnAction(sourceActor, {
       resolutionId: pendingAction.id,
-      completionId: `reaction-movement:${pendingAction.id}`
+      completionId: `reaction-movement:${pendingAction.id}`,
+      // TURN-EXPIRED-01: si el turno ya cambió (p. ej. el GM lo pasó a mano), no se toca otro.
+      requirePendingResolution: true
     }, { combat: getRuntimeCombat(pendingAction.combatId) }));
   }
   return { pendingAction, movement: foundry.utils.deepClone(movement) };
