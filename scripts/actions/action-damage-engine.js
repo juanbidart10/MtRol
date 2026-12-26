@@ -2327,7 +2327,7 @@ async function completeCancelledDamageTurn(pendingAction, { authority = null } =
     await authoritativeWrite(authority, "turn:complete-resolved-action", () => completeResolvedTurnAction(turnActor, {
       resolutionId: pendingAction.id,
       completionId: `damage-cancelled:${pendingAction.id}`
-    }, { authority, keepMarkIfSent: true }));
+    }, { authority, combat: damageCombat(pendingAction), keepMarkIfSent: true }));
   }
 }
 
