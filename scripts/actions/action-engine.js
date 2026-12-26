@@ -173,6 +173,13 @@ function findPendingActionCombat(pendingActionId) {
   return owners[0] ?? null;
 }
 
+/** Se exige antes de abrir un recibo: sin dueño no hay Combat donde escribir. */
+function assertReactionMovementOwned(pendingActionId) {
+  const combat = findPendingActionCombat(pendingActionId);
+  if (!combat) throw responseAttemptError("El movimiento reactivo ya no está disponible.", "NO_PENDING_ACTION");
+  return combat;
+}
+
 function getPendingActionCombatId(pendingActionId) {
   return findPendingActionCombat(pendingActionId)?.id ?? game.combat?.id ?? null;
 }
@@ -2549,7 +2556,9 @@ export async function clearPendingActionAuthoritative(
     throw new Error("Solo el GM autoritativo puede limpiar acciones pendientes.");
   }
 
-  await ensurePendingActionCache(getPendingActionCombatId(pendingActionId));
+  const owner = findPendingActionCombat(pendingActionId);
+  if (!owner) return false;
+  await ensurePendingActionCache(owner.id);
   const pendingAction =
     pendingActions.get(pendingActionId);
 
@@ -2659,7 +2668,7 @@ export async function completeReactionMovementAuthoritative(
   if (!game.user?.isGM) {
     throw new Error("Sólo el GM autoritativo puede cerrar el movimiento reactivo.");
   }
-  await ensurePendingActionCache(getPendingActionCombatId(pendingActionId));
+  await ensurePendingActionCache(assertReactionMovementOwned(pendingActionId).id);
   const pendingAction = pendingActions.get(pendingActionId);
   const movement = pendingAction?.reactionMovement;
   if (!pendingAction || pendingAction.status !== "resolved" || movement?.status !== "available") {
@@ -2994,6 +3003,7 @@ configureActionDamageDependencies({
 
 configureOppositionActionOperations({
   assertPendingActionCancellable,
+  assertReactionMovementOwned,
   assertResponseGate: (pendingActionId, request) => assertResponseGate(getPendingAction(pendingActionId), request),
   attachDefenseRollAuthoritative,
   clearPendingActionAuthoritative,
