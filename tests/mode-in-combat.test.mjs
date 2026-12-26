@@ -2,12 +2,13 @@
 // La elección de modalidad viaja en el mismo contexto que el slot de Habilidad Especial, sin slot.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { combat, mpOf, openOpposition, state, turn, users } from "./helpers/opposition-response-fixture.mjs";
+import { actions, combat, mpOf, openOpposition, state, turn, users } from "./helpers/opposition-response-fixture.mjs";
 import { pendingActionCache } from "../scripts/actions/pending-action-cache.js";
 
 const warnings = [];
 let picked = null;
-globalThis.Dialog = { wait: async () => picked };
+let asked = 0;
+globalThis.Dialog = { wait: async () => { asked += 1; return picked; } };
 foundry.appv1 = { sheets: { ActorSheet: class { static get defaultOptions() { return {}; } render() {} } } };
 globalThis.ui = { notifications: { info() {}, warn: message => warnings.push(message), error: message => warnings.push(message) } };
 Math.clamp ??= (value, min, max) => Math.min(max, Math.max(min, value));
@@ -32,11 +33,12 @@ async function ownTurn(t, system) {
   return f;
 }
 
-function execute(f, rolls, modeId) {
+function execute(f, rolls, modeId, { actor = f.attacker, item = f.attack } = {}) {
   state.rolls = [...rolls];
   picked = modeId;
+  asked = 0;
   const sheet = Object.assign(Object.create(PersonajeSheet.prototype), {
-    actor: f.attacker, _mtrolPreparedDharmaSpends: new Map(), _getItemFromEvent: () => f.attack, _formulaCompetenciaPorNivel: () => "1d20"
+    actor, _mtrolPreparedDharmaSpends: new Map(), _getItemFromEvent: () => item, _formulaCompetenciaPorNivel: () => "1d20"
   });
   return sheet._executeCompetenciaRoll({ currentTarget: { dataset: {}, closest: () => null }, preventDefault() {}, stopPropagation() {} });
 }
@@ -94,4 +96,44 @@ test("un slot inválido se sigue rechazando", async t => {
   for (const slot of [0, 9, "x"]) await assert.rejects(finalize(f, { slot }), /slot de Habilidad Especial/);
   await assert.rejects(finalize(f, { slot: 1 }), /no tiene una habilidad asignada/);
   assert.equal(acted(f), false);
+});
+
+// ------------------------------------------------------------- Respuestas
+const TWO_MODES = { effect: "none", responseCapability: "COUNTERATTACK", executionModes: [
+  mode({ resolutionResult: "damage", damageFormula: "7" }), mode({ modeId: "B", label: "B", resolutionResult: "damage", damageFormula: "9" })] };
+async function response(t, system) {
+  const f = await openOpposition(t, { counterSystem: { ...TWO_MODES, ...system } });
+  warnings.length = 0;
+  return Object.assign(f, { answer: (rolls, modeId) => execute(f, rolls, modeId, { actor: f.defender, item: f.counter }) });
+}
+
+test("al responder vale la modalidad elegida, aunque la habilidad tenga otra sugerida", async t => {
+  for (const responseMode of [null, "GOLPE"]) {
+    const f = await response(t, { responseMode });
+    await f.answer([15], "B");
+    const pending = f.persisted();
+    assert.deepEqual([warnings, asked, pending.status, pending.responseDeclaration.mode], [[], 1, "resolved", "B"]);
+    assert.equal(pending.damage.damageFormula, "9");
+    assert.equal(mpOf(f.defender), 5);
+  }
+});
+
+test("cerrar la elección de modalidad al responder no declara ni cobra", async t => {
+  const f = await response(t);
+  await f.answer([], null);
+  assert.deepEqual([f.persisted().responseDeclaration ?? null, mpOf(f.defender), state.rolled], [null, 10, 0]);
+});
+
+test("una respuesta ya declarada conserva su modalidad y no se vuelve a preguntar", async t => {
+  const f = await response(t);
+  await actions.declareOppositionResponseAuthoritative({ pendingActionId: f.id, defenderActorUuid: f.defender.uuid,
+    responseItemId: f.counter.id, selectedCapability: "COUNTERATTACK", mode: "B", requestingUserId: users.defender.id });
+  await f.answer([15], "GOLPE");
+  assert.deepEqual([warnings, asked, f.persisted().damage.damageFormula], [[], 0, "9"]);
+});
+
+test("Meditar no ofrece sus modalidades al responder", async t => {
+  const f = await response(t, { effect: "mpRecovery", executionModes: [] });
+  await f.answer([15], "RECOVER_MP");
+  assert.deepEqual([warnings, asked, f.persisted().status, mpOf(f.defender)], [[], 0, "resolved", 5]);
 });
