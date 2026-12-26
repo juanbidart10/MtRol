@@ -34,14 +34,14 @@ export function selectOwnTurnUse(item, { declaredMode = null } = {}) {
 }
 
 /** Uso con el que se responde. Una respuesta ya declarada conserva el suyo. */
-export async function selectResponseUse({ actor, item, opposition }) {
+export async function selectResponseUse({ actor, item, opposition, mode = item.system?.responseMode ?? null }) {
   const preset = item.system?.responseCapability ?? null;
   const declared = opposition?.responseDeclaration;
   if (declared?.itemId === item.id) return { cancelled: false, use: declared.selectedCapability ?? null };
   // Una oposición anterior a las variantes termina con la consecuencia única.
   if (opposition?.rulesVersion === undefined) return { cancelled: false, use: preset };
   const uses = listExecutableResponseUses({
-    actionDefinition: opposition, actor, item, mode: item.system?.responseMode ?? null
+    actionDefinition: opposition, actor, item, mode
   });
   return chooseUse(item, uses, preset);
 }
