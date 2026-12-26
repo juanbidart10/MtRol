@@ -336,3 +336,114 @@ test("clic del Primary antes de terminar la carga: se rechaza sin efectos y el b
   await launch.click();
   assert.equal(f.totals().hp, 13);
 });
+
+/** Tarjeta en pantalla con LANZAR habilitado; el derecho cambia después de dibujarla. */
+async function mounted(t, user = users.gm, { jquery = false } = {}) {
+  const f = await openDamage(t);
+  reload();
+  const { launch } = await render(f, user, { jquery });
+  const view = onScreen(t, launch);
+  game.ready = true;
+  if (user === users.gm) await f.recover();
+  assert.equal(launch.disabled, false);
+  assert.equal(launch.listeners.size, 1);
+  const stored = combat.flags.mtrol.runtime.pendingActions[f.id];
+  const requests = [];
+  t.mock.method(game.socket, "emit", (_channel, message) => { if (message.action === "mtrolExecuteResolvedDamage") requests.push(message); });
+  return { f, launch, view, stored, requests, before: f.totals() };
+}
+/** Foundry avisa a todos los clientes de cada escritura del Combat. */
+async function combatUpdated(changes = { flags: { mtrol: { runtime: { pendingActions: {} } } } }) {
+  for (const hook of state.hooks.get("updateCombat") ?? []) await hook(combat, changes, {}, users.gm.id);
+}
+function assertWithdrawn(launch, label) {
+  assert.equal(launch.disabled, true, label);
+  assert.match(launch.textContent, /no disponible/i, label);
+  assert.match(launch.title, /ya no/i, label);
+}
+const GONE = ["cancelled", "applied", "rolling", "close-pending", "recovery-required"];
+
+for (const status of GONE) {
+  test(`derecho ${status} con la tarjeta en pantalla: ir a otro combate y volver no deja LANZAR habilitado`, async t => {
+    const { f, launch, view, stored, before } = await mounted(t);
+    stored.damage.status = status;
+    await view(OTHER);
+    assert.equal(launch.disabled, true);
+    await view(combat);
+    assertWithdrawn(launch, status);
+    assert.deepEqual(f.totals(), before);
+  });
+
+  test(`derecho ${status}: se retira al llegar el cambio, sin tocar el tracker, para el GM y el ganador`, async t => {
+    for (const user of [users.gm, users.attacker]) for (const jquery of [false, true]) {
+      const { f, launch, stored, before } = await mounted(t, user, { jquery });
+      stored.damage.status = status;
+      await combatUpdated();
+      assertWithdrawn(launch, `${status} (${user.id})`);
+      assert.deepEqual(f.totals(), before);
+    }
+  });
+
+  test(`derecho ${status}: un clic tardío no pide ni ejecuta el daño`, async t => {
+    for (const user of [users.gm, users.attacker]) {
+      const { f, launch, stored, requests, before } = await mounted(t, user);
+      stored.damage.status = status;
+      await launch.click();
+      assertWithdrawn(launch, `${status} (${user.id})`);
+      assert.equal(requests.length, 0);
+      assert.deepEqual(f.totals(), before);
+    }
+  });
+}
+
+test("la oposición o su Combat desaparecen con la tarjeta en pantalla: LANZAR se retira", async t => {
+  const first = await mounted(t);
+  delete combat.flags.mtrol.runtime.pendingActions[first.f.id];
+  await combatUpdated();
+  assertWithdrawn(first.launch, "sin registro");
+
+  const second = await mounted(t);
+  const { combats } = game;
+  t.after(() => { game.combats = combats; });
+  game.combats = new Map();
+  for (const hook of state.hooks.get("deleteCombat") ?? []) await hook(combat);
+  assertWithdrawn(second.launch, "sin Combat");
+});
+
+test("si el derecho vuelve a estar disponible, el botón se recupera y lanza una sola vez", async t => {
+  const { f, launch, view, stored, before } = await mounted(t);
+  stored.damage.status = "rolling";
+  await combatUpdated();
+  assertWithdrawn(launch, "rolling");
+  await view(OTHER);
+  stored.damage.status = "available";
+  await combatUpdated();
+  assert.match(launch.textContent, /combate/i, "sigue mirando otro combate");
+  await view(combat);
+  assert.deepEqual([launch.disabled, launch.textContent, launch.title], [false, "LANZAR DAÑO", ""]);
+  state.rolls = [7, 5];
+  await Promise.all([launch.click(), launch.click()]);
+  const after = f.totals();
+  assert.deepEqual([after.hp, after.mp, after.turns, after.rolled], [13, before.mp - 1, before.turns + 1, 2]);
+  await combatUpdated();
+  assert.equal(launch.disabled, true);
+});
+
+test("un lanzamiento en curso conserva su botón bloqueado cuando llegan los avisos del Combat", async t => {
+  const { launch } = await mounted(t);
+  launch.disabled = true;
+  await combatUpdated();
+  assert.deepEqual([launch.disabled, launch.textContent], [true, "LANZAR DAÑO"]);
+});
+
+test("cambios del Combat ajenos a las oposiciones no releen las tarjetas", async t => {
+  const { launch, stored } = await mounted(t);
+  let reads = 0;
+  const { document } = globalThis;
+  globalThis.document = { querySelectorAll: () => { reads += 1; return [launch]; } };
+  t.after(() => { globalThis.document = document; });
+  stored.damage.status = "available";
+  await combatUpdated({ round: 2 });
+  await combatUpdated({ flags: { mtrol: { otro: true } } });
+  assert.equal(reads, 0);
+});
