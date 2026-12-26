@@ -401,7 +401,7 @@ async function cleanupExpiredPendingActions() {
         if (sourceActor) await completeResolvedTurnAction(sourceActor, {
           resolutionId: pendingAction.id,
           completionId: `opposition-expired:${pendingAction.id}`
-        });
+        }, { combat: getRuntimeCombat(pendingAction.combatId) });
       } catch (error) {
         logger.error("OPPOSITION", "expired opposition could not close turn", {
           pendingActionId: pendingAction.id,
@@ -2054,7 +2054,7 @@ async function completeOppositionTurn(pendingAction) {
         await completeResolvedTurnAction(sourceActor, {
           resolutionId: pendingAction.id,
           completionId: `opposition:${pendingAction.id}`
-        });
+        }, { combat: getRuntimeCombat(pendingAction.combatId) });
       } catch (error) {
         logger.error("TURN", "turn advance after opposition failed", { error });
       }
@@ -2464,7 +2464,7 @@ export async function decideResponseAttemptAuthoritative(pendingActionId, {
     const source = pending.sourceActorUuid ? await fromUuid(pending.sourceActorUuid) : null;
     if (source) await closeDecidedTurn(() => completeResolvedTurnAction(source, {
       resolutionId: pending.id, completionId: `opposition-cancelled:${pending.id}`
-    }));
+    }, { combat: getRuntimeCombat(pending.combatId) }));
   } else if (applied.decision.outcome === "confirmed") {
     await closeDecidedTurn(() => completeOppositionTurn(pending));
   }
@@ -2576,7 +2576,7 @@ export async function clearPendingActionAuthoritative(
     await completeResolvedTurnAction(sourceActor, {
       resolutionId: pendingAction.id,
       completionId: `opposition-cancelled:${pendingAction.id}`
-    });
+    }, { combat: getRuntimeCombat(pendingAction.combatId) });
   }
 
   return true;
@@ -2681,7 +2681,7 @@ export async function completeReactionMovementAuthoritative(
     await boundary("turn:complete-resolved-action", () => completeResolvedTurnAction(sourceActor, {
       resolutionId: pendingAction.id,
       completionId: `reaction-movement:${pendingAction.id}`
-    }));
+    }, { combat: getRuntimeCombat(pendingAction.combatId) }));
   }
   return { pendingAction, movement: foundry.utils.deepClone(movement) };
 }
