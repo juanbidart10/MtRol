@@ -1278,13 +1278,13 @@ Dictamen de la QA independiente del 2026-12-23. Un PASS automatizado no certific
 | FG-H12 | #37 · `fef479e` | CHANGES_REQUIRED | P1-03 corregido en `6bc6045`; QA focalizada de Codex e integración autorizada |
 | E1 | — | BLOCKED | PASS de este contrato y FG-H12 |
 | E2a | — | BLOCKED | E1 |
-| E2b | PR draft sobre #39 | En revisión | Integración de la Fase 3 y prueba en Foundry |
+| E2b | #61, draft sobre #39 | En revisión | Integración de la Fase 3 y prueba en Foundry |
 | E3 parcial | #34 · `d306290` | PASS automatizado | Etiquetas, cadenas críticas, multiplicadores y pifias en Foundry real antes de la integración completa |
 | E4a | #33 · `3093820` | PASS automatizado | Certificación en Foundry |
 | E4b | — | BLOCKED | Integración de E3 y E4a, y E1 |
 | V1 | #36 · `03a64d5` | PASS automatizado | Certificación visual en Foundry. Sin botones conectados. Ajustes visuales en #38, sin auditar |
 | V1b | #35 · `be0ba9a` | PASS automatizado | Certificación en Foundry |
-| V2 | — | BLOCKED | E1, E2a, E2b y composición con el HUD |
+| V2 | PR draft sobre #61 | En revisión | Integración de #39 y #61, y prueba en Foundry |
 
 ### 25.7 Editor único (DEC-FORGE-UI-01, 2026-12-24)
 

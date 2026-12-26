@@ -13,14 +13,18 @@ import { MTROL_CATEGORIES, normalizarCategoria } from "../core/categories.js";
 import { resolveActionDefinition } from "./action-definition-resolver.js";
 import {
   appendModifiersToFormula,
+  DAMAGE_VARIANTS,
   getCanonicalDamageFormula,
   normalizeContextualModifiers,
+  resolveDamageFormula,
+  resolveDamageSourceAttribute,
   validateCanonicalFormula
 } from "./combat-ability-policy.js";
+import { getContextualUse, getUseResolution, isReactiveUse, resolveActionUse } from "./opposition-policy.js";
 import { resolveSpellOrbRollBonus } from "../progression/orb-roll-bonus.js";
 import { resolveOrbRollPassiveBonus } from "../progression/orb-passive-effects.js";
 
-export const ACTION_EVALUATION_VERSION = 1;
+export const ACTION_EVALUATION_VERSION = 2;
 
 // Mismo patrón de referencias que `Roll.replaceFormulaData` del núcleo.
 const FORMULA_REFERENCE = /@([a-z.0-9_-]+)/gi;
@@ -79,6 +83,34 @@ export function requiresConfiguredTarget(item, categoria, danioFormula) {
   if (item.system?.requiresTarget === true || item.system?.requiresTarget === "true") return true;
   if (item.system?.requiresOpposition === true || item.system?.requiresOpposition === "true") return true;
   return requiresTargetByCategory(categoria, danioFormula);
+}
+
+// Usos de una habilidad `by-use`, primero los del turno propio. Con consecuencia única, ninguno.
+function listActionUses(item, mode) {
+  return [false, true].flatMap(reactive =>
+    (resolveActionUse({ item, reactive, declaredMode: mode })?.available ?? []).map(use => ({
+      use,
+      reactive,
+      resolutionResult: resolveActionDefinition(item, { declaredMode: mode, use }).resolutionResult
+    })));
+}
+
+// Las dos fórmulas de daño que puede usar el motor. `available`: la habilidad llega a
+// tirar daño; la segunda nunca reemplaza a una normal que falta.
+function buildDamageVariants(item, { mode, uses, data }) {
+  const describe = variant => {
+    const { formula, inherited } = resolveDamageFormula(item, mode, { variant });
+    return { formula, resolved: formula ? normalizeRollRepresentation(formula, data).formula : "", inherited };
+  };
+  const normal = describe(DAMAGE_VARIANTS.NORMAL);
+  const results = uses.length ? uses : [resolveActionDefinition(item, { declaredMode: mode })];
+  return {
+    normal,
+    counterattack: {
+      ...describe(DAMAGE_VARIANTS.COUNTERATTACK),
+      available: normal.formula !== "" && results.some(entry => entry.resolutionResult === "damage")
+    }
+  };
 }
 
 export function deepFreeze(value) {
@@ -382,6 +414,7 @@ export function prepareActionEvaluation({
   item = null,
   attribute = null,
   mode = null,
+  use = null,
   specialSlot = null,
   targetToken = null,
   rollModifiers = [],
@@ -404,6 +437,7 @@ export function prepareActionEvaluation({
   let damageFormula = "";
   let declaredModeDamageFormula = "";
   let requiresTarget = false;
+  let actionUse = null;
   let validation = { valid: true, formula: "", errors: [] };
 
   if (item) {
@@ -414,7 +448,12 @@ export function prepareActionEvaluation({
     declaredModeDamageFormula = getCanonicalDamageFormula(item, mode);
     baseFormula = getCompetenciaRollFormula(item, { categoria, formulaFallback }) ?? "";
     if (baseFormula) validation = validateCanonicalFormula(baseFormula, { label: "formula" });
-    requiresTarget = mode !== "movement" && requiresConfiguredTarget(item, categoria, damageFormula);
+    const requestedUse = use ?? getContextualUse(mode);
+    actionUse = resolveActionUse({
+      item, use: requestedUse, reactive: isReactiveUse(requestedUse), declaredMode: mode
+    })?.use ?? null;
+    requiresTarget = mode !== "movement" && actionUse !== "MOVEMENT" &&
+      requiresConfiguredTarget(item, categoria, damageFormula);
   } else {
     const value = Number(actor.system?.atributos?.[attribute] ?? 0);
     baseFormula = `1d10 + ${value}`;
@@ -443,12 +482,16 @@ export function prepareActionEvaluation({
     orbPassiveBonus
   });
 
+  const uses = item ? listActionUses(item, mode) : [];
+  const variants = item ? buildDamageVariants(item, { mode, uses, data }) : null;
+
   const sources = collectEvaluationSources(actor, { rollData: data, rollModifiers: modifiers });
   const inputs = {
     actorRef: { uuid: actor.uuid ?? null, id: actor.id ?? null },
     itemRef: item ? { uuid: item.uuid ?? null, id: item.id ?? null, type: item.type ?? null } : null,
     attribute: item ? null : attribute,
     mode: mode ?? null,
+    use: actionUse,
     specialSlot: specialSlot ?? null,
     target: snapshotTarget(targetToken),
     rollModifiers: modifiers,
@@ -465,6 +508,13 @@ export function prepareActionEvaluation({
     itemRef: inputs.itemRef,
     attribute: inputs.attribute,
     mode: inputs.mode,
+    use: inputs.use,
+    uses,
+    damage: item ? {
+      useResolution: getUseResolution(item),
+      variants,
+      sourceAttributes: Object.values(DAMAGE_VARIANTS).map(variant => resolveDamageSourceAttribute(item, { variant }))
+    } : null,
     specialSlot: inputs.specialSlot,
     target: inputs.target,
     formulaFallback: inputs.formulaFallback,
@@ -492,8 +542,10 @@ export function prepareActionEvaluation({
     damage: {
       formula: damageFormula,
       declaredModeFormula: declaredModeDamageFormula,
-      resolved: damageFormula ? normalizeRollRepresentation(damageFormula, data).formula : ""
+      resolved: damageFormula ? normalizeRollRepresentation(damageFormula, data).formula : "",
+      variants
     },
+    uses,
     requiresTarget,
     breakdown,
     revisionKey

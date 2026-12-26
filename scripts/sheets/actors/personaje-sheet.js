@@ -2404,10 +2404,17 @@ export class PersonajeSheet extends ActorSheet {
     }
 
     const executionModes = getCompetenceExecutionModes(item);
+    // Al responder sólo valen las modalidades propias de la habilidad (no las de Meditar), y la ya declarada no se vuelve a elegir.
+    const declaredResponse = turnGuard.reactive ? turnGuard.opposition?.responseDeclaration ?? null : null;
+    const keepsDeclared = declaredResponse?.itemId === item.id;
+    const canChooseMode = !turnGuard.reactive || (!keepsDeclared && Array.from(item.system?.executionModes ?? [])
+      .some(({ modeId }) => !Object.values(COMPETENCE_MODE_IDS).includes(modeId)));
+    let responseMode = (keepsDeclared ? declaredResponse.mode : item.system?.responseMode) ?? null;
     let selectedMode = null;
-    if (executionModes.length > 0 && !actionMode) {
+    if (executionModes.length > 0 && !actionMode && canChooseMode) {
       selectedMode = await selectCompetenceExecutionMode(item);
       if (!selectedMode) return false;
+      responseMode = selectedMode.modeId;
       this._assertDharmaIntent(event, "after-mode", dharmaActionKey);
     }
 
@@ -2416,7 +2423,7 @@ export class PersonajeSheet extends ActorSheet {
     let actionUse = turnGuard.reactive ? null : getContextualUse(kindOverride);
     if (byUse && !actionUse) {
       const choice = turnGuard.reactive
-        ? await selectResponseUse({ actor, item, opposition: turnGuard.opposition })
+        ? await selectResponseUse({ actor, item, opposition: turnGuard.opposition, mode: responseMode })
         : await selectOwnTurnUse(item, { declaredMode: selectedMode?.modeId ?? null });
       if (choice.cancelled) return false;
       this._assertDharmaIntent(event, "after-use", dharmaActionKey);
@@ -2436,12 +2443,13 @@ export class PersonajeSheet extends ActorSheet {
         return false;
       }
       actionDefinition = getActionDefinitionFromItem(item, { declaredMode: selectedMode?.modeId ?? null, use: actionUse });
-      // Sin oposición, la hoja sólo sabe terminar las modalidades de Meditar: se rechaza antes de tirar o cobrar.
-      if (selectedMode && actionUse !== "MOVEMENT" && !actionDefinition.requiresOpposition &&
-          !Object.values(COMPETENCE_MODE_IDS).includes(selectedMode.modeId)) {
-        ui.notifications.warn(`La modalidad ${selectedMode.label} de ${item.name} todavía no puede usarse sin oposición.`);
-        return false;
-      }
+    }
+    // Sin oposición, la hoja sólo sabe terminar las modalidades de Meditar: se rechaza antes de tirar o cobrar.
+    if (selectedMode && !turnGuard.reactive && !(byUse && actionUse === "MOVEMENT") &&
+        !Object.values(COMPETENCE_MODE_IDS).includes(selectedMode.modeId) &&
+        !getActionDefinitionFromItem(item, { declaredMode: selectedMode.modeId, use: actionUse }).requiresOpposition) {
+      ui.notifications.warn(`La modalidad ${selectedMode.label} de ${item.name} todavía no puede usarse sin oposición.`);
+      return false;
     }
     const responseCapability = byUse ? actionUse : item.system?.responseCapability ?? null;
 
@@ -2480,7 +2488,7 @@ export class PersonajeSheet extends ActorSheet {
         actor,
         item,
         selectedCapability: responseCapability,
-        mode: item.system?.responseMode ?? null
+        mode: responseMode
       });
       if (!declaration) return false;
     }
@@ -2529,7 +2537,7 @@ export class PersonajeSheet extends ActorSheet {
           ? await attachDefenseRollForActor({ actor, item, pendingActionId: turnGuard.opposition.id,
               transactionId: `opposition.respond:${attemptId}`, executeRoll: true, dharmaSpend,
               specialContext, selectedCapability: responseCapability,
-              mode: item.system?.responseMode ?? null })
+              mode: responseMode })
           : await createPendingActionFromCompetencia({ actor, item, targetToken,
               id: attemptId, executeRoll: true, dharmaSpend, specialContext,
               declaredMode: actionMode, selectedCapability: byUse ? actionUse : null,

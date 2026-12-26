@@ -47,7 +47,16 @@
         "Quantity": "Quantity",
         "Value": "Value",
         "Conditional": "Conditional factors",
-        "Restrictions": "Restrictions"
+        "Restrictions": "Restrictions",
+        "CounterDamage": "Counterattack damage",
+        "Uses": "Uses"
+      },
+      "Use": {
+        "Offensive": "Attack",
+        "Movement": "Movement",
+        "Defense": "Defense",
+        "Dodge": "Dodge",
+        "Counterattack": "Counterattack"
       },
       "Value": {
         "NoRoll": "No roll configured",
@@ -71,7 +80,9 @@
         "NoHpCost": "No HP cost",
         "DamageResolved": "{formula} → {resolved}",
         "RestrictionSummary": "Blocking: {blocking} · notices: {notices}",
-        "NoRestrictions": "No restrictions"
+        "NoRestrictions": "No restrictions",
+        "UsesOwnTurn": "On your turn: {uses}",
+        "UsesResponse": "When responding: {uses}"
       },
       "Reason": {
         "OnCooldown": "On cooldown",
