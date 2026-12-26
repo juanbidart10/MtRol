@@ -2505,33 +2505,35 @@ function isViewingOtherCombat(right) {
   return game.combat?.id !== right.combatId;
 }
 
-// Sólo revierte lo que él mismo deshabilitó: un lanzamiento en curso conserva su
-// botón bloqueado aunque el GM cambie de combate y vuelva.
-function syncDamageButtonCombat(button) {
-  const { pendingActionId, otherCombatLabel } = button.dataset;
+const NO_RIGHT_LABEL = "DAÑO NO DISPONIBLE";
+const NO_RIGHT_REASON = "Este daño ya no se puede lanzar desde esta tarjeta: se canceló, ya se lanzó o está en revisión.";
+
+// Sólo revierte lo que él mismo deshabilitó (`launchLabel`): un lanzamiento en
+// curso conserva su botón bloqueado aunque cambien el combate o el derecho.
+function syncDamageButton(button) {
+  const { pendingActionId, launchLabel } = button.dataset;
+  if (button.disabled && launchLabel === undefined) return;
   const right = readAvailableDamageRight(pendingActionId);
-  if (!right) return;
-  if (isViewingOtherCombat(right)) {
-    if (button.disabled) return;
-    button.dataset.otherCombatLabel = button.textContent;
-    button.textContent = OTHER_COMBAT_LABEL;
-    button.title = OTHER_COMBAT_REASON;
+  if (!right || isViewingOtherCombat(right)) {
+    button.dataset.launchLabel = launchLabel ?? button.textContent;
+    button.textContent = right ? OTHER_COMBAT_LABEL : NO_RIGHT_LABEL;
+    button.title = right ? OTHER_COMBAT_REASON : NO_RIGHT_REASON;
     button.disabled = true;
     return;
   }
-  if (otherCombatLabel === undefined) return;
+  if (launchLabel === undefined) return;
   // Si el GM recargó mirando otro combate, su memoria no tiene esta oposición.
   // La ejecución sigue validando el derecho persistido y la autoridad.
   if (game.ready === true && !actions().getPendingAction(pendingActionId)) actions().receivePendingActionSync(right);
-  delete button.dataset.otherCombatLabel;
-  button.textContent = otherCombatLabel;
+  delete button.dataset.launchLabel;
+  button.textContent = launchLabel;
   button.title = "";
   button.disabled = false;
 }
 
 function refreshDamageButtons() {
   const buttons = globalThis.document?.querySelectorAll?.(`[data-action="${RESOLVED_DAMAGE_ACTION}"]`) ?? [];
-  for (const button of buttons) syncDamageButtonCombat(button);
+  for (const button of buttons) syncDamageButton(button);
 }
 
 async function canOfferResolvedDamage(pendingActionId) {
@@ -2554,7 +2556,7 @@ async function onResolvedDamageClick(event) {
 
   if (!pendingActionId) return;
 
-  syncDamageButtonCombat(button);
+  syncDamageButton(button);
   if (button.disabled) return;
 
   button.disabled =
@@ -2589,11 +2591,9 @@ async function onResolvedDamageClick(event) {
     });
     ui.notifications.warn(error.message ?? "No se pudo ejecutar el dano.");
 
-    if (readAvailableDamageRight(pendingActionId)) {
-      button.disabled =
-        false;
-      syncDamageButtonCombat(button);
-    }
+    // Rechazo cierto: vuelve a ofrecerse sólo si el derecho sigue vigente.
+    button.disabled = false;
+    syncDamageButton(button);
   }
 }
 
@@ -2605,6 +2605,12 @@ export function registerResolvedDamageChatHandler() {
 
   // Cambiar de combate vuelve a dibujar el tracker, no las tarjetas del chat.
   Hooks.on("renderCombatTracker", refreshDamageButtons);
+  // El derecho vive en el runtime del Combat: cancelar, lanzar o borrar el
+  // combate debe retirar el botón de las tarjetas que ya están en pantalla.
+  Hooks.on("updateCombat", (_combat, changes) => {
+    if (Object.hasOwn(changes?.flags?.mtrol ?? {}, "runtime")) refreshDamageButtons();
+  });
+  Hooks.on("deleteCombat", refreshDamageButtons);
   Hooks.on("renderChatMessage", async (_message, html) => {
     activateDamageTurnButtons(html);
     const selector =
@@ -2614,7 +2620,7 @@ export function registerResolvedDamageChatHandler() {
       const damageButtons = html.find(selector);
       for (const button of damageButtons?.toArray?.() ?? []) {
         if (!await canOfferResolvedDamage(button.dataset.pendingActionId)) button.remove();
-        else syncDamageButtonCombat(button);
+        else syncDamageButton(button);
       }
       damageButtons
         .off("click.mtrolResolvedDamage")
@@ -2634,7 +2640,7 @@ export function registerResolvedDamageChatHandler() {
           button.remove();
           continue;
         }
-        syncDamageButtonCombat(button);
+        syncDamageButton(button);
         button.removeEventListener(
           "click",
           onResolvedDamageClick
