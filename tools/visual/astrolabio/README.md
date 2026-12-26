@@ -42,8 +42,8 @@ regiones declaradas. Una pieza ausente o desplazada es FAIL aunque el total pase
 
 `report.json` separa tres comparaciones:
 
-- `vsReference`: contra las 9 PNG oficiales, solo donde el HUD es opaco. Es el criterio oficial.
-- `vsMockup`: contra la maqueta renderizada en el mismo navegador. Aísla la implementación del entorno.
+- `vsMockup`: contra la maqueta aprobada renderizada en el mismo navegador y entorno. **Es el criterio oficial** (Dirección, 23/12/2026, opción B). La evidencia certificable conserva las 9 capturas, la configuración del navegador, las fuentes resueltas y sus hashes.
+- `vsReference`: contra las 9 PNG históricas, solo donde el HUD es opaco. Referencia secundaria: no se pudieron reproducir en ningún entorno disponible.
 - `envBaseline`: la maqueta contra sus propias PNG. Mide cuánto aporta el entorno (fuentes,
   antialiasing, versión de Chromium). Si la maqueta no pasa contra sus propias PNG en un entorno, ese
   entorno no puede certificar `vsReference`.
