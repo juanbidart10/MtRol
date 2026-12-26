@@ -53,7 +53,7 @@ Aceptados por Dirección (2026-12-25): la 1.4.5 sale con estos dos casos documen
 | TRADE-LIM-01 | Un comercio pasa a RECOVERY_REQUIRED con la entrega de un Item completo sin terminar | Los objetos pueden quedar a medio entregar: el destinatario ya recibió y el origen no se descontó (en la prueba, 10 pociones en el origen y 3 en el destino) | El ledger sólo autoriza borrar un Item completo con la reserva en COMMITTING. No pueden terminarlo el pase automático ni la ventana «Comercios en revisión» (GMR-R3) |
 | TRADE-LIM-02 | El GM principal se corta, recarga o es relevado justo entre reservar los objetos e iniciar el intercambio (U1) | No se movió ningún objeto. La sesión sigue READY o PAUSED, con las reservas en COMMITTING | No hay registro de ejecución que pruebe el resultado, y cerrarla liberaría reservas sin evidencia. La ventana la muestra sin acción |
 
-**Qué hacer si aparece.** Exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia (`docs/briefs/wave4-trade-gm-recovery-01.md`, §7). No editar receipts, reservas ni sesiones. Reponer un objeto a mano no cierra el comercio. **Para evitarlo:** no recargar ni desconectar al GM principal mientras se completa un comercio.
+**Qué hacer si aparece.** Exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia (`docs/briefs/wave4-trade-gm-recovery-01.md`, §7). No editar receipts, reservas ni sesiones. En estos dos casos (TRADE-LIM-01/02), reponer un objeto a mano no cierra el comercio. **Para evitarlo:** no recargar ni desconectar al GM principal mientras se completa un comercio. Riesgo residual registrado por Codex: una escritura ya enviada por un GM relevado no tiene fencing (no se observó en las corridas).
 
 ## Módulos
 | Área | Estado |

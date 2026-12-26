@@ -42,7 +42,7 @@ Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json
 - **TRADE-LIM-02**: si el GM principal se corta o recarga justo entre reservar e iniciar un comercio, la sesión queda retenida.
   - No se movió ningún objeto.
   - Queda sin acción disponible, porque cerrarla liberaría reservas sin evidencia.
-- **Qué hacer**: exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia. No editar receipts, reservas ni sesiones. Reponer un objeto a mano no cierra el comercio.
+- **Qué hacer**: exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia. No editar receipts, reservas ni sesiones. En estos dos casos (TRADE-LIM-01/02), reponer un objeto a mano no cierra el comercio.
 - **Cómo evitarlos**: no recargar ni desconectar al GM principal mientras se completa un comercio.
 - Si le quitás todos los usos a una habilidad, la Forja muestra el que corresponde a su tipo: una de ataque conserva Ataque. Las de Utilidad piden elegir al menos uno.
 - Algunas ventanas de comercio muestran botones vacíos en la barra de título y un historial apretado; no afecta el funcionamiento.
