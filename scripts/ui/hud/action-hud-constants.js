@@ -62,6 +62,9 @@ export const ACTION_HUD_KEYBINDINGS = Object.freeze({
   NEXT_BANK: "actionHudNextBank",
   TOGGLE: "actionHudToggle"
 });
+// T28e (A-R2-04): «Ajustes del HUD», reasignable y SIN combinación por defecto. Se registra aparte de los 16
+// atajos con default (ACTION_HUD_KEYBINDING_NAMES), que conservan su contrato HUD-01.
+export const ACTION_HUD_SETTINGS_KEYBINDING = "actionHudSettings";
 
 export const ACTION_HUD_KEYBINDING_NAMES = Object.freeze([
   ...ACTION_HUD_KEYBINDINGS.SLOTS,
