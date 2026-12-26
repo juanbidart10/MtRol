@@ -62,16 +62,19 @@ export async function closeAllTradeApps() {
   await Promise.allSettled(apps.map(app => app.close?.()));
 }
 
+// Una ventana registrada que Foundry no llegó a dibujar ignora render() sin force.
+function refreshRegisteredTradeApp(app) {
+  app.render?.(app.rendered === false ? { force: true } : undefined);
+  app.bringToTop?.();
+  return app;
+}
+
 export async function openTradeApp(sessionId) {
   const id = String(sessionId ?? "").trim();
   if (!id) return null;
 
   const existing = activeTradeApps.get(id);
-  if (existing) {
-    existing.render?.();
-    existing.bringToTop?.();
-    return existing;
-  }
+  if (existing) return refreshRegisteredTradeApp(existing);
 
   const session = api().getSession(id);
   if (!session || !participantKeyForCurrentUser(session) || TERMINAL_STATES.has(session.state)) {
@@ -79,6 +82,9 @@ export async function openTradeApp(sessionId) {
   }
 
   const { MtrolTradeApp } = await import("../ui/trade-app.js");
+  // TRADE-OPEN-RACE-01: otra apertura de la misma sesión pudo registrarse durante el import.
+  const registeredMeanwhile = activeTradeApps.get(id);
+  if (registeredMeanwhile) return refreshRegisteredTradeApp(registeredMeanwhile);
   const app = new MtrolTradeApp(id, {
     api: api(),
     onClosed: () => activeTradeApps.delete(id)
