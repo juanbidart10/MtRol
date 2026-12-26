@@ -845,12 +845,14 @@ async function finalizeTurnUseAuthoritative({
   const item = actor.items?.get?.(itemId) ?? null;
   if (!item) throw new Error("No se encontró la acción usada.");
 
+  // La modalidad elegida viaja en este mismo contexto sin slot: sólo con slot es una Habilidad Especial.
+  const slotContext = (specialContext?.slot ?? null) === null ? null : specialContext;
   let kindOverride = null;
-  if (specialContext) {
-    validateSpecialAbilityExecution(actor, item, specialContext);
-    kindOverride = specialContext.mode === "movement"
+  if (slotContext) {
+    validateSpecialAbilityExecution(actor, item, slotContext);
+    kindOverride = slotContext.mode === "movement"
       ? "movement"
-      : specialContext.mode === "attack" ? "offensive" : null;
+      : slotContext.mode === "attack" ? "offensive" : null;
   } else {
     const assignedSpecial = findSpecialAbilitySlotForItem(actor, item);
     if (assignedSpecial?.locked) throw new Error(`${assignedSpecial.label} está bloqueada.`);
@@ -904,7 +906,7 @@ async function finalizeTurnUseAuthoritative({
     const targetIsSelf = !isTransferableMovementBuff(item) ||
       !targetActorUuid || sameActor(actor, targetActorUuid);
     const grantedAmount = movementFromFinalResult(resolution);
-    const movementSource = specialContext?.mode === "movement"
+    const movementSource = slotContext?.mode === "movement"
       ? "orb"
       : isTransferableMovementBuff(item) ? "spell" : "movement-action";
     const grantId = `movement:${pendingResolutionId ?? actionAttemptId ?? item.uuid}:${context.combatId}:${context.round}:${context.turn}`;
