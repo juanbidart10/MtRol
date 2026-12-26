@@ -19,6 +19,7 @@ foundry.appv1 = { sheets: { ActorSheet: class { static get defaultOptions() { re
 globalThis.ui = { notifications: Object.fromEntries(["info", "warn", "error"].map(type => [type, message => warnings.push(message)])) };
 Math.clamp ??= (value, min, max) => Math.min(max, Math.max(min, value));
 const { PersonajeSheet } = await import("../scripts/sheets/actors/personaje-sheet.js");
+const { prepareExecutableItemData } = await import("../scripts/sheets/actors/personaje-sheet-view-model.js");
 
 const BY_USE = { useResolution: "by-use", categoria: "combate", actionType: "attack", resolutionResult: "damage", formula: "1d20",
   damageFormula: "3", danio: "3", actionDomain: "PHYSICAL", requiresOpposition: true, allowedResponses: ["DEFENSE", "DODGE", "COUNTERATTACK"] };
@@ -161,4 +162,26 @@ test("una habilidad anterior no pregunta ni cambia: mismo uso sugerido y misma c
   reset([15]);
   await use(f.defender, f.counter);
   assert.deepEqual([dialogs.length, f.persisted().responseDeclaration.selectedCapability, f.persisted().winnerResolutionResult], [0, "DODGE", "damage"], warnings.join());
+});
+
+// UAT en Foundry 2026-12-26 (C1–C4): «Ejecutar» salía deshabilitado y la elección nunca se abría.
+test("respuesta: la ficha habilita la habilidad cuando falta elegir el uso, sin depender de la respuesta sugerida", async t => {
+  const button = f => {
+    const { mtrolActionAvailable, mtrolActionUnavailableReason } = prepareExecutableItemData(f.counter, 0, f.defender);
+    return mtrolActionAvailable ? "habilitado" : mtrolActionUnavailableReason;
+  };
+  const three = ["DEFENSE", "DODGE", "COUNTERATTACK", "REACTION"];
+  for (const [label, attack, system] of [
+    ["sin sugerida", {}, { capabilities: three }],
+    ["con sugerida", {}, { capabilities: three, responseCapability: "DODGE" }],
+    ["la sugerida no vale contra este ataque, las demás sí", { allowedResponses: ["DEFENSE", "COUNTERATTACK"] }, { capabilities: three, responseCapability: "DODGE" }]
+  ]) {
+    const f = await openOpposition(t, { attackSystem: { ...BY_USE, ...attack }, counterSystem: { ...BY_USE, ...system } });
+    assert.equal(button(f), "habilitado", label);
+  }
+  const none = await openOpposition(t, { attackSystem: { ...BY_USE, allowedResponses: ["COUNTERATTACK"] }, counterSystem: { ...BY_USE, capabilities: three } });
+  none.counter.system.capabilities = ["DEFENSE", "DODGE", "REACTION"];
+  assert.notEqual(button(none), "habilitado", "ningún uso vale");
+  const legacy = await respondWith(t, { useResolution: "legacy", capabilities: three });
+  assert.match(button(legacy), /preset/, "una habilidad anterior sin respuesta sugerida sigue sin poder responder");
 });
