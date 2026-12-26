@@ -25,6 +25,7 @@ export function configureOppositionActionOperations(operations = {}) {
     "decideResponseAttemptAuthoritative",
     "declareOppositionResponseAuthoritative",
     "getPendingAction",
+    "getPendingActionCombatId",
     "requestPendingActionsForActor",
     "resolvePendingActionAuthoritative",
     "serializePendingAction"
@@ -62,6 +63,8 @@ export function registerOppositionCommands() {
       itemId: payload.responseItemId ?? null, selectedCapability: payload.selectedCapability ?? null, mode: payload.mode ?? null
     });
   };
+  // El recibo acompaña a la oposición: el Combat a la vista de quien pide no decide.
+  const ownCombat = payload => actions().getPendingActionCombatId(payload.pendingActionId);
   const validateCancellation = (payload, context) => {
     assertUserExists(payload, context);
     actions().assertPendingActionCancellable(payload.pendingActionId, context.requestingUserId);
@@ -151,15 +154,16 @@ export function registerOppositionCommands() {
   }, { validate: assertUserExists });
 
   commandRegistry.register("opposition.cancel", async (payload, context, envelope) => {
-    await actions().clearPendingActionAuthoritative(payload.pendingActionId, {
+    const cleared = await actions().clearPendingActionAuthoritative(payload.pendingActionId, {
       requestingUserId: context.requestingUserId,
       reason: payload.reason ?? "cancelled",
       transactionId: envelope.transactionId
     });
+    if (!cleared) throw new Error("La oposición no se pudo identificar; no se canceló.");
     return {
       pendingAction: actions().serializePendingAction(actions().getPendingAction(payload.pendingActionId))
     };
-  }, { validate: validateCancellation });
+  }, { validate: validateCancellation, receiptTarget: ownCombat });
 
   // FG-H12: sin acción de socket. La decisión vive en `responseDecisions`, que ya
   // es durable e idempotente; un recibo de command la duplicaría.
@@ -194,7 +198,7 @@ export function registerOppositionCommands() {
       pendingAction: actions().serializePendingAction(result.pendingAction),
       movement: result.movement
     };
-  }, { validate: assertUserExists });
+  }, { validate: assertUserExists, receiptTarget: ownCombat });
 
   return commandRegistry;
 }
