@@ -47,7 +47,16 @@
         "Quantity": "Cantidad",
         "Value": "Valor",
         "Conditional": "Factores condicionales",
-        "Restrictions": "Restricciones"
+        "Restrictions": "Restricciones",
+        "CounterDamage": "Daño en contraataque",
+        "Uses": "Usos"
+      },
+      "Use": {
+        "Offensive": "Ataque",
+        "Movement": "Movimiento",
+        "Defense": "Defensa",
+        "Dodge": "Esquiva",
+        "Counterattack": "Contraataque"
       },
       "Value": {
         "NoRoll": "Sin tirada configurada",
@@ -71,7 +80,9 @@
         "NoHpCost": "Sin coste de HP",
         "DamageResolved": "{formula} → {resolved}",
         "RestrictionSummary": "Bloqueantes: {blocking} · avisos: {notices}",
-        "NoRestrictions": "Sin restricciones"
+        "NoRestrictions": "Sin restricciones",
+        "UsesOwnTurn": "En tu turno: {uses}",
+        "UsesResponse": "Al responder: {uses}"
       },
       "Reason": {
         "OnCooldown": "En enfriamiento",
