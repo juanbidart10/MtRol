@@ -1759,7 +1759,9 @@ async function applyDefenseRollAuthoritative({
     costTransactionId: consumoMP.transactionId, cost: summarizeCost(consumoMP)
   });
   authority?.assert();
-  const responseCost = paidCost ?? await aplicarConsumoMP(actor, consumoMP, { item: defenseItem, authority });
+  const responseCost = paidCost ?? await aplicarConsumoMP(actor, consumoMP, {
+    item: defenseItem, authority, combat: getRuntimeCombat(pendingAction.combatId)
+  });
   await checkpoint("response-cost", { costTransactionId: consumoMP.transactionId });
   if (!isPrimaryActiveGM()) throw new Error("Cambió el Primary GM; la respuesta requiere revisión.");
   if (executeRoll) {
