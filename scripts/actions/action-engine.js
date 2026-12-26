@@ -1695,8 +1695,13 @@ async function applyDefenseRollAuthoritative({
 
   const formulaValidation = validateCanonicalFormula(defenseItem.system?.formula || defenseItem.system?.formulaTirada, { label: "formula" });
   if (!formulaValidation.valid) throw new Error(formulaValidation.errors.join(" "));
-  if (specialContext?.slot) validateSpecialAbilityExecution(actor, defenseItem, specialContext);
-  else if (findSpecialAbilitySlotForItem(actor, defenseItem)?.locked) throw new Error("La habilidad especial está bloqueada.");
+  // Lo mismo que exige el cierre del uso, antes de abrir el intento, cobrar o tirar.
+  if ((specialContext?.slot ?? null) !== null) validateSpecialAbilityExecution(actor, defenseItem, specialContext);
+  else {
+    const special = findSpecialAbilitySlotForItem(actor, defenseItem);
+    if (special?.locked) throw new Error("La habilidad especial está bloqueada.");
+    if (special?.handler === "orb-contextual") throw new Error("Usá el slot contextual de la habilidad.");
+  }
   // The caller cannot disable the canonical activation cost.
   const paidCost = authorized?.paid
     ? getReceiptFromRuntime(runtimeRepository.read(getRuntimeCombat(pendingAction.combatId)), authorized.costTransactionId)?.result
