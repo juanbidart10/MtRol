@@ -139,6 +139,7 @@ Para equipar y desequipar tiene que haber un GM conectado.
 
 ## 9. Comercio entre jugadores
 
+- 🔧 **La ventana de quien pide el comercio se actualiza al ser aceptado.** En el primer comercio después de cargar la página podía quedar mostrando «REQUESTED» aunque el otro ya hubiera aceptado (pasaba también en la 1.4.3).
 - 🛡️ **Un GM que quedó desactualizado ya no puede pisar** el registro de un intercambio.
 - 🛡️ **Intercambio interrumpido.** El siguiente GM principal revisa qué pasó de verdad con objetos y monedas. Lo termina o lo cierra solo si puede comprobarlo, y con el resultado real: completado o revertido.
 - 🆕 **Comercios en revisión** para los casos que necesitan al GM (ver el punto 10).
