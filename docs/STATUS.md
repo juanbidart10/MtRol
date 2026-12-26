@@ -20,7 +20,7 @@ Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere d
 - Congelamiento de funcionalidades (V145-RELEASE-CLOSURE-01). Código de juego del candidato: develop `c8c924b` (CI verde). `cb18f5a` agrega sólo el harness PLAT-01B (`tools/qa`, tests, docs), fuera del paquete.
 - Integrado desde `32e657d` (revisión de Claude, no PASS de Codex; auditoría final de Codex pendiente): #57/#29 HUD F2, #51 LANZAR DAÑO tras recarga, #52 arrastrar habilidad, #55 turno al ver otro combate, #41 Trade R7, #59 clic en ranuras, #60 test D02, #39 HUD F3 + Dharma, #58 Dharma de la hoja al redibujar, #45 comercios en revisión (GM), #61 E2b uso desde la ficha, #62 V2 usos en el HUD, #63 modalidades en combate.
 - PLAT-01B R12: Gate 1 PASS y Gate 2 PASS de Codex (PR #12, comentario 8086771155; harness `41a3597`, deploy `32e657d`). Integrado en `cb18f5a`. Pendiente: regresión corta de movimiento sobre el candidato (cambió `turn-system.js`).
-- Foundry real (instancia aislada): HUD #39 5/5 (06aef4b + Escape 9/9 en 936c241); Forja #61–#63 9/9 en `b854f30` (= árbol de `c8c924b`); Trade U1–U6 en bf764a5 y GM-REC-01/02 en c3db0c7.
+- Foundry real (instancia aislada): HUD #39 5/5 (06aef4b + Escape 9/9 en 936c241); Forja #61–#63 9/9 en `b854f30` (= árbol de `c8c924b`); Trade U2–U6 PASS en bf764a5 (dos corridas); U1 con desvío aceptable, no PASS pleno: reconfirmar un comercio retenido se rechaza (saldos y reservas correctos) pero guarda la hora del intento (U1(c), decisión de Dirección pendiente); U4 pasa por el criterio de Dirección; GM-REC-01/02 PASS en c3db0c7.
 - Versión: `system.json` sigue en 1.4.3 (PR #64, cambio pendiente de GO de Dirección). Notas: `docs/release/notas-1.4.5.md`.
 
 ## Ola 2 — PLAT-01A integrado (2026-12-14)

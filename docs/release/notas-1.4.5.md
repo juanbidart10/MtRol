@@ -27,12 +27,12 @@ Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json
 - El turno ya no se reinicia ni deja de avanzar después de mirar o activar otro combate.
 - Cuando el GM principal cambia, un GM que quedó obsoleto ya no puede sobrescribir el registro de un comercio.
 - La hoja ya no pierde el Dharma preparado cuando se redibuja durante una tirada. Si el saldo ya no alcanza, tira sin Dharma y lo avisa.
-- Responder con una habilidad de modalidades ya no cobra MP ni deja la oposición trabada para el GM.
+- Responder con una habilidad de modalidades ya no deja la oposición bloqueada para el GM: la respuesta válida cobra su costo una sola vez y cancelar no cobra.
 - Los clics en las ranuras del HUD ya no se pierden por el brillo de los botones.
 - Drag & drop en la hoja: no se equipa dos veces con un doble drop, no se equipan objetos reservados y se rechazan los drops ilegibles.
 - Movimiento en combate: una sola operación por movimiento, con el costo validado sobre la posición guardada.
 - Las escrituras de equipamiento, daño y recuperación pasan por el GM principal, con recuperación automática al cambiar de GM.
-- El daño y el maná ya no se duplican por timeouts ni reconexiones.
+- Daño y maná: una operación interrumpida por un timeout o una reconexión se reconcilia con su identidad estable en lugar de aplicarse dos veces; si el resultado no se puede confirmar, queda para revisión del GM.
 
 ## Límites conocidos
 - **TRADE-LIM-01**: si un comercio queda en revisión con la entrega de un objeto completo sin terminar, no se puede cerrar desde la ventana de comercios en revisión.
