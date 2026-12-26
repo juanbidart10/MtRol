@@ -89,3 +89,12 @@ test("UAT-R4 D2: la evidencia se limpia y la activación siguiente ejecuta (cont
   assert.equal(controller.clearDharmaEvidence(), true);
   assert.equal(controller.getDharmaState().kind, "IDLE");
 });
+
+test("UAT R8 D1: tras «Cancelar» del selector el foco se recupera aunque se pierda después de la activación", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const app = await readFile(new URL("../scripts/ui/hud/action-hud-app.js", import.meta.url), "utf8");
+  const activate = app.slice(app.indexOf("static async #onActivateSlot"), app.indexOf("static async #onActivateSlot") + 1400);
+  assert.match(activate, /for \(const delay of MtrolActionHudApp\.#FOCUS_RETRY_MS\)[\s\S]{0,200}setTimeout\?\.\(\(\) => this\.#restoreInvalidatedFocus\(this\.element\), delay\)/,
+    "reintentos diferidos con la misma regla (solo INVALIDATED y foco en body)");
+  assert.doesNotMatch(activate, /\.focus\(/, "la activación sigue sin mover el foco por sí misma");
+});
