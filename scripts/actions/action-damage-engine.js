@@ -8,7 +8,7 @@ import {
   mtrolCalcularTotalBaseSinCriticos
 } from "../rolls/dice-engine.js";
 
-import { DAMAGE_TURN_DECISION_ACTION } from "./pending-action-presentation.js";
+import { canShowDamageButton, DAMAGE_TURN_DECISION_ACTION } from "./pending-action-presentation.js";
 
 import {
   mtrolAplicarDharmaKarma
@@ -2462,6 +2462,84 @@ function activateDamageTurnButtons(html) {
   });
 }
 
+// Al recargar, el chat se dibuja antes de que `ready` cargue la memoria local:
+// el derecho se busca en el runtime persistido de los Combat. Sin registro
+// persistido, o si éste contradice al Combat que lo contiene, no hay derecho.
+// Sólo lectura.
+function readPersistedPendingAction(pendingActionId) {
+  for (const combat of game.combats?.values?.() ?? []) {
+    if (!combat.flags?.mtrol?.runtime?.pendingActions?.[pendingActionId]) continue;
+    try {
+      const persisted = runtimeRepository.read(combat)?.pendingActions?.[pendingActionId];
+      if (persisted?.id === pendingActionId && persisted.combatId === combat.id) return persisted;
+    } catch (error) {
+      logger.warn("DAMAGE", "persisted damage right unreadable", {
+        pendingActionId, combatId: combat.id, reasonCode: "RUNTIME_UNREADABLE", error: error.message
+      });
+      return null;
+    }
+  }
+  return null;
+}
+
+function readAvailableDamageRight(pendingActionId) {
+  const persisted = readPersistedPendingAction(pendingActionId);
+  if (!persisted || !canShowDamageButton(persisted)) return null;
+  // El Primary persiste antes de difundir: una copia local más nueva sólo puede
+  // retirar el botón, nunca devolver un derecho que lo persistido niega.
+  const local = actions().getPendingAction(pendingActionId);
+  if (Number(local?.updatedAt ?? 0) <= Number(persisted.updatedAt ?? 0)) return persisted;
+  const agrees = canShowDamageButton(local) && local.combatId === persisted.combatId &&
+    getDamageOperationId(local) === getDamageOperationId(persisted);
+  return agrees ? persisted : null;
+}
+
+const OTHER_COMBAT_LABEL = "VOLVÉ A SU COMBATE PARA LANZAR DAÑO";
+const OTHER_COMBAT_REASON = "Estás mirando otro combate. Volvé al combate de esta oposición para lanzar el daño.";
+
+// El GM carga y recupera sólo el combate que tiene a la vista. Los jugadores no
+// eligen cuál mirar, así que a ellos no se les pide volver. Antes de `ready`, sin
+// combate a la vista, todavía no se sabe cuál va a ser.
+function isViewingOtherCombat(right) {
+  if (game.user?.isGM !== true || (!game.combat && game.ready !== true)) return false;
+  return game.combat?.id !== right.combatId;
+}
+
+// Sólo revierte lo que él mismo deshabilitó: un lanzamiento en curso conserva su
+// botón bloqueado aunque el GM cambie de combate y vuelva.
+function syncDamageButtonCombat(button) {
+  const { pendingActionId, otherCombatLabel } = button.dataset;
+  const right = readAvailableDamageRight(pendingActionId);
+  if (!right) return;
+  if (isViewingOtherCombat(right)) {
+    if (button.disabled) return;
+    button.dataset.otherCombatLabel = button.textContent;
+    button.textContent = OTHER_COMBAT_LABEL;
+    button.title = OTHER_COMBAT_REASON;
+    button.disabled = true;
+    return;
+  }
+  if (otherCombatLabel === undefined) return;
+  // Si el GM recargó mirando otro combate, su memoria no tiene esta oposición.
+  // La ejecución sigue validando el derecho persistido y la autoridad.
+  if (game.ready === true && !actions().getPendingAction(pendingActionId)) actions().receivePendingActionSync(right);
+  delete button.dataset.otherCombatLabel;
+  button.textContent = otherCombatLabel;
+  button.title = "";
+  button.disabled = false;
+}
+
+function refreshDamageButtons() {
+  const buttons = globalThis.document?.querySelectorAll?.(`[data-action="${RESOLVED_DAMAGE_ACTION}"]`) ?? [];
+  for (const button of buttons) syncDamageButtonCombat(button);
+}
+
+async function canOfferResolvedDamage(pendingActionId) {
+  const sourceActorUuid = readAvailableDamageRight(pendingActionId)?.damage?.sourceActorUuid;
+  const source = sourceActorUuid ? await fromUuid(sourceActorUuid) : null;
+  return actions().userCanControlActor(source, game.user?.id);
+}
+
 async function onResolvedDamageClick(event) {
   const button =
     event.target.closest(`[data-action="${RESOLVED_DAMAGE_ACTION}"]`);
@@ -2476,8 +2554,17 @@ async function onResolvedDamageClick(event) {
 
   if (!pendingActionId) return;
 
+  syncDamageButtonCombat(button);
+  if (button.disabled) return;
+
   button.disabled =
     true;
+
+  // Un jugador que hace clic antes de `ready` necesita la identidad persistida
+  // de la operación; la ejecución sigue siendo exclusiva del Primary GM.
+  if (!game.user?.isGM && !actions().getPendingAction(pendingActionId)) {
+    actions().receivePendingActionSync(readPersistedPendingAction(pendingActionId));
+  }
 
   try {
     await executeResolvedDamage(pendingActionId);
@@ -2502,12 +2589,10 @@ async function onResolvedDamageClick(event) {
     });
     ui.notifications.warn(error.message ?? "No se pudo ejecutar el dano.");
 
-    const pendingAction =
-      actions().getPendingAction(pendingActionId);
-
-    if (pendingAction?.damage?.status === "available") {
+    if (readAvailableDamageRight(pendingActionId)) {
       button.disabled =
         false;
+      syncDamageButtonCombat(button);
     }
   }
 }
@@ -2518,6 +2603,8 @@ export function registerResolvedDamageChatHandler() {
   chatHandlerRegistered =
     true;
 
+  // Cambiar de combate vuelve a dibujar el tracker, no las tarjetas del chat.
+  Hooks.on("renderCombatTracker", refreshDamageButtons);
   Hooks.on("renderChatMessage", async (_message, html) => {
     activateDamageTurnButtons(html);
     const selector =
@@ -2526,11 +2613,8 @@ export function registerResolvedDamageChatHandler() {
     if (typeof html?.find === "function") {
       const damageButtons = html.find(selector);
       for (const button of damageButtons?.toArray?.() ?? []) {
-        const pending = actions().getPendingAction(button.dataset.pendingActionId);
-        const source = pending?.damage?.sourceActorUuid
-          ? await fromUuid(pending.damage.sourceActorUuid)
-          : null;
-        if (!actions().userCanControlActor(source, game.user?.id)) button.remove();
+        if (!await canOfferResolvedDamage(button.dataset.pendingActionId)) button.remove();
+        else syncDamageButtonCombat(button);
       }
       damageButtons
         .off("click.mtrolResolvedDamage")
@@ -2546,14 +2630,11 @@ export function registerResolvedDamageChatHandler() {
     }
 
     for (const button of html?.querySelectorAll?.(selector) ?? []) {
-        const pending = actions().getPendingAction(button.dataset.pendingActionId);
-        const source = pending?.damage?.sourceActorUuid
-          ? await fromUuid(pending.damage.sourceActorUuid)
-          : null;
-        if (!actions().userCanControlActor(source, game.user?.id)) {
+        if (!await canOfferResolvedDamage(button.dataset.pendingActionId)) {
           button.remove();
           continue;
         }
+        syncDamageButtonCombat(button);
         button.removeEventListener(
           "click",
           onResolvedDamageClick

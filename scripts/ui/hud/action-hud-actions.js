@@ -89,15 +89,20 @@ export function attributeSheetDharmaFormula(actor, attribute) {
 }
 
 // Control `.mtrol-dharma-action` sintético con los mismos data-* que la plantilla de la hoja.
-export function createSyntheticDharmaControl({ actionKey, formula, section }) {
+// Fase 3E (A-R4-02): con `intent`, el control lleva el dueño de la preparación (`mtrolDharmaIntent`), el
+// usuario y el actor del armado, y la revalidación síncrona del HUD (`mtrolRevalidate`) que la hoja llama
+// en cada frontera. Sin `intent` es idéntico al de la plantilla.
+export function createSyntheticDharmaControl({ actionKey, formula, section }, intent = null) {
+  const dataset = { mtrolActionKey: actionKey, mtrolFormula: formula, mtrolSection: section, mtrolDharmaEligible: "true" };
+  if (intent) {
+    Object.assign(dataset, {
+      mtrolDharmaIntent: intent.intentId, mtrolIntentUserId: intent.userId, mtrolIntentActorUuid: intent.actorUuid
+    });
+  }
   return Object.freeze({
-    dataset: Object.freeze({
-      mtrolActionKey: actionKey,
-      mtrolFormula: formula,
-      mtrolSection: section,
-      mtrolDharmaEligible: "true"
-    }),
-    querySelector: () => null
+    dataset: Object.freeze(dataset),
+    querySelector: () => null,
+    ...(intent ? { mtrolRevalidate: () => intent.revalidate() === true } : {})
   });
 }
 
@@ -266,7 +271,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
   // DEC-08: mismo flujo que la hoja. 1) `_onPrepareDharma` abre el selector nativo
   // (selectDharmaSpendForRoll) y guarda el gasto en el estado transitorio de la hoja bajo la clave
   // de la acción; 2) el handler de ejecución lo lee con `_getPreparedDharmaSpend` y lo limpia.
-  async function prepareDharma(actor, sheet, resolved) {
+  async function prepareDharma(actor, sheet, resolved, intent = null) {
     const dharmaAction = resolveDharmaAction(actor, resolved);
     if (!dharmaAction) {
       warn(L(ACTION_HUD_DHARMA_NOT_ELIGIBLE_KEY));
@@ -279,9 +284,18 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     // La hoja inicializa este Map al renderizarse (_installDharmaBurnControls). Si nunca se
     // renderizó, se crea vacío con la misma forma; nunca se reemplaza uno existente (HUD-F06).
     if (!(sheet._mtrolPreparedDharmaSpends instanceof Map)) sheet._mtrolPreparedDharmaSpends = new Map();
-    const dharmaControl = createSyntheticDharmaControl(dharmaAction);
+    const dharmaControl = createSyntheticDharmaControl(dharmaAction, intent);
     await sheet._onPrepareDharma(createSyntheticDharmaPrepareEvent(dharmaControl));
     return dharmaControl;
+  }
+
+  // Limpieza selectiva (A-R4-02 §4): solo la preparación de este intento, nunca la nativa ni otra.
+  function clearIntentPreparation(sheet, dharmaControl) {
+    const intentId = dharmaControl?.dataset?.mtrolDharmaIntent;
+    if (!intentId || !(sheet?._mtrolPreparedDharmaSpends instanceof Map)) return;
+    const key = `${dharmaControl.dataset.mtrolActionKey}#${intentId}`;
+    if (typeof sheet._updatePreparedDharmaState === "function") sheet._updatePreparedDharmaState(key, null);
+    else sheet._mtrolPreparedDharmaSpends.delete(key);
   }
 
   function isActorActiveTurn(actor, context) {
@@ -306,7 +320,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
     return false;
   }
 
-  async function activate(actor, rawDescriptor, { shiftKey = false, lockKey = null, dharma = false } = {}) {
+  async function activate(actor, rawDescriptor, { shiftKey = false, lockKey = null, dharma = false, dharmaIntent = null } = {}) {
     if (!actor || actor.isOwner !== true) {
       warn(L("MTROL.ActionHud.Warn.NotOwner"));
       return false;
@@ -337,24 +351,45 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       const special = safe(() => engine.findSpecialAbilitySlotForItem(actor, resolved.item));
       if (special?.slot) dataset.specialSlot = String(special.slot);
     }
+    let dharmaControl = null;
     try {
       if (!usesSheet) return await runEngineCall(actor, resolved);
-      let dharmaControl = null;
       if (dharma === true) {
-        dharmaControl = await prepareDharma(actor, sheet, resolved);
-        if (!dharmaControl) return false;
+        // A-R3-01 §2: validación previa a abrir el selector.
+        if (dharmaIntent && dharmaIntent.revalidate() !== true) {
+          dharmaIntent.onDiscarded?.();
+          return false;
+        }
+        dharmaControl = await prepareDharma(actor, sheet, resolved, dharmaIntent);
+        if (!dharmaControl) {
+          dharmaIntent?.onCancelled?.();
+          return false;
+        }
+        // A-R4-01 §4: resolución tardía o intento invalidado durante el selector → descarte, 0 efectos.
+        if (dharmaIntent && dharmaIntent.revalidate() !== true) {
+          dharmaIntent.onDiscarded?.();
+          return false;
+        }
       }
       const event = createSyntheticControlEvent(dataset, { shiftKey, dharmaControl });
       if (dharmaControl && !sheet._getPreparedDharmaSpend(event)) {
         // Selector cancelado o sin dados elegibles: como en la hoja, no hay gasto preparado.
         // El HUD no ejecuta sin el Dharma que el usuario pidió.
+        dharmaIntent?.onCancelled?.();
+        return false;
+      }
+      // PROMPTING → EXECUTING en el mismo tick que la revalidación (sin await intermedio).
+      if (dharmaIntent && dharmaIntent.onConfirmed?.() !== true) {
+        dharmaIntent.onDiscarded?.();
         return false;
       }
       return await sheet[resolved.method](event);
     } catch (error) {
+      if (error?.reasonCode === "MTROL_DHARMA_INTENT_INVALID") dharmaIntent?.onDiscarded?.();
       warn(error?.message ?? L("MTROL.ActionHud.Warn.ExecutionFailed"));
       return false;
     } finally {
+      clearIntentPreparation(sheet, dharmaControl);
       if (lockKey) locks.delete(lockKey);
     }
   }

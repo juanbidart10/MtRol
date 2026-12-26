@@ -291,3 +291,24 @@ test("drop externo legítimo crea exactamente uno para GM y cero para Owner", as
   assert.equal(await sheet._onDrop(dropEvent(payload)), false);
   assert.equal(actor.creates, 1);
 });
+
+test("un rechazo con motivo propio llega al GM; el resto conserva el aviso general", async () => {
+  const original = Item.implementation.fromDropData;
+  const ability = { uuid: "Item.magia", type: "competencia", name: "Magia", system: { technicalId: "magia" },
+    toObject: () => ({ _id: "magia", name: "Magia", type: "competencia", system: { technicalId: "magia" } }) };
+  const actor = createActor([]);
+  actor.items.push({ id: "previa", uuid: "Actor.dnd.Item.previa", type: "competencia", name: "Magia", system: { technicalId: "magia" } });
+  const sheet = new PersonajeSheet(actor);
+  try {
+    setUser("gm", true);
+    Item.implementation.fromDropData = async () => ability;
+    assert.equal(await sheet._onDrop(dropEvent({ type: "Item", uuid: ability.uuid })), false);
+    assert.match(warnings.at(-1), /ya tiene la competencia Magia/);
+    Item.implementation.fromDropData = async () => { throw new Error("detalle interno"); };
+    assert.equal(await sheet._onDrop(dropEvent({ type: "Item", uuid: "Item.roto" })), false);
+    assert.equal(warnings.at(-1), "No se pudo leer el objeto arrastrado.");
+    assert.equal(actor.creates, 0);
+  } finally {
+    Item.implementation.fromDropData = original;
+  }
+});
