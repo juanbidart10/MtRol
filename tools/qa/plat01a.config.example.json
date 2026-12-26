@@ -20,5 +20,6 @@
     { "name": "P2", "profileDir": "C:\\FoundryRuntime\\ChromeProfiles\\P2", "cdpPort": 9225, "expectedUserId": "<userId P2>", "role": "player" },
     { "name": "P3", "profileDir": "C:\\FoundryRuntime\\ChromeProfiles\\P3", "cdpPort": 9226, "expectedUserId": "<userId P3>", "role": "player" }
   ],
+  "scenarios": { "movementR12": { "originY": 800, "stepTimeoutMs": 15000 } },
   "timeouts": { "startTimeoutMs": 120000, "stopTimeoutMs": 60000, "readyTimeoutMs": 60000, "confirmTimeoutMs": 15000 }
 }
