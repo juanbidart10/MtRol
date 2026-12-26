@@ -274,7 +274,15 @@ export class MtrolActionHudApp extends ApplicationClass {
     this.#invalidatedSlot = MtrolActionHudApp.#focusedSlotSelector(target);
     await this.controller.activateSlot(index, { shiftKey: event.shiftKey === true });
     this.#restoreInvalidatedFocus(this.element);
+    // UAT R8 (2026-12-26): con «Cancelar» el foco sigue en el botón del diálogo cuando la activación termina y se
+    // pierde (body) recién al cerrarse el diálogo, sin rerender del HUD. Se reintenta unas veces más; cada intento
+    // conserva las mismas reglas (solo INVALIDATED, solo si el foco quedó en body/null).
+    for (const delay of MtrolActionHudApp.#FOCUS_RETRY_MS) {
+      globalThis.setTimeout?.(() => this.#restoreInvalidatedFocus(this.element), delay);
+    }
   }
+
+  static #FOCUS_RETRY_MS = Object.freeze([0, 100, 300, 600]);
 
   static async #onSelectBank(_event, target) {
     const bank = Number(target?.dataset?.bankIndex);
