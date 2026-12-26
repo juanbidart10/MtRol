@@ -24,6 +24,9 @@ function getActorStatusLabels(actor) {
     .slice(0, 3);
 }
 
+// Local to this Foundry client. New combat documents start collapsed.
+const expandedPanels = new WeakSet();
+
 export function buildGMCombatStatePanel(context, api) {
   const cards = collectionValues(context.combat?.combatants ?? context.combat?.turns).map(combatant => {
     const actor = combatant.actor;
@@ -62,7 +65,7 @@ export function buildGMCombatStatePanel(context, api) {
         ${statuses.length ? `<div class="mtrol-gm-statuses">${statuses.map(status => `<span>${escapeTrackerText(status)}</span>`).join("")}</div>` : ""}
       </article>`;
   }).join("");
-  return `<details class="mtrol-gm-combat-state" open><summary>Estado de combate MTROL</summary>
+  return `<details class="mtrol-gm-combat-state"${expandedPanels.has(context.combat) ? " open" : ""}><summary>Estado de combate MTROL</summary>
     <div class="mtrol-gm-combat-state-grid">${cards}</div></details>`;
 }
 
@@ -143,6 +146,12 @@ export function installCombatTracker(_app, html, api) {
   if (game.user?.isGM) {
     const panelHost = root.querySelector("footer") ?? root;
     panelHost.insertAdjacentHTML("beforeend", buildGMCombatStatePanel(context, api));
+    const panel = panelHost.querySelector(".mtrol-gm-combat-state");
+    panel?.addEventListener("toggle", () => {
+      if (!panel.isConnected) return;
+      if (panel.open) expandedPanels.add(context.combat);
+      else expandedPanels.delete(context.combat);
+    });
     panelHost.querySelectorAll("[data-mtrol-gm-special-lock]").forEach(control => {
       control.addEventListener("click", () => runControl(control, async () => {
         const actor = await fromUuid(control.dataset.actorUuid);
