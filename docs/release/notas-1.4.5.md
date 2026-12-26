@@ -1,0 +1,55 @@
+# MtRol 1.4.5 — Notas de versión (BORRADOR, no publicado)
+
+Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json` sigue en 1.4.3 hasta que Dirección autorice el cambio. La lista final depende de los PR que entren en el candidato (#61, #62 y #63 están pendientes de decisión).
+
+## Novedades
+- **HUD Astrolabio**: barra flotante con las acciones del personaje.
+  - 3 bancos × 10 ranuras, con nombres editables.
+  - Atajos 1–0, Alt+1/2/3, [ ] y Alt+H, reasignables y desactivados mientras se escribe.
+  - Familias visuales carmesí, violeta y esmeralda.
+  - Barras de vida y maná, disponibilidad y enfriamiento.
+  - Tooltip calculado por el motor nativo, sin fórmulas paralelas.
+  - Posición, escala y bloqueo guardados por usuario y personaje.
+- **Dharma desde el HUD**: se arma desde la barra y usa el selector nativo.
+  - Si el intento deja de ser válido (cambió el personaje, el usuario o el saldo), se cancela con aviso. Nunca tira sin el Dharma pedido.
+  - Escape, con el foco en el HUD, limpia una cancelación.
+- **Forja de Habilidades**: el editor único reemplaza al anterior y tiene un solo botón de guardado.
+  - Daño en contraataque editable en las habilidades ofensivas.
+  - Dados de atributo con críticos y pifias.
+  - Una pasiva y un despertar.
+- **Comercios en revisión** (solo el GM): una ventana para diagnosticar y recuperar comercios retenidos, con informe exportable. Nunca cierra ni libera sin evidencia.
+- **Cadenas críticas**: cada dado extra se tira de verdad 2 s después del crítico, con una tarjeta y una animación por dado.
+
+## Correcciones
+- LANZAR DAÑO ya no desaparece al recargar después de ganar la oposición.
+- Al arrastrar una habilidad a una ficha se copian todos sus datos: fórmula, daño, categoría y nivel. Se rechaza una competencia de catálogo duplicada.
+- El turno ya no se reinicia ni deja de avanzar después de mirar o activar otro combate.
+- Cuando el GM principal cambia, un GM que quedó obsoleto ya no puede sobrescribir el registro de un comercio.
+- La hoja ya no pierde el Dharma preparado cuando se redibuja durante una tirada. Si el saldo ya no alcanza, tira sin Dharma y lo avisa.
+- Los clics en las ranuras del HUD ya no se pierden por el brillo de los botones.
+- Drag & drop en la hoja: no se equipa dos veces con un doble drop, no se equipan objetos reservados y se rechazan los drops ilegibles.
+- Movimiento en combate: una sola operación por movimiento, con el costo validado sobre la posición guardada.
+- Las escrituras de equipamiento, daño y recuperación pasan por el GM principal, con recuperación automática al cambiar de GM.
+- El daño y el maná ya no se duplican por timeouts ni reconexiones.
+
+## Límites conocidos
+- **TRADE-LIM-01**: si un comercio queda en revisión con la entrega de un objeto completo sin terminar, no se puede cerrar desde la ventana de comercios en revisión.
+  - Los objetos pueden quedar a medio entregar: el destino ya los recibió y el origen todavía no los descontó.
+  - Esos dos personajes no pueden volver a comerciar.
+  - Sus tokens solo los puede mover el GM.
+- **TRADE-LIM-02**: si el GM principal se corta o recarga justo entre reservar e iniciar un comercio, la sesión queda retenida.
+  - No se movió ningún objeto.
+  - Queda sin acción disponible, porque cerrarla liberaría reservas sin evidencia.
+- **Qué hacer**: exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia. No editar receipts, reservas ni sesiones. Reponer un objeto a mano no cierra el comercio.
+- **Cómo evitarlos**: no recargar ni desconectar al GM principal mientras se completa un comercio.
+- Escape en el HUD también abre el menú de Foundry, porque el HUD no le quita la tecla.
+- Con clics muy rápidos en el HUD (unos 6 por segundo) puede perderse alguna activación.
+- Dice So Nice: el render simultáneo en cadenas críticas no está certificado visualmente. El funcionamiento sí está verificado.
+- Soltar un objeto al suelo (ya en 1.4.3): certificación parcial.
+
+## Paquete
+- `mtrol.zip` se arma desde un commit fijado y se verifica contra un inventario. No incluye documentación, pruebas, herramientas de QA ni recursos de diseño.
+
+## Fuera de esta versión
+- Pickup nuevo, stacks, interacción de atributos con el entorno y reposición en el suelo (1.5.0).
+- LEDGER-AUTH-01 (#24) y ST-H1 (#21).
