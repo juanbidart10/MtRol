@@ -1,6 +1,6 @@
 # MtRol 1.4.5 — Notas de versión (BORRADOR, no publicado)
 
-Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json` sigue en 1.4.3 hasta que Dirección autorice el cambio. La lista final depende de los PR que entren en el candidato (#61, #62 y #63 están pendientes de decisión).
+Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json` sigue en 1.4.3 hasta que Dirección autorice el cambio. Candidato: develop c8c924b (incluye #61, #62 y #63).
 
 ## Novedades
 - **HUD Astrolabio**: barra flotante con las acciones del personaje.
@@ -17,6 +17,7 @@ Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json
   - Daño en contraataque editable en las habilidades ofensivas.
   - Dados de atributo con críticos y pifias.
   - Una pasiva y un despertar.
+- **Usos de una habilidad**: las habilidades por uso piden el uso (ataque, contraataque, defensa, esquiva o movimiento) desde la ficha antes de cobrar o tirar; el HUD muestra los usos y el daño en contraataque.
 - **Comercios en revisión** (solo el GM): una ventana para diagnosticar y recuperar comercios retenidos, con informe exportable. Nunca cierra ni libera sin evidencia.
 - **Cadenas críticas**: cada dado extra se tira de verdad 2 s después del crítico, con una tarjeta y una animación por dado.
 
@@ -26,6 +27,7 @@ Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json
 - El turno ya no se reinicia ni deja de avanzar después de mirar o activar otro combate.
 - Cuando el GM principal cambia, un GM que quedó obsoleto ya no puede sobrescribir el registro de un comercio.
 - La hoja ya no pierde el Dharma preparado cuando se redibuja durante una tirada. Si el saldo ya no alcanza, tira sin Dharma y lo avisa.
+- Responder con una habilidad de modalidades ya no cobra MP ni deja la oposición trabada para el GM.
 - Los clics en las ranuras del HUD ya no se pierden por el brillo de los botones.
 - Drag & drop en la hoja: no se equipa dos veces con un doble drop, no se equipan objetos reservados y se rechazan los drops ilegibles.
 - Movimiento en combate: una sola operación por movimiento, con el costo validado sobre la posición guardada.
