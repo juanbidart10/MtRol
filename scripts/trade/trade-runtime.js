@@ -63,8 +63,15 @@ export async function closeAllTradeApps() {
 }
 
 // Una ventana registrada que Foundry no llegó a dibujar ignora render() sin force.
+// No se fuerza si se está cerrando (o ya cerró): eso la reabriría fuera del registro.
+function needsForcedRender(app) {
+  if (app.rendered !== false) return false;
+  const states = foundry.applications?.api?.ApplicationV2?.RENDER_STATES ?? { CLOSING: -2, CLOSED: -1 };
+  return app.state !== states.CLOSING && app.state !== states.CLOSED;
+}
+
 function refreshRegisteredTradeApp(app) {
-  app.render?.(app.rendered === false ? { force: true } : undefined);
+  app.render?.(needsForcedRender(app) ? { force: true } : undefined);
   app.bringToTop?.();
   return app;
 }

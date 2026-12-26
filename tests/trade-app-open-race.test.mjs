@@ -5,9 +5,17 @@ import assert from "node:assert/strict";
 // misma sesión (llamadas casi simultáneas a openTradeApp durante el import diferido). La
 // registrada quedaba sin dibujar y la visible dejaba de recibir actualizaciones ("REQUESTED").
 
+// Valores de ApplicationV2.RENDER_STATES en Foundry v14.
+const RENDER_STATES = Object.freeze({ ERROR: -3, CLOSING: -2, CLOSED: -1, NONE: 0, RENDERING: 1, RENDERED: 2 });
+
 class FakeApplicationV2 {
-  constructor(options = {}) { this.options = options; this.renders = []; this.rendered = false; }
-  render(options = {}) { this.renders.push(options); if (options.force) this.rendered = true; return this; }
+  static RENDER_STATES = RENDER_STATES;
+  constructor(options = {}) { this.options = options; this.renders = []; this.rendered = false; this.state = RENDER_STATES.NONE; }
+  render(options = {}) {
+    this.renders.push(options);
+    if (options.force) { this.rendered = true; this.state = RENDER_STATES.RENDERED; }
+    return this;
+  }
   bringToTop() {}
   async close() { this.rendered = false; this.options?.onClosed?.(); return true; }
   async _prepareContext() { return {}; }
@@ -60,9 +68,23 @@ test("TRADE-OPEN-RACE-01 · la ventana registrada recibe la actualización poste
 test("TRADE-OPEN-RACE-01 · una ventana registrada que nunca se dibujó se dibuja con force", async () => {
   await closeAllTradeApps();
   const app = await openTradeApp(session.id);
-  app.rendered = false; // Foundry abandonó el primer dibujo
+  app.rendered = false; app.state = RENDER_STATES.NONE; // Foundry abandonó el primer dibujo
   await openTradeApp(session.id);
   assert.equal(app.rendered, true);
   assert.deepEqual(app.renders.at(-1), { force: true });
+  await closeAllTradeApps();
+});
+
+test("TRADE-OPEN-RACE-01 · una actualización mientras el jugador cierra la ventana no la reabre", async () => {
+  await closeAllTradeApps();
+  const app = await openTradeApp(session.id);
+  for (const closing of [RENDER_STATES.CLOSING, RENDER_STATES.CLOSED]) {
+    app.rendered = false; app.state = closing;
+    const count = app.renders.length;
+    await openTradeApp(session.id);
+    assert.equal(app.renders.length, count + 1);
+    assert.notDeepEqual(app.renders.at(-1), { force: true }, `estado ${closing} no fuerza el dibujo`);
+    assert.equal(app.rendered, false);
+  }
   await closeAllTradeApps();
 });
