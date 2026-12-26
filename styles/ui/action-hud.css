@@ -70,6 +70,11 @@
 }
 
 .mtrol-action-hud__handle:active { cursor: grabbing; }
+/* Fase 3B (T28): foco visible en el asa del retrato. */
+.mtrol-action-hud__handle:focus-visible {
+  outline: 2px solid var(--mtrol-hud-accent, currentColor);
+  outline-offset: 2px;
+}
 
 .mtrol-action-hud__actor {
   font-weight: 700;

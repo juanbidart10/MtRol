@@ -89,7 +89,12 @@
         "SpecialRoute": "Se ejecuta como {label}"
       },
       "Warn": {
+        "DharmaCancelledIdentity": "Se canceló el Dharma armado: cambió el personaje, el usuario o el permiso, o se ocultó el HUD. No se ejecutó nada.",
+        "DharmaPreviousCancelled": "La acción con Dharma anterior se canceló; esta activación no se ejecutó. Volvé a activarla si la querés.",
         "DharmaBusy": "Ya hay un Dharma del HUD en curso. Terminá o cancelá el selector abierto antes de armar otro.",
+        "LayoutDrift": "La posición del HUD cambió en otra sesión ({field}). Se recolocó con lo guardado: repetí el arrastre para moverlo.",
+        "LayoutLockedRemotely": "El HUD se bloqueó en otra sesión. El arrastre se canceló sin guardar.",
+        "LayoutWriteFailed": "No se pudo guardar la posición del HUD. Se restauró la posición guardada.",
         "DharmaNotEligible": "Esta acción no admite Dharma: la hoja no ofrece «Quemar Dharma» para ella o no tiene dados iniciales elegibles.",
         "SheetNoDharma": "La hoja de este personaje no expone la preparación de Dharma.",
         "NoCombat": "No hay un combate activo.",
@@ -142,10 +147,13 @@
         "Bank3": "MT Action HUD | Banco 3",
         "PrevBank": "MT Action HUD | Banco anterior",
         "NextBank": "MT Action HUD | Banco siguiente",
-        "Toggle": "MT Action HUD | Mostrar u ocultar"
+        "Toggle": "MT Action HUD | Mostrar u ocultar",
+        "Settings": "MT Action HUD: abrir o cerrar ajustes"
       },
       "UI": {
         "DragHud": "Arrastrar HUD",
+        "NoShortcut": "sin atajo",
+        "DragHudKeyboard": "Mover HUD: flechas para desplazar (Mayús = paso fino), Enter para guardar, Escape para cancelar",
         "Banks": "Bancos",
         "PrevBank": "Banco anterior",
         "NextBank": "Banco siguiente",
