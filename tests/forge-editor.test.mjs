@@ -266,19 +266,41 @@ test("volver al valor original deja de ser un cambio, y los campos ajenos se ign
   const session = new CompetenceForgeSession(item());
   session.editControl({ name: "system.rol", value: "support" });
   session.editControl({ name: "system.rol", value: "" });
-  session.editControl({ name: "system.useResolution", value: "by-use" });
+  session.editControl({ name: "system.technicalId", value: "otro" });
   session.editControl({ name: "ownership", value: "3" });
   assert.equal(session.dirty, false);
 });
 
-test("Movimiento queda bloqueado hasta E2b, también con by-use, y no se pierde", () => {
+test("Movimiento se combina sólo si la consecuencia depende del uso; con consecuencia única se conserva", () => {
   const movement = system => buildCompetenceForgeViewModel(item(system), { editable: true }).uses[0].options[1];
   assert.equal(movement({}).disabled, true);
-  assert.equal(movement({ useResolution: "by-use" }).disabled, true);
+  assert.equal(movement({ useResolution: "by-use" }).disabled, false);
   assert.deepEqual([movement({ capabilities: ["MOVEMENT"] }).disabled, movement({ capabilities: ["MOVEMENT"] }).selected], [true, true]);
   const session = new CompetenceForgeSession(item({ capabilities: ["OFFENSIVE", "MOVEMENT"] }));
   assert.equal(session.editControl({ name: "mtrolCapability.MOVEMENT", checked: false }), false);
   assert.equal(session.dirty, false);
+  const byUse = new CompetenceForgeSession(item());
+  byUse.editControl({ name: "system.useResolution", value: "by-use" });
+  assert.equal(byUse.editControl({ name: "mtrolCapability.MOVEMENT", checked: true }), true);
+  assert.deepEqual(byUse.draft, { "system.useResolution": "by-use", "system.capabilities": ["OFFENSIVE", "MOVEMENT"] });
+});
+
+test("volver a la consecuencia única quita el Movimiento agregado en el borrador, no el que ya estaba", () => {
+  const rule = (session, value) => session.editControl({ name: "system.useResolution", value });
+  const added = new CompetenceForgeSession(item());
+  rule(added, "by-use");
+  added.editControl({ name: "mtrolCapability.MOVEMENT", checked: true });
+  rule(added, "legacy");
+  assert.deepEqual([added.dirty, added.validate()], [false, []]);
+  const stored = new CompetenceForgeSession(item({ capabilities: ["OFFENSIVE", "MOVEMENT"], useResolution: "by-use" }));
+  rule(stored, "legacy");
+  assert.deepEqual(stored.draft, { "system.useResolution": "legacy" });
+});
+
+test("la pantalla avisa lo mismo que la autoridad si Movimiento quedó sin la regla por uso", () => {
+  const session = new CompetenceForgeSession(item());
+  session.setField("system.capabilities", ["OFFENSIVE", "MOVEMENT"]);
+  assert.match(session.validate().join(), /la consecuencia debe depender del uso/);
 });
 
 test("una habilidad nueva y vacía se puede guardar, y una modalidad con daño de contraataque sigue siendo válida", () => {

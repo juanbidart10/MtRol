@@ -8,7 +8,17 @@ import { pendingActionCache } from "../scripts/actions/pending-action-cache.js";
 const warnings = [];
 let picked = null;
 let asked = 0;
-globalThis.Dialog = { wait: async () => { asked += 1; return picked; } };
+let useOffers = [];
+let pickedUse = null;
+// La modalidad se elige con Dialog.wait; el uso (`by-use`), con una ventana de botones.
+globalThis.Dialog = class {
+  static async wait() { asked += 1; return picked; }
+  constructor(config) { this.config = config; }
+  render() {
+    useOffers.push(Object.keys(this.config.buttons));
+    queueMicrotask(() => { this.config.buttons[pickedUse]?.callback(); this.config.close(); });
+  }
+};
 foundry.appv1 = { sheets: { ActorSheet: class { static get defaultOptions() { return {}; } render() {} } } };
 globalThis.ui = { notifications: { info() {}, warn: message => warnings.push(message), error: message => warnings.push(message) } };
 Math.clamp ??= (value, min, max) => Math.min(max, Math.max(min, value));
@@ -139,5 +149,37 @@ test("Meditar no ofrece sus modalidades al responder", async t => {
     const f = await response(t, { effect: "mpRecovery", executionModes });
     await f.answer([15], "RECOVER_MP");
     assert.deepEqual([warnings, asked, f.persisted().status, mpOf(f.defender)], [[], 0, "resolved", 5]);
+  }
+});
+
+// --------------------------------------- Modalidad y uso (`by-use`) al responder
+const BY_USE = { useResolution: "by-use", capabilities: ["DODGE", "COUNTERATTACK", "REACTION"], actionDomain: "PHYSICAL", responseCapability: null,
+  executionModes: [mode({ modeId: "A", label: "A", resolutionResult: "damage", damageFormula: "" }),
+    mode({ modeId: "B", label: "B", resolutionResult: "damage", damageFormula: "9", counterDamageFormula: "4" })] };
+
+test("by-use: los usos ofrecidos al responder y el daño salen de la modalidad elegida", async t => {
+  for (const responseMode of [null, "A"]) {
+    for (const [modeId, use, offers, declared, damage] of [
+      ["A", null, [], "DODGE", []],
+      ["B", "DODGE", [["DODGE", "COUNTERATTACK"]], "DODGE", []],
+      ["B", "COUNTERATTACK", [["DODGE", "COUNTERATTACK"]], "COUNTERATTACK", ["4"]]
+    ]) {
+      const f = await response(t, { ...BY_USE, responseMode });
+      useOffers = [];
+      pickedUse = use;
+      await f.answer([15], modeId);
+      const { status, responseDeclaration, damageEntitlements } = f.persisted();
+      assert.deepEqual([warnings, useOffers, status, responseDeclaration.selectedCapability, responseDeclaration.mode], [[], offers, "resolved", declared, modeId]);
+      assert.deepEqual([(damageEntitlements ?? []).map(right => right.damageFormula), mpOf(f.defender), state.rolled], [damage, 5, 1]);
+    }
+  }
+});
+
+test("by-use: cerrar la modalidad o el uso al responder no declara ni cobra", async t => {
+  for (const modeId of [null, "B"]) {
+    const f = await response(t, BY_USE);
+    pickedUse = null;
+    await f.answer([], modeId);
+    assert.deepEqual([f.persisted().responseDeclaration ?? null, mpOf(f.defender), state.rolled], [null, 10, 0]);
   }
 });

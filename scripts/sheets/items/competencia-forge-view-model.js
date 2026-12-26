@@ -9,8 +9,10 @@ import { getCanonicalDamageFormula } from "../../actions/combat-ability-policy.j
 import {
   DEFAULT_ALLOWED_RESPONSES,
   getOppositionActionDefinition,
+  getUseResolution,
   OPPOSITION_CAPABILITIES,
-  OPPOSITION_DOMAINS
+  OPPOSITION_DOMAINS,
+  USE_RESOLUTIONS
 } from "../../actions/opposition-policy.js";
 import { calcularConsumoMP } from "../../combat/mp-engine.js";
 import { MTROL_ORB_REGISTRY } from "../../progression/orb-registry.js";
@@ -62,6 +64,9 @@ const ATTRIBUTES = Object.freeze([
 const RESOLUTION_LABELS = Object.freeze({
   damage: "Daño", defense: "Defensa", movement: "Movimiento", utility: "Utilidad"
 });
+const USE_RESOLUTION_OPTIONS = Object.freeze([
+  [USE_RESOLUTIONS.LEGACY, "Única para todos los usos"], [USE_RESOLUTIONS.BY_USE, "Según el uso elegido"]
+]);
 const ROLES = Object.freeze([
   ["", "Sin definir"], ["offensive", "Ofensivo"], ["defensive", "Defensivo"], ["control", "Control"],
   ["support", "Soporte"], ["utility", "Utilidad"], ["mobility", "Movilidad"]
@@ -146,6 +151,13 @@ function describeCategory(category, label, domain) {
 // La usa el ganador de un contraataque: quien contraataca o el atacante que lo recibe.
 const COUNTER_DAMAGE_USES = Object.freeze([OPPOSITION_CAPABILITIES.OFFENSIVE, OPPOSITION_CAPABILITIES.COUNTERATTACK]);
 
+/** ¿Algún uso causa daño? Según el uso, Contraataque siempre y Ataque si es su consecuencia. */
+function canDealDamage(capabilities, { byUse, attackDamage }) {
+  if (!byUse) return attackDamage;
+  return capabilities.includes(OPPOSITION_CAPABILITIES.COUNTERATTACK) ||
+    (attackDamage && capabilities.includes(OPPOSITION_CAPABILITIES.OFFENSIVE));
+}
+
 function projectCounterDamage(system, { damage, capabilities, dealsDamage }) {
   const value = String(system.counterDamageFormula ?? "");
   const inherited = value.trim() === "";
@@ -181,9 +193,9 @@ function buildAnimationSection(system) {
   };
 }
 
-function buildAdvancedSection(item, { definition, resolution, reactions, damageConfig }) {
+function buildAdvancedSection(item, { definition, resolution, reactions, damageConfig, dealsDamage, byUse }) {
   const { system } = item;
-  const dealsDamage = resolution === "damage";
+  const attackDamage = resolution === "damage";
   const preset = String(system.responseCapability ?? "").trim().toUpperCase();
   const isSpell = system.categoria === "hechizo";
   const notes = [];
@@ -199,7 +211,10 @@ function buildAdvancedSection(item, { definition, resolution, reactions, damageC
     title: "Opciones avanzadas",
     notes,
     fields: [
-      select("system.resolutionResult", "Consecuencia al ganar",
+      select("system.useResolution", "Regla de consecuencia", USE_RESOLUTION_OPTIONS, getUseResolution(item), {
+        help: byUse ? "Defensa defiende, Esquiva y Movimiento mueven, Contraataque daña." : "Según el uso: permite combinar Movimiento."
+      }),
+      select("system.resolutionResult", byUse ? "Consecuencia de Ataque" : "Consecuencia al ganar",
         MTROL_RESOLUTION_RESULTS.map(value => [value, RESOLUTION_LABELS[value]]), resolution),
       {
         kind: "checklist",
@@ -210,13 +225,13 @@ function buildAdvancedSection(item, { definition, resolution, reactions, damageC
           name: `mtrolAllowedResponse.${value}`, label: USE_LABELS[value], checked: definition.allowedResponses.includes(value)
         }))
       },
-      select("system.responseCapability", "Tipo de respuesta de esta habilidad",
+      select("system.responseCapability", byUse ? "Respuesta sugerida al elegir" : "Tipo de respuesta de esta habilidad",
         [["", "Según los usos"], ...reactions.map(value => [value, USE_LABELS[value]])], preset),
       select("system.responseDomain", "Dominio de contraataque",
         [["", "Usar dominio de la habilidad"], ...DOMAINS.slice(1)], system.responseDomain),
       checkbox("system.requiresTarget", "Requiere objetivo", system.requiresTarget),
-      checkbox("system.requiresOpposition", "Requiere oposición", dealsDamage || system.requiresOpposition === true, {
-        locked: dealsDamage, help: dealsDamage ? "Obligatoria por Daño." : ""
+      checkbox("system.requiresOpposition", "Requiere oposición", attackDamage || system.requiresOpposition === true, {
+        locked: attackDamage, help: attackDamage ? "Obligatoria por Daño." : ""
       }),
       select("system.damageSourceAttribute", "Atributo de origen del daño", ATTRIBUTES, system.damageSourceAttribute, { locked: !dealsDamage }),
       select("system.damageCostType", "Costo adicional de daño", [["none", "Sin costo adicional"], ["basic", "Básico"]], damageConfig.costType, {
@@ -268,7 +283,8 @@ export function buildCompetenceForgeViewModel(item, {
   const definition = getOppositionActionDefinition(projected);
   const { capabilities } = definition;
   const resolution = getItemResolutionResult(projected);
-  const dealsDamage = resolution === "damage";
+  const byUse = getUseResolution(projected) === USE_RESOLUTIONS.BY_USE;
+  const dealsDamage = canDealDamage(capabilities, { byUse, attackDamage: resolution === "damage" });
   const damage = getCanonicalDamageFormula(projected);
   const counterDamage = projectCounterDamage(system, { damage, capabilities, dealsDamage });
   const reactions = DEFAULT_ALLOWED_RESPONSES.filter(value => capabilities.includes(value));
@@ -281,13 +297,13 @@ export function buildCompetenceForgeViewModel(item, {
   const uses = USE_GROUPS.map(group => ({
     label: group.label,
     options: group.uses.map(use => {
-      // Elegir Movimiento necesita el selector de la ficha (E2b): se muestra y se conserva, no se edita.
-      const locked = use.value === OPPOSITION_CAPABILITIES.MOVEMENT;
+      // Con consecuencia única, Movimiento no tendría efecto: se muestra y se conserva, no se edita.
+      const locked = use.value === OPPOSITION_CAPABILITIES.MOVEMENT && !byUse;
       return {
         ...use,
         selected: capabilities.includes(use.value),
         disabled: !editable || locked,
-        title: locked ? "Todavía no se puede combinar Movimiento con otros usos" : ""
+        title: locked ? "Para combinar Movimiento, elegí «Según el uso elegido» en Opciones avanzadas" : ""
       };
     })
   }));
@@ -316,7 +332,7 @@ export function buildCompetenceForgeViewModel(item, {
     sections: [
       buildAnimationSection(system),
       buildAdvancedSection(projected, {
-        definition, resolution, reactions, damageConfig: getItemAbilityDamageConfig(projected)
+        definition, resolution, reactions, damageConfig: getItemAbilityDamageConfig(projected), dealsDamage, byUse
       })
     ].map(section => ({
       ...section,
