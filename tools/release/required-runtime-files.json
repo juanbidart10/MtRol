@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "description": "Inventario nominal independiente de archivos runtime obligatorios (D12-F01). Ruta y SHA-256 fijados desde develop@17d0f18 (Astrolabio Fase 1 certificada). Un cambio aprobado de estos archivos exige actualizar esta lista en el mismo PR.",
+  "files": [
+    {
+      "path": "assets/ui/hud/astrolabio/astrolabio-carmesi.webp",
+      "sha256": "383ac65ff007ff276b1e89322cc639fb7d16daaf26089d3d27a74ae2ce51c7a7"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/astrolabio-esmeralda.webp",
+      "sha256": "fb3f46279271db00d59164e733fb46e6e28f4a6a5c31c9f9f7ad79393fcf4061"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/astrolabio-violeta.webp",
+      "sha256": "93516b9a3180e7df6bff99bd43e696d6edc32aef21b261805a2f9a10e4ce44cd"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/barra-hp.svg",
+      "sha256": "1c0f893bbf2da8249f5b69aa0438ab90ab80f7fc02ef67afd6f08c586e9d21f4"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/barra-mp.svg",
+      "sha256": "751ec1aa32513c6ba20865f91f348b563179347052e1371e100c211a86d4a3b9"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/bloqueo.svg",
+      "sha256": "7a3ad5d58941e7a643688cfa2c09863cbb93511ec875720022fc03e3380b0edf"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/combate.svg",
+      "sha256": "9d3ff6601b201555aa061b552e8f9a4d5109efc65f8d86b53d721e562d7874c5"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/competencias.svg",
+      "sha256": "cc2a348b98b850dee4708686995adaa40536a745ec2260a1e39ac19bb1348c3f"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/conector-derecho-carmesi.webp",
+      "sha256": "c348c51c8be4513fe25b09d28195b162e5e5fb77e3f85a5cd0c1e4ed0bcdd398"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/conector-derecho-esmeralda.webp",
+      "sha256": "e6f6572897ebe8dbfb49eb23a81aa2876cfd64fae1104cfb23e56abb72ee00d9"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/conector-derecho-violeta.webp",
+      "sha256": "519d715a1284c941db0a899fca0322cdbccbfaf834fc5d64bf784790b6b7e6b2"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/conector-izquierdo-carmesi.webp",
+      "sha256": "6da05ec648684e7af28d55d1080dcd2c038c6e72793aae4c963ade03c566b8a9"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/conector-izquierdo-esmeralda.webp",
+      "sha256": "b88696cef4daf1622da3f055fe7ad0d29b89ad498c244d9520e0dcfc6c35f30f"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/conector-izquierdo-violeta.webp",
+      "sha256": "7d8bf4799bd4e22d53adb7038a3fa5b753d5e86fb88b493e11b46c5204465ed2"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/configuracion.svg",
+      "sha256": "4188c0400a6131fff5ec193e70ef05397d1f831b66ce2fc2e1e250f5eb673cc9"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/disponible.svg",
+      "sha256": "dc8e51cc4c6e9ef3ca89f4f45e4796205cbccc29c26f7e177f5c7e92f73331b5"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/enfriamiento.svg",
+      "sha256": "1ca3197f97187708981f026f55ee072fce2fb5dc4c35d65b2016e8f85e99ccdd"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/equipar.svg",
+      "sha256": "f051d09a46029acc96a34e8c7621bec564948b7a404d32cf39924587a536d898"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/fondo-vacio.webp",
+      "sha256": "d6a6fd6ca6d01ffe84260861631b4cab7025f5d1f55db2eacae35cf6a4703ff0"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/gema-amatista.webp",
+      "sha256": "f3113bf8d899e3be5355c16d8496bbe41e96efd9a11b1f6f7d759132706e7f0b"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/gema-esmeralda.webp",
+      "sha256": "d40a4d51d3078e7d9a64667a8b9cfe7fc54035211cfee3d7b157df8ff9009bb1"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/gema-rubi.webp",
+      "sha256": "9a8f2438b2250b9e40402f6d4b04ee8de84fb60290d98fb275116a1b7128c78c"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/marco-derecho-carmesi.webp",
+      "sha256": "1347f07a35e7f62305b46a753015fb7e6902785f86ae0d56a5bfdc31ed351b48"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/marco-derecho-esmeralda.webp",
+      "sha256": "19c17d17fb99b0f60380510210de808c3b76e167a9fb30531df168070677c2a1"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/marco-derecho-violeta.webp",
+      "sha256": "faaae2130d66d121556d40fe42cde595b84e982f7f91bdbfd6049c4a6fa3a8da"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/marco-habilidad.webp",
+      "sha256": "9cd7909efbc29fe77847d462907825f6facbf76cf716f6f36324561070add153"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/marco-izquierdo-carmesi.webp",
+      "sha256": "20e32bc4bd6e6ca5bbe97fc1598f575c09a6f87f5c8631ef3ae96f1043421c52"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/marco-izquierdo-esmeralda.webp",
+      "sha256": "3b35107dbd536332b0781da6a1d84e4fd7a5d970aaa5ae68f3252f49baf6c171"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/marco-izquierdo-violeta.webp",
+      "sha256": "af4fa804c21ac24cb88f6114ad58dda9cb16237175b3d5d9106f696f0106c914"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/medallon-mt.webp",
+      "sha256": "ee141238e5537c59b6e5e733bc91b61a4863b1eacd48599bf731e2deb6c813fd"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/placa-atajo.webp",
+      "sha256": "aeaf4e0bbfd06354dc60cd915cff23bb2c86cffaef6a9c17fcd9146a3cb4225e"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/posicion.svg",
+      "sha256": "78fc2524b38de32f5503b8ad9f2239c22744fae7efe0a3fdcda88376e58acc57"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/soporte-carmesi.webp",
+      "sha256": "38dfdd2dc135a6e9bfd909ad3416f2a9a1468d70978e8092e4fa48c2a6f19923"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/soporte-esmeralda.webp",
+      "sha256": "f4da1dfb25579690b4e4ae99271024d5e9b9bde8b14bb8283f7736e167cbedb7"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/soporte-violeta.webp",
+      "sha256": "aa21919113ea4197c2794fa59fe6189af16ea628e61ad2b036ddab503d969c97"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/utilidades.svg",
+      "sha256": "c122bd1420c72950ccbdca8528e0a0176fe1a1c4bf2265c419aab6bd5cafe131"
+    },
+    {
+      "path": "assets/ui/hud/astrolabio/visibilidad.svg",
+      "sha256": "fecac23153000b480a8095fb3b6abe320d9822b3e8cb104b8dafeec00df8113e"
+    }
+  ]
+}

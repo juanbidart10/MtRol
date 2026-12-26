@@ -1,3 +1,5 @@
+import { persistAtBoundary } from "./persistence-boundary.js";
+
 export const MTROL_ACTOR_RUNTIME_SCHEMA_VERSION = 1;
 export const MTROL_ACTOR_RUNTIME_FLAG_PATH = "flags.mtrol.transactionRuntime";
 export const NON_COMBAT_RECEIPT_MAX_COUNT = 128;
@@ -69,7 +71,7 @@ export class ActorRuntimeRepository {
     return this.read(actor) ?? defaultRuntime();
   }
 
-  async mutate(actorOrId, mutator) {
+  async mutate(actorOrId, mutator, { writeGuard = null, authority = null } = {}) {
     const actor = this.resolveActor(actorOrId);
     if (!actor) throw new Error("No existe Actor para persistir receipts MTROL.");
     const key = actor.uuid ?? actor.id;
@@ -80,13 +82,16 @@ export class ActorRuntimeRepository {
       const value = await mutator(draft, { revision: current.revision });
       draft.revision = current.revision + 1;
       draft.receipts = prune(draft.receipts);
+      // R5/R7: validación de autoridad en la frontera, dentro de la cola.
       const isFoundryDocument = actor.documentName === "Actor" ||
         actor.constructor?.metadata?.name === "Actor";
-      if (isFoundryDocument && typeof actor.setFlag === "function") {
-        await actor.setFlag("mtrol", "transactionRuntime", draft);
-      } else if (isFoundryDocument) {
-        await actor.update({ [MTROL_ACTOR_RUNTIME_FLAG_PATH]: draft });
-      }
+      await persistAtBoundary({ writeGuard, authority }, "receipt:actor.setFlag", async () => {
+        if (isFoundryDocument && typeof actor.setFlag === "function") {
+          await actor.setFlag("mtrol", "transactionRuntime", draft);
+        } else if (isFoundryDocument) {
+          await actor.update({ [MTROL_ACTOR_RUNTIME_FLAG_PATH]: draft });
+        }
+      });
       this.cache.set(key, clone(draft));
       return { runtime: normalize(draft), value, attempts: 1 };
     });

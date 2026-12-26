@@ -268,6 +268,12 @@ test("ReceiptStore: dedupe en ráfaga, 1000 receipts y cleanup in-flight", async
   })));
 });
 
+// Ambos escenarios usan el mismo costo de apply. Con 1 ms vs 3 ms, el total
+// quedaba dominado por la contabilidad de recibos del mismo Combat (crece de
+// forma superlineal con recibos en vuelo) y la comparación de tiempos dependía
+// de la velocidad de CPU, no de si las reservas distintas progresan en paralelo.
+const MOVEMENT_APPLY_MS = 10;
+
 test("movimiento transaccional: misma reserva serializa y reservas distintas progresan", async t => {
   const { coordinator } = foundation();
   const combat = { id: "movement-combat", uuid: "Combat.movement-combat" };
@@ -281,7 +287,7 @@ test("movimiento transaccional: misma reserva serializa y reservas distintas pro
   const order = [];
   const same = await profileTasks("movement.same-reservation", Array.from({ length: 100 }, (_, index) => () =>
     run(`movement-same-${index}`, "movement:token-a", async () => {
-      await delay(1);
+      await delay(MOVEMENT_APPLY_MS);
       order.push(index);
       return { index };
     })));
@@ -293,7 +299,7 @@ test("movimiento transaccional: misma reserva serializa y reservas distintas pro
     run(`movement-distinct-${index}`, `movement:token-${index}`, async () => {
       active += 1;
       peakActive = Math.max(peakActive, active);
-      await delay(3);
+      await delay(MOVEMENT_APPLY_MS);
       active -= 1;
       return { index };
     })));

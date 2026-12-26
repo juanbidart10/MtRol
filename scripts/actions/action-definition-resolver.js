@@ -3,10 +3,9 @@ import {
   normalizeResolutionResult
 } from "./ability-config.js";
 import { MTROL_CATEGORIES, normalizarCategoria } from "../core/categories.js";
-import { getOppositionActionDefinition } from "./opposition-policy.js";
+import { getOppositionActionDefinition, isReactiveUse, resolveActionUse, USE_RESOLUTIONS } from "./opposition-policy.js";
 import { logger } from "../utils/logger.js";
-import { MTROL_EFFECT_ATTRIBUTE_KEYS } from "../effects/effect-types.js";
-import { getCanonicalDamageFormula } from "./combat-ability-policy.js";
+import { DAMAGE_VARIANTS, getCanonicalDamageFormula, resolveDamageFormula, resolveDamageSourceAttribute } from "./combat-ability-policy.js";
 
 const OPPOSED_DAMAGE_ACTION_TYPES = new Set([
   "attack",
@@ -64,7 +63,27 @@ function hasConfiguredActionDefinition(system = {}) {
   );
 }
 
-export function resolveActionDefinition(item, { declaredMode = null } = {}) {
+// Definición de una habilidad `by-use` para el uso elegido. Sin uso, describe el
+// del turno propio, o el reactivo si no tiene otro.
+function applyActionUse(item, definition, { use, declaredMode, modeResult, useResolution }) {
+  const resolveFor = reactive => resolveActionUse({ item, use, reactive, declaredMode, useResolution });
+  const own = resolveFor(isReactiveUse(use));
+  if (!own) return null;
+  const selected = own.use || use || own.available.length ? own : resolveFor(true);
+  const configured = normalizeResolutionResult(item?.system?.resolutionResult) ??
+    (getItemDamageFormula(item) ? "damage" : "utility");
+  const offensive = selected.use === "OFFENSIVE" || (!selected.use && selected.kind === "offensive");
+  const resolutionResult = selected.resolutionResult ?? (offensive ? modeResult ?? configured : "utility");
+  return {
+    ...definition,
+    useResolution: USE_RESOLUTIONS.BY_USE,
+    use: selected.use,
+    resolutionResult,
+    requiresOpposition: offensive && (isTrue(item?.system?.requiresOpposition) || resolutionResult === "damage")
+  };
+}
+
+export function resolveActionDefinition(item, { declaredMode = null, use = null, useResolution } = {}) {
   const system = item?.system ?? {};
   const persistedSystem = item?._source?.system ?? system;
   const hasExplicitOpposition = Object.hasOwn(persistedSystem, "requiresOpposition");
@@ -81,6 +100,11 @@ export function resolveActionDefinition(item, { declaredMode = null } = {}) {
     oppositionType: system.oppositionType ?? "free",
     resolutionResult: normalizeResolutionResult(modeDefinition?.resolutionResult) ?? getItemResolutionResult(item)
   };
+
+  const byUse = applyActionUse(item, baseDefinition, {
+    use, declaredMode, useResolution, modeResult: normalizeResolutionResult(modeDefinition?.resolutionResult)
+  });
+  if (byUse) return byUse;
 
   if (
     isTrue(system.requiresOpposition) ||
@@ -112,21 +136,23 @@ export function resolveCanonicalDamageContext({
   sourceItem,
   targetActor,
   requiresOpposition = true,
+  variant = DAMAGE_VARIANTS.NORMAL,
+  definition = null,
   data = {}
 } = {}) {
-  const formula = getCanonicalDamageFormula(sourceItem, data.declaredMode ?? null);
+  const { formula, inherited } = resolveDamageFormula(sourceItem, data.declaredMode ?? null, { variant });
   const config = getItemAbilityDamageConfig(sourceItem, { requiresOpposition });
   const basicCostIncludedInActivation =
     normalizarCategoria(sourceItem?.system?.categoria) === MTROL_CATEGORIES.COMPETENCIA &&
     config.costType === "basic";
-  const resolutionResult = getItemResolutionResult(sourceItem);
+  // Con `by-use` manda la consecuencia ya resuelta; la única se relee como siempre.
+  const resolutionResult = definition?.useResolution === USE_RESOLUTIONS.BY_USE
+    ? definition.resolutionResult : getItemResolutionResult(sourceItem);
   const available =
     resolutionResult === "damage" &&
     formula.length > 0 &&
     requiresOpposition && config.resolution === "onOppositionWin";
-  const damageSourceAttribute = MTROL_EFFECT_ATTRIBUTE_KEYS.includes(sourceItem?.system?.damageSourceAttribute)
-    ? sourceItem.system.damageSourceAttribute
-    : null;
+  const damageSourceAttribute = resolveDamageSourceAttribute(sourceItem, { variant });
 
   return {
     available,
@@ -136,6 +162,10 @@ export function resolveCanonicalDamageContext({
     formula: available ? formula : "",
     flatValue: available && Number.isFinite(Number(formula)) ? Number(formula) : null,
     damageSourceAttribute,
+    // La variante se fija al conceder el derecho, nunca al declarar la acción.
+    damageVariant: null,
+    inherited,
+    grantedFormula: null,
     sourceActorUuid: sourceActor?.uuid ?? null,
     sourceTokenUuid: data.sourceTokenUuid ?? null,
     targetActorUuid: targetActor?.uuid ?? null,

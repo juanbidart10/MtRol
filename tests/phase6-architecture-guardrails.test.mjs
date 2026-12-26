@@ -116,8 +116,12 @@ test("logging productivo usa logger central y no existen catches vacíos", () =>
 
 const MAP_SET_CLASSIFICATION = Object.freeze({
   cache: new Set([
+    "scripts/trade/trade-authority.js:liveExecutionScopes",
+    "scripts/actions/action-damage-engine.js:clientDamageOperations",
     "scripts/actions/action-damage-engine.js:executingResolvedDamageActions",
     "scripts/actors/actor-resource-service.js:actorResourceQueues",
+    "scripts/competencies/competence-forge-save-service.js:itemSaveQueues",
+    "scripts/competencies/competence-import-service.js:importQueues",
     "scripts/actors/actor-resource-service.js:completedTransactions",
     "scripts/combat/turn-advance-service.js:turnAdvanceLocks",
     "scripts/combat/turn-system.js:localGrantedMovementReservations",
@@ -129,6 +133,7 @@ const MAP_SET_CLASSIFICATION = Object.freeze({
     "scripts/items/consumable-service.js:authoritativeUsesInProgress",
     "scripts/items/consumable-service.js:clientUsesInProgress",
     "scripts/items/consumable-service.js:completedUses",
+    "scripts/items/equipment-engine.js:equipmentTransitionsInFlight",
     "scripts/items/item-destruction-engine.js:destructionInProgress",
     "scripts/progression/orb-management-service.js:actorQueues",
     "scripts/rolls/dharma-spend-service.js:actorConsumptionQueues",

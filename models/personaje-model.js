@@ -220,6 +220,8 @@ export class PersonajeDataModel extends foundry.abstract.TypeDataModel {
             selectedBy: new fields.StringField({ required: true, nullable: false, blank: false }),
             grantId: new fields.StringField({ required: true, nullable: false, blank: false }),
             selectedAt: new fields.NumberField({ required: true, nullable: false, integer: true, min: 0 }),
+            // Nulo: selección previa a FORGE-01, sin efecto hasta que un GM la confirme.
+            activationVersion: new fields.NumberField({ required: false, nullable: true, initial: null, integer: true, min: 1 }),
             reason: new fields.StringField({ required: false, nullable: false, initial: "", blank: true })
           }),
           { required: false, nullable: false, initial: [] }

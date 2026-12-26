@@ -11,6 +11,12 @@ const LEGACY_MEDITATION_MODES = Object.freeze([
   { modeId: COMPETENCE_MODE_IDS.ASTRAL_PROJECTION, label: "Proyección astral", strategy: "narrative" }
 ]);
 
+// Ausente y vacía son distintas: sólo se copia si la modalidad la tiene.
+function readCounterDamageFormula(mode) {
+  return mode?.counterDamageFormula === undefined ? {}
+    : { counterDamageFormula: String(mode.counterDamageFormula ?? "").trim() };
+}
+
 export function getCompetenceExecutionModes(item) {
   const configured = Array.from(item?.system?.executionModes ?? [])
     .map(mode => ({
@@ -18,7 +24,8 @@ export function getCompetenceExecutionModes(item) {
       label: String(mode?.label ?? mode?.modeId ?? "").trim(),
       strategy: String(mode?.strategy ?? "narrative").trim(),
       resolutionResult: mode?.resolutionResult ?? null,
-      damageFormula: String(mode?.damageFormula ?? "").trim()
+      damageFormula: String(mode?.damageFormula ?? "").trim(),
+      ...readCounterDamageFormula(mode)
     }))
     .filter(mode => mode.modeId && mode.label);
   if (configured.length > 0) return configured;
@@ -81,6 +88,7 @@ export async function persistCompetenceModeIntentAuthoritative(payload = {}, {
       strategy: mode.strategy,
       resolutionResult: mode.resolutionResult,
       damageFormula: mode.damageFormula,
+      ...readCounterDamageFormula(mode),
       selectedAt: Date.now()
     })
   });

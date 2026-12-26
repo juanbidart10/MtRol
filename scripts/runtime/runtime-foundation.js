@@ -48,4 +48,4 @@ export const recoveryCoordinator = new RecoveryCoordinator({
   actorRepository: actorRuntimeRepository,
   actorReceiptStore,
   logger
-});
+}).trackInFlight((combat, transactionId) => transactionCoordinator.isInFlight({ combat }, transactionId));

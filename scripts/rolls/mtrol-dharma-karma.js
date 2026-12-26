@@ -22,7 +22,10 @@ export async function mtrolAplicarDharmaKarma(
   actor,
   cantidadDharma = 0,
   cantidadKarma = 0,
-  { transactionId = `destiny:${globalThis.foundry?.utils?.randomID?.() ?? crypto.randomUUID()}` } = {}
+  {
+    transactionId = `destiny:${globalThis.foundry?.utils?.randomID?.() ?? crypto.randomUUID()}`,
+    authority = null
+  } = {}
 ) {
   if (!actor) return;
   if (!game.user.isGM && !actor.isOwner) return;
@@ -45,7 +48,8 @@ export async function mtrolAplicarDharmaKarma(
     transactionId,
     origin: "destiny-adjust",
     allowOwnerCompatibility: true,
-    tracksWrites: true
+    tracksWrites: true,
+    authority
   }, async (canonicalActor, { beforeWrite }) => {
   await beforeWrite();
   let dharmaActual =
@@ -60,6 +64,7 @@ export async function mtrolAplicarDharmaKarma(
     if (dharmaActual >= 5) {
       ui.notifications.info(`${canonicalActor.name} obtuvo una Carta de Dharma`);
 
+      await beforeWrite();
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor: canonicalActor }),
         content: buildMtrolDestinyCardContent({
@@ -78,6 +83,7 @@ export async function mtrolAplicarDharmaKarma(
     if (karmaActual >= 5) {
       ui.notifications.info(`${canonicalActor.name} obtuvo una Carta de Karma`);
 
+      await beforeWrite();
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor: canonicalActor }),
         content: buildMtrolDestinyCardContent({

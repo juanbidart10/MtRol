@@ -1,21 +1,41 @@
-function cloneFormulaData(formulaData) {
-  if (globalThis.foundry?.utils?.deepClone) return foundry.utils.deepClone(formulaData ?? {});
-  return structuredClone(formulaData ?? {});
-}
-
-function formulaReferencesAttribute(formula, attribute) {
+function formulaReferencesAttribute(formula, attribute, root = "atributos") {
   const escaped = attribute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`@atributos\\.${escaped}(?![A-Za-z0-9_])`).test(String(formula ?? ""));
+  return new RegExp(`@${root}\\.${escaped}(?![A-Za-z0-9_])`).test(String(formula ?? ""));
 }
 
 export function applyAttributeDamageMultiplier(state, effect) {
-  if (!formulaReferencesAttribute(state.context.formula, effect.attribute)) return null;
+  const { formula } = state.context;
+  const scaled = formulaReferencesAttribute(formula, effect.attribute, "atributosTirada")
+    ? scaleAttributeComponent(state, effect) : null;
+  if (!formulaReferencesAttribute(formula, effect.attribute)) return scaled;
+  return scaleAttributeValue(scaled?.state ?? state, effect);
+}
+
+// `@atributosTirada`: se acumula y se aplica al componente ya tirado, con un solo piso.
+function scaleAttributeComponent(state, effect) {
+  const before = state.componentMultipliers?.[effect.attribute] ?? 1;
+  const after = before * Number(effect.multiplier);
+  return {
+    state: { ...state, componentMultipliers: { ...state.componentMultipliers, [effect.attribute]: after } },
+    before,
+    after,
+    delta: after - before,
+    attribute: effect.attribute,
+    multiplier: Number(effect.multiplier)
+  };
+}
+
+// `@atributos`: multiplica el valor dentro de los datos de la fórmula, sin redondeo.
+function scaleAttributeValue(state, effect) {
   const before = Number(state.formulaData?.atributos?.[effect.attribute]);
   if (!Number.isFinite(before)) throw new TypeError(`El atributo ${effect.attribute} no posee un valor finito.`);
   const after = before * Number(effect.multiplier);
-  const formulaData = cloneFormulaData(state.formulaData);
-  formulaData.atributos ??= {};
-  formulaData.atributos[effect.attribute] = after;
+  // En Foundry estos datos son el `system` del actor y `deepClone` no copia un
+  // DataModel: se copia lo que cambia para no alterar al personaje en memoria.
+  const formulaData = {
+    ...state.formulaData,
+    atributos: { ...state.formulaData.atributos, [effect.attribute]: after }
+  };
   return {
     state: { ...state, formulaData },
     before,

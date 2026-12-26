@@ -104,13 +104,40 @@ function createCardResult(documentRef, metadata) {
   return result;
 }
 
+const isMultiplicative = operator => ["*", "/", "%", "**"].includes(operator);
+
+/** Modificadores de un paréntesis, con el signo que les da el operador que lo precede. */
+function getParentheticalModifiers(term, operator, nextOperator) {
+  // Multiplicado o dividido, su bonificador no suma lo que dice: no se muestra.
+  if (isMultiplicative(operator) || isMultiplicative(nextOperator)) return [];
+  const modifiers = getMtrolRollModifiers(term.roll);
+  if (operator !== "-") return modifiers;
+  return modifiers.map(modifier => {
+    if (isMultiplicative(modifier.operator)) return modifier;
+    const value = -modifier.value;
+    return {
+      ...modifier,
+      operator: modifier.operator === "-" ? "+" : "-",
+      value,
+      display: `${value >= 0 ? "+" : ""}${value}`
+    };
+  });
+}
+
 export function getMtrolRollModifiers(roll) {
   const modifiers = [];
   let operator = "+";
+  const terms = Array.from(roll?.terms ?? []);
 
-  for (const term of Array.from(roll?.terms ?? [])) {
+  for (const [index, term] of terms.entries()) {
     if (typeof term?.operator === "string") {
       operator = term.operator;
+      continue;
+    }
+
+    if (term?.roll?.terms) {
+      modifiers.push(...getParentheticalModifiers(term, operator, terms[index + 1]?.operator));
+      operator = "+";
       continue;
     }
 
@@ -147,6 +174,16 @@ export function getMtrolRollModifiers(roll) {
   }
 
   return modifiers;
+}
+
+function getAttributeAdjustmentModifiers(metadata) {
+  return (metadata.attributeAdjustments ?? []).map(({ attribute, value, adjusted, adjustment }) => ({
+    label: `Pasiva sobre ${attribute.toLocaleUpperCase("es")} (${value} pasa a ${adjusted})`,
+    operator: "+",
+    number: adjustment,
+    value: adjustment,
+    display: `${adjustment >= 0 ? "+" : ""}${adjustment}`
+  }));
 }
 
 function describeModifier(modifier) {
@@ -255,12 +292,18 @@ function getCriticalChainIndex(flavor, rollIndex) {
     : Math.max(1, rollIndex);
 }
 
-function getDieTerms(roll) {
-  return Array.from(roll?.terms ?? [])
-    .map((term, termIndex) => ({ term, termIndex }))
-    .filter(({ term }) =>
-      Number.isFinite(Number(term?.faces)) && Array.isArray(term?.results)
-    );
+/**
+ * Dados en el orden de la tirada, incluidos los que van entre paréntesis. Uno
+ * anidado se identifica por su ruta («2.0»); Dharma sólo usa los de primer nivel.
+ */
+function getDieTerms(roll, path = "") {
+  return Array.from(roll?.terms ?? []).flatMap((term, index) => {
+    const termIndex = path ? `${path}.${index}` : index;
+    if (term?.roll?.terms) return getDieTerms(term.roll, String(termIndex));
+    return Number.isFinite(Number(term?.faces)) && Array.isArray(term?.results)
+      ? [{ term, termIndex }]
+      : [];
+  });
 }
 
 function getActiveResults(term) {
@@ -536,7 +579,10 @@ export function enhanceMtrolChatRollCard(message, html, {
   const rowCount = normalized.groupCount || countDiceRows(dice);
   if (rowCount > 3) card.dataset.mtrolDense = "true";
 
-  const modifiers = rolls.flatMap(roll => getMtrolRollModifiers(roll));
+  const modifiers = [
+    ...rolls.flatMap(roll => getMtrolRollModifiers(roll)),
+    ...getAttributeAdjustmentModifiers(metadata)
+  ];
   breakdown.append(dice, createModifierGrid(documentRef, modifiers));
   card.append(breakdown);
 

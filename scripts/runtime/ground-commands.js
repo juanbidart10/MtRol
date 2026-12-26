@@ -1,4 +1,5 @@
 import { authorityService } from "../core/authority-service.js";
+import { AuthorityScope, authoritativeWrite, resolveAuthorityScope } from "./authority-boundary.js";
 import { createLevel1GroundPersistence } from "../ground/ground-repository.js";
 import { createGroundReceiptScope } from "../ground/ground-receipt-scope.js";
 import { GroundReconciliationService } from "../ground/ground-reconciliation-service.js";
@@ -281,7 +282,7 @@ async function transitionReservation(ledger, prepared, state, authorityContext, 
   return ledger.transition(prepared.reservationOperationId, state, { authorityContext, evidence });
 }
 
-async function deleteGroundReservationOwnerSource(prepared, dependencies, authorityContext, actor, item) {
+async function deleteGroundReservationOwnerSource(prepared, dependencies, authorityContext, actor, item, boundary = null) {
   const reservation = assertGroundReservation(
     dependencies.reservationLedger.get(prepared.reservationOperationId),
     prepared
@@ -293,7 +294,8 @@ async function deleteGroundReservationOwnerSource(prepared, dependencies, author
     itemUuid: prepared.sourceItemUuid,
     fingerprint: reservation.fingerprint,
     authorityContext
-  }, options => dependencies.deleteSourceItem(actor, item, options));
+  }, options => authoritativeWrite(boundary, "ground:source-item.deleteEmbeddedDocuments",
+    () => dependencies.deleteSourceItem(actor, item, options)));
 }
 
 async function retainRecoveryEvidence({ prepared, dependencies, lifecycle, authorityContext, reasonCode, checkpoints = [] }) {
@@ -506,7 +508,7 @@ async function dropGround(payload, context, envelope, dependencies) {
           intendedVisibility: GROUND_VISIBILITY.REVEALED
         };
       },
-      apply: async ({ prepared, checkpoint, assertAuthority }) => {
+      apply: async ({ prepared, checkpoint, assertAuthority, authority }) => {
         await hydrateReservationLedger(dependencies.reservationLedger);
         const initialSource = await inspectSourceState(prepared, dependencies);
         if (initialSource.status !== "EXACT") {
@@ -613,7 +615,8 @@ async function dropGround(payload, context, envelope, dependencies) {
           deleteDispatched = true;
           try {
             await deleteGroundReservationOwnerSource(
-              prepared, dependencies, writeContext, beforeDelete.actor, beforeDelete.item
+              prepared, dependencies, writeContext, beforeDelete.actor, beforeDelete.item,
+              resolveAuthorityScope({ authority, assertAuthority })
             );
           } catch (_deleteError) {
             // The return channel is not proof. The authoritative reread below decides.
@@ -706,9 +709,10 @@ function groundDropResult(transactionId, sceneId, pair) {
 
 async function reconcileGroundDropReceipt(
   receipt,
-  { assertAuthority, authorityContext, checkpoint, transactionId },
+  { assertAuthority, authority = null, authorityContext, checkpoint, transactionId },
   dependencies
 ) {
+  const boundary = resolveAuthorityScope({ authority, assertAuthority });
   const prepared = receipt?.prepared;
   if (!prepared?.sceneId || !prepared?.groundId || !prepared?.reservationOperationId ||
       !prepared?.expectedSourceFingerprint || !prepared?.sourceItemId) {
@@ -765,7 +769,7 @@ async function reconcileGroundDropReceipt(
     assertAuthority();
     try {
       await deleteGroundReservationOwnerSource(
-        prepared, dependencies, authorityContext, source.actor, source.item
+        prepared, dependencies, authorityContext, source.actor, source.item, boundary
       );
     } catch (_deleteError) {
       // The authoritative reread below is the only proof of the debit outcome.
@@ -892,7 +896,30 @@ export function getGroundCommandForSocketAction(action) {
   return Object.hasOwn(SOCKET_COMMANDS, action) ? SOCKET_COMMANDS[action] : null;
 }
 
-export async function recoverGroundDropTransaction(sceneId, transactionId, dependencyOverrides = {}) {
+// W3-INFRA R3: comandos Ground con reconciliador de recovery y despachador por
+// comando. Sin `command` explícito se resuelve desde el receipt de la Scene
+// (ausente: ruta ground.drop, que informa GROUND_RECEIPT_NOT_FOUND como antes).
+// Un comando sin reconciliador nunca se aplica: RECOVERY_REQUIRED.
+export const GROUND_RECOVERABLE_COMMANDS = Object.freeze([GROUND_COMMAND.DROP]);
+
+export async function recoverGroundTransaction(sceneId, transactionId, dependencyOverrides = {}, {
+  authority = null,
+  command = null
+} = {}) {
+  const resolved = command ?? resolveGroundReceiptCommand(sceneId, transactionId, dependencyOverrides);
+  if (resolved === GROUND_COMMAND.DROP) {
+    return recoverGroundDropTransaction(sceneId, transactionId, dependencyOverrides, { authority });
+  }
+  throw new GroundCommandError(`Recovery Ground sin reconciliador para ${resolved}.`, "RECOVERY_REQUIRED");
+}
+
+function resolveGroundReceiptCommand(sceneId, transactionId, dependencyOverrides) {
+  const dependencies = dependenciesWith(dependencyOverrides);
+  const receiptScope = dependencies.createReceiptTarget(validateSceneId(sceneId));
+  return dependencies.transactionCoordinator.get({ receiptScope }, transactionId)?.command ?? GROUND_COMMAND.DROP;
+}
+
+export async function recoverGroundDropTransaction(sceneId, transactionId, dependencyOverrides = {}, { authority = null } = {}) {
   const dependencies = dependenciesWith(dependencyOverrides);
   const receiptScope = dependencies.createReceiptTarget(validateSceneId(sceneId));
   const receipt = dependencies.transactionCoordinator.get({ receiptScope }, transactionId);
@@ -900,12 +927,16 @@ export async function recoverGroundDropTransaction(sceneId, transactionId, depen
     throw new GroundCommandError("Receipt Ground Drop no encontrado.", "GROUND_RECEIPT_NOT_FOUND");
   }
   if (receipt.status === "completed") return clone(receipt.result);
-  const writeContext = dependencies.authorityService.createWriteContext();
+  // R7: con el scope del pase se reutiliza su contexto (sin contexto nuevo).
+  const scope = authority instanceof AuthorityScope ? authority : null;
+  scope?.assert();
+  const writeContext = scope?.context ?? dependencies.authorityService.createWriteContext();
   return dependencies.transactionCoordinator.execute({ receiptScope }, {
     transactionId,
     command: GROUND_COMMAND.DROP,
     fingerprint: receipt.fingerprint ?? null,
     authorityContext: writeContext,
+    ...(scope ? { authority: scope } : {}),
     apply: async () => {
       throw new GroundCommandError(
         "Recovery Ground no inicia efectos sin evidencia preparada.",

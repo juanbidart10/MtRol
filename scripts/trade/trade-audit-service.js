@@ -7,7 +7,7 @@ export const TRADE_AUDIT_RETENTION = null;
 
 const RELEVANT_EVENTS = new Set([
   "create", "accept", "setOffer", "confirm", "invalidation", "cancel",
-  "execute", "complete", "rollback", "disconnect", "externalMutation", "pause", "resume"
+  "execute", "complete", "rollback", "disconnect", "externalMutation", "pause", "resume", "recovery"
 ]);
 
 function clone(value) {

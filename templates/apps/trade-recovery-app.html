@@ -1,0 +1,64 @@
+{{#if forbidden}}
+  <p class="trade-gm-error">Acceso exclusivo para GM.</p>
+{{else if unavailable}}
+  <section class="trade-gm-terminal">
+    <h2>No se pudo leer el registro de comercios</h2>
+    <p>{{error}}</p>
+    <button type="button" data-recovery-action="reevaluate"><i class="fas fa-rotate"></i> Reintentar</button>
+  </section>
+{{else}}
+  <section class="trade-gm-shell">
+    <header class="trade-gm-header"><div><h2>COMERCIOS EN REVISIÓN</h2></div><small>{{countText}}</small></header>
+    {{#if notice}}<p class="trade-recovery-notice {{#if notice.ok}}is-proven{{else}}is-insufficient{{/if}}" role="status">{{notice.text}}</p>{{/if}}
+    <div class="trade-recovery-layout">
+      <nav class="trade-recovery-list">
+        {{#each reviews as |review|}}<button type="button" data-session-id="{{review.sessionId}}" class="{{#if review.selected}}is-selected{{/if}}" {{#if review.selected}}aria-current="true"{{/if}}>
+          <strong>{{review.title}}</strong><small>Retenido: {{review.sinceText}}</small>
+        </button>{{else}}<p>No hay comercios en revisión.</p>{{/each}}
+      </nav>
+      <article class="trade-recovery-detail">
+        {{#if view}}
+          <div class="trade-recovery-verdict {{#if view.proven}}is-proven{{else}}is-insufficient{{/if}}">
+            <strong>{{view.verdictTitle}}</strong>
+            <p>{{view.verdictText}}{{#if view.verdictHint}} {{view.verdictHint}}{{/if}}</p>
+          </div>
+
+          <h4>Objetos del intercambio</h4>
+          <table>
+            <thead><tr><th>Objeto</th><th>Entrega</th><th class="is-number">Acordado</th><th class="is-number">Antes</th><th class="is-number">Ahora</th></tr></thead>
+            <tbody>{{#each view.items as |item|}}<tr>
+              <td>{{item.name}}</td><td>{{item.owner}}</td><td class="is-number">{{item.agreed}}</td><td class="is-number">{{item.beforeText}}</td><td class="is-number {{#if item.wrong}}is-wrong{{/if}}">{{item.nowText}}</td>
+            </tr>{{/each}}</tbody>
+          </table>
+
+          {{#if view.pending.length}}
+            <h4>Falta transferir</h4>
+            <ul>{{#each view.pending as |entry|}}<li>{{entry.name}} ×{{entry.quantity}}, de {{entry.owner}} a {{entry.receiver}}{{#if entry.credited}} (ya entregado; falta descontarlo del origen){{/if}}</li>{{/each}}</ul>
+          {{/if}}
+
+          <h4>Registro y reservas</h4>
+          <table><tbody>
+            <tr><td>Registro de la operación</td><td>{{view.receiptText}}</td></tr>
+            <tr><td>Reservas</td><td>{{view.reservationText}}</td></tr>
+            {{#if view.discrepancy}}<tr><td>Diferencia registrada</td><td class="is-wrong">{{view.discrepancy.atText}}: {{view.discrepancy.text}}</td></tr>{{/if}}
+          </tbody></table>
+
+          <details class="trade-gm-audit-block"><summary>Detalle técnico</summary>
+            <p>Sesión: <code>{{view.sessionId}}</code> · {{view.state}} · revisión {{view.revision}}</p>
+            <p>Ejecución: <code>{{view.executionId}}</code></p>
+            {{#if view.technical.reasonCode}}<p>Motivo: <code>{{view.technical.reasonCode}}</code></p>{{/if}}
+            {{#if view.technical.field}}<p>Dato: <code>{{view.technical.field}}</code> · esperado: {{view.technical.expected}} · encontrado: {{view.technical.actual}}</p>{{/if}}
+            {{#each view.technical.checkpoints as |name|}}<p>Paso: <code>{{name}}</code></p>{{/each}}
+            {{#each view.technical.reservations as |entry|}}<p>Reserva: <code>{{entry.operationId}}</code> · x{{entry.quantity}} · {{entry.state}}</p>{{/each}}
+          </details>
+
+          <footer class="trade-recovery-actions">
+            <button type="button" data-recovery-action="reevaluate" {{#if busy}}disabled{{/if}}>Reevaluar evidencia</button>
+            <button type="button" data-recovery-action="export" {{#if busy}}disabled{{/if}}>Exportar informe</button>
+            {{#if view.action}}<button type="button" class="is-main" data-recovery-action="recover" {{#if busy}}disabled{{/if}}>{{view.action.label}}</button>{{else}}<span>{{view.actionNotice}}</span>{{/if}}
+          </footer>
+        {{else if reviews.length}}<p>Elegí un comercio para ver su detalle.</p>{{/if}}
+      </article>
+    </div>
+  </section>
+{{/if}}

@@ -84,5 +84,6 @@ test("sockets conecta las cinco mutaciones de Fase 2 mediante respondWithResult"
   }
 
   assert.match(source, /commandRegistry\.register\("trade\.create"/);
-  assert.match(source, /receiptTarget: tradeReceiptScope/);
+  // TRADE-AUTH-01: el mismo scope durable, ligado a la autoridad del comando.
+  assert.match(source, /receiptTarget: \(_payload, context\) => bindTradeReceiptScope\(tradeReceiptScope, context\.authority\)/);
 });

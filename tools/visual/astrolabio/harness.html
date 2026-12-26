@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <base href="/">
+  <title>Astrolabio · arnés visual (Fase 2)</title>
+  <!-- Solo QA (D-12): plantilla y CSS reales del sistema con datos deterministas. -->
+  <link rel="stylesheet" href="styles/ui/action-hud.css">
+  <link rel="stylesheet" href="styles/ui/action-hud-astrolabio.css">
+  <style>
+    html, body { margin: 0; background: transparent; }
+    #mtrol-action-hud { left: 0; top: 0; }
+    *, *::before, *::after { transition: none !important; animation: none !important; caret-color: transparent; }
+  </style>
+  <script src="tools/visual/astrolabio/node_modules/handlebars/dist/handlebars.min.js"></script>
+</head>
+<body>
+  <section id="mtrol-action-hud" class="mtrol mtrol-action-hud-app"></section>
+  <script type="module" src="tools/visual/astrolabio/harness.mjs"></script>
+</body>
+</html>

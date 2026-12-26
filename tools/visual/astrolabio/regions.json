@@ -1,0 +1,86 @@
+{
+  "declaradas": "2026-12-21, antes de la primera ejecución",
+  "criterio": "R2.1 / DEC-R2-VIS",
+  "regions": [
+    {
+      "id": "DEC-07-tecla-1",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 147,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-2",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 225,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-3",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 303,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-4",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 381,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-5",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 459,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-6",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 798,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-7",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 876,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-8",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 954,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-9",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 1032,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    },
+    {
+      "id": "DEC-07-tecla-10",
+      "motivo": "Texto de la placa: DEC-07 usa 1–0; la maqueta muestra Q–P. La placa (arte) sí se compara.",
+      "x": 1110,
+      "y": 142,
+      "w": 24,
+      "h": 21
+    }
+  ]
+}

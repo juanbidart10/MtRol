@@ -27,7 +27,8 @@ export function shouldApplyShieldWear(pendingAction, resolutionResult) {
     pendingAction?.status === "resolving" &&
     (
       pendingAction?.responseDeclaration?.selectedCapability === "DEFENSE" ||
-      pendingAction?.defenseActionType === "defense"
+      (pendingAction?.defenseActionType === "defense" &&
+        pendingAction?.responseDeclaration?.useResolution !== "by-use")
     ) &&
     pendingAction?.defenseType === "shield" &&
     pendingAction?.defenseEffect === "block" &&

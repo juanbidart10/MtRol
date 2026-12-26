@@ -3,18 +3,29 @@ import {
   mtrolPrepareChatRolls,
   mtrolRestoreRolls
 } from "../rolls/chat-rolls.js";
+import { authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
 
 export const REACTION_MOVEMENT_ACTION = "mtrol-close-reaction-movement";
+export const RESPONSE_DECISION_ACTION = "mtrol-response-decision";
 
 export function escapeHTML(value) {
   return foundry.utils.escapeHTML(String(value ?? ""));
 }
 
-export async function createPendingActionMessage(pendingAction) {
+// R6 autoridad: `assertAuthority` (opcional, lanza si la autoridad del pase de
+// recovery caducó) se valida tras cada await y justo antes de cada escritura.
+// R7: también `{ authority }` (AuthorityScope); la escritura pasa por la frontera
+// `authoritativeWrite`. Sin scope: contrato previo de la oposición viva.
+function presentationWrite(scope, label, write) {
+  return scope ? authoritativeWrite(scope, label, write) : write();
+}
+
+export async function createPendingActionMessage(pendingAction, { assertAuthority = null, authority = null } = {}) {
+  const scope = resolveAuthorityScope({ authority, assertAuthority });
   const actor = pendingAction.sourceActorUuid
     ? await fromUuid(pendingAction.sourceActorUuid)
     : null;
-  return ChatMessage.create({
+  return presentationWrite(scope, "chatMessage:create:pending", () => ChatMessage.create({
     user: pendingAction.sourceUserId ?? game.user?.id,
     speaker: actor ? ChatMessage.getSpeaker({ actor }) : undefined,
     content: buildResolutionContent(pendingAction, pendingAction.result),
@@ -23,7 +34,7 @@ export async function createPendingActionMessage(pendingAction) {
       transactionId: pendingAction.createTransactionId ?? null,
       presentationType: "opposition-pending"
     } }
-  });
+  }));
 }
 
 export function findPendingActionMessage(pendingActionId, presentationType) {
@@ -35,7 +46,7 @@ export function findPendingActionMessage(pendingActionId, presentationType) {
   ) ?? null;
 }
 
-function canShowDamageButton(pendingAction, result) {
+export function canShowDamageButton(pendingAction) {
   return pendingAction.status === "resolved" &&
     pendingAction.winnerResolutionResult === "damage" &&
     pendingAction.damage?.available === true &&
@@ -56,12 +67,95 @@ const CONSEQUENCE_LABELS = { damage: "Daño", movement: "Movimiento", defense: "
 const MODE_LABELS = { attack: "Ataque", movement: "Movimiento", "recover-mp": "Recuperar MP",
   "astral-projection": "Proyección astral" };
 
+const REVIEW_LABELS = {
+  NO_EFFECTS: "No hay registro de débito ni de tirada.",
+  DEBIT_AMBIGUOUS: "No se pudo confirmar si el MP se cobró.",
+  DEBITED_NOT_ROLLED: "El MP se cobró y no hay registro de tirada.",
+  ROLL_AMBIGUOUS: "La tirada empezó y su resultado no quedó registrado.",
+  ROLL_DURABLE: "La tirada quedó registrada y se conserva.",
+  RESOLUTION_AMBIGUOUS: "Se interrumpió mientras se resolvía; puede haber efectos aplicados.",
+  RESOLVED_DURABLE: "El resultado quedó registrado completo."
+};
+const DECISION_LABELS = { resume: "CONTINUAR", reroll: "AUTORIZAR NUEVA TIRADA", cancel: "CANCELAR OPOSICIÓN", adjudicate: "CONFIRMAR" };
+const COST_ISSUES = { missing: "recibo ausente", unreadable: "recibo ilegible", contradictory: "registros contradictorios", unconfirmed: "escritura sin confirmar" };
+const MP_LABELS = { debited: "MP COBRADO", "not-debited": "MP NO COBRADO" };
+
+function buildDecisionButton(pendingAction, { generation, decision, mpDecision = null, cost = null, confirmStop = false }) {
+  const label = [cost ? `${DECISION_LABELS[decision]} DÉBITO ${cost.number}` : DECISION_LABELS[decision], mpDecision ? MP_LABELS[mpDecision] : null,
+    confirmStop ? "CONFIRMO QUE EL GM ANTERIOR SE DETUVO" : null].filter(Boolean).join(" · ");
+  return `<button type="button" data-action="${RESPONSE_DECISION_ACTION}" data-pending-action-id="${escapeHTML(pendingAction.id)}"
+    data-decision="${decision}" data-generation="${escapeHTML(generation)}" data-mp-decision="${mpDecision ?? ""}"
+    data-cost-transaction-id="${escapeHTML(cost?.transactionId ?? "")}"
+    data-previous-stopped="${confirmStop}">${label}</button>`;
+}
+
+// FG-H12: los botones sólo quedan activos para el Primary GM (ver el handler).
+function buildResponseReview(pendingAction) {
+  const review = pendingAction.responseReview;
+  const attempt = pendingAction.responseAttempt;
+  if (pendingAction.status === "waiting-defense" && attempt?.state === "authorized") {
+    return attempt.durableRoll
+      ? `<p>El GM autorizó retomar la respuesta con la tirada registrada.</p>${buildDecisionButton(pendingAction,
+          { generation: Number(attempt.generation) - 1, decision: "resume" })}`
+      : `<p>El GM autorizó retomar la respuesta con la misma habilidad.${attempt.paid ? " El MP ya está cobrado." : ""}</p>`;
+  }
+  if (pendingAction.status !== "recovery-required" || !review) return "";
+  const mpOptions = review.needsMpDecision ? Object.keys(MP_LABELS) : [null];
+  const costs = (review.ambiguousCosts ?? []).map((cost, index) => ({ ...cost, number: index + 1 }));
+  const buttons = review.allowed.flatMap(decision => (decision === "adjudicate" ? costs : [null])
+    .flatMap(cost => mpOptions.map(mpDecision => buildDecisionButton(pendingAction, {
+      generation: review.generation, decision, mpDecision, cost, confirmStop: review.needsStopConfirmation
+    }))));
+  const costList = costs.length ? `<p>Débitos sin confirmar:</p><ul>${costs.map(cost => `<li>Débito ${cost.number}${
+    cost.costoTotal == null ? "" : ` (${escapeHTML(cost.costoTotal)} MP)`}: ${escapeHTML(COST_ISSUES[cost.issue] ?? "sin confirmar")}
+    · ${escapeHTML(cost.transactionId)}</li>`).join("")}</ul>${costs.length > 1
+    ? "<p>Confirmá cada débito por separado. Después se puede cancelar la oposición.</p>" : ""}` : "";
+  return `<p>Respuesta interrumpida. ${REVIEW_LABELS[review.classification] ?? ""} No se repite nada automáticamente.</p>
+    ${review.needsStopConfirmation ? "<p>No consta que el GM que la ejecutaba se haya detenido. Verificalo antes de decidir.</p>" : ""}
+    ${costList}${buttons.join("\n")}`;
+}
+
+export const DAMAGE_TURN_DECISION_ACTION = "mtrol-damage-turn-decision";
+
+// Muestra sólo lo persistido en el derecho; no resuelve ninguna fórmula.
+function buildDamageFormula(pendingAction) {
+  const { damage } = pendingAction;
+  if (pendingAction.winnerResolutionResult !== "damage" || !damage?.damageVariant || !damage.formula) return "";
+  const label = damage.damageVariant === "COUNTERATTACK" ? "Daño en contraataque" : "Daño";
+  return `<p>${label}: <strong>${escapeHTML(damage.formula)}</strong>${damage.inherited ? " (heredada de la normal)" : ""}</p>`;
+}
+
+const DAMAGE_MP_LABELS = { debited: "cobrado", "not-debited": "no cobrado", none: "sin costo" };
+const DAMAGE_STEPS = { destiny: "Dharma/Karma", armor: "Armadura", hp: "HP", effects: "Efectos posteriores" };
+const DAMAGE_STEP_LABELS = { applied: "aplicado", skipped: "sin objeto que dañar", "not-applicable": "no corresponde",
+  "not-started": "sin aplicar", unconfirmed: "sin confirmar", contradictory: "registros contradictorios", unknown: "sin registro" };
+
+function buildDamageEvidence(damage) {
+  const evidence = damage?.recoveryEvidence;
+  if (!evidence) return "";
+  const roll = evidence.roll === "durable" ? evidence.fumble ? "registrada, pifia" : `registrada, total ${evidence.total}`
+    : evidence.roll === "unconfirmed" ? "empezada, sin resultado registrado" : "no empezó";
+  const steps = Object.entries(DAMAGE_STEPS)
+    .map(([key, label]) => `${label}: ${DAMAGE_STEP_LABELS[evidence.steps?.[key]] ?? "sin registro"}`);
+  return `<ul>${[`MP: ${DAMAGE_MP_LABELS[evidence.mp] ?? "sin confirmar"}`, `Tirada: ${roll}`, ...steps]
+    .map(line => `<li>${escapeHTML(line)}</li>`).join("")}</ul>`;
+}
+
+function buildDamageTurnReview(pendingAction) {
+  if (pendingAction.damage?.execution?.turnClose?.state !== "review") return "";
+  const button = (decision, label) => `<button type="button" data-action="${DAMAGE_TURN_DECISION_ACTION}"
+    data-pending-action-id="${escapeHTML(pendingAction.id)}" data-decision="${decision}">${label}</button>`;
+  return `<p>No se pudo confirmar si el turno avanzó. No se vuelve a avanzar solo: el GM debe verificarlo en el combate.</p>
+    ${button("advanced", "EL TURNO YA AVANZÓ")}
+    ${button("not-advanced", "EL TURNO NO AVANZÓ")}`;
+}
+
 export function buildResolutionContent(pendingAction, result = pendingAction.result, rollsHTML = "") {
   const p = pendingAction;
   const source = p.sourceActorName ?? "Iniciador";
   const target = p.targetActorName ?? "Objetivo";
   const capability = RESPONSE_LABELS[p.responseDeclaration?.selectedCapability] ?? "Respuesta";
-  const damageAvailable = canShowDamageButton(p, result);
+  const damageAvailable = canShowDamageButton(p);
   const movementAvailable = canShowReactionMovementButton(p);
   const status = p.status === "cancelled" ? "Cancelada"
     : p.status === "recovery-required" ? "Requiere revisión del GM"
@@ -69,6 +163,8 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     : p.status === "resolving" ? "Resolviendo oposición"
     : damageAvailable ? "Esperando lanzamiento de daño"
     : p.damage?.status === "rolling" ? "Lanzando daño"
+    : p.damage?.status === "recovery-required" ? "Daño requiere revisión del GM"
+    : p.damage?.status === "close-pending" ? "Cierre de daño pendiente (GM)"
     : movementAvailable ? "Esperando movimiento o renuncia" : "Resuelta";
   const winner = result ? (result.success ? source : target) : null;
   const winnerItem = result ? (result.success ? p.sourceItemName : p.responseItemName ?? p.defenseItemName) : null;
@@ -99,13 +195,34 @@ export function buildResolutionContent(pendingAction, result = pendingAction.res
     : "";
   const error = damageAvailable && p.damage?.error ? "<p>No se pudo completar el daño. Reintentá el lanzamiento o solicitá revisión del GM.</p>" : "";
   const shield = p.shieldWear?.destroyed ? `<p>${escapeHTML(p.shieldWear.shieldName)} se rompe y queda destruido.</p>` : "";
-  const closed = p.damage?.status === "cancelled" ? "<p>Daño cancelado por GM.</p>"
+  // CORE-01 R3: resultado desconocido ⇒ sin botón de lanzar (no se repite);
+  // el GM revisa y cierra.
+  const damageRecovery = p.damage?.status === "recovery-required"
+    ? `<p>Resultado del daño desconocido: no se repetirá automáticamente. El GM debe revisar y cerrar.</p>
+       ${buildDamageEvidence(p.damage)}
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${escapeHTML(p.id)}">CERRAR DAÑO (GM)</button>` : "";
+  // CORE-01 R5: cierre iniciado con el MP de la resolución sin resolver; el
+  // GM decide sólo si la evidencia durable no alcanza.
+  const pid = escapeHTML(p.id);
+  const closeState = p.damage?.closure?.state;
+  const damageClosePending = p.damage?.status === "close-pending"
+    ? closeState === "awaiting-gm-mp-decision"
+      ? `<p>Cierre pendiente: no hay evidencia durable del débito MP de la resolución. El GM debe decidir (no se reembolsa ni se descuenta MP).</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}" data-mp-decision="debited">MP FUE DEBITADO</button>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}" data-mp-decision="not-debited">MP NO FUE DEBITADO</button>`
+      : `<p>Cierre pendiente (${escapeHTML(closeState ?? "en curso")}): el recibo MP de la resolución no está resuelto.</p>
+       <button type="button" data-action="mtrol-cancel-damage" data-pending-action-id="${pid}">REINTENTAR CIERRE (GM)</button>`
+    : "";
+  const closed = p.damage?.status === "cancelled"
+    ? p.damage?.cancellationReason === "gm-recovery-closed"
+      ? "<p>Daño cerrado por GM tras revisión.</p>"
+      : "<p>Daño cancelado por GM.</p>"
     : p.damage?.rolled === true ? "<p>Lanzamiento de daño completado.</p>" : "";
   return `<div class="mtrol-chat-card"><h2>OPOSICIÓN · ${escapeHTML(status)}</h2>
     <p><strong>${escapeHTML(source)} — ${escapeHTML(p.sourceItemName)}</strong><br>Resultado: ${escapeHTML(p.attackerRoll?.total ?? "—")}
     ${p.declaredMode ? `<br>Modo: ${escapeHTML(MODE_LABELS[p.declaredMode] ?? "Modo declarado")}` : ""}
     <br>Consecuencia configurada: ${escapeHTML(CONSEQUENCE_LABELS[p.resolutionResult] ?? "Resultado aplicado")}</p>
-    ${response}${waiting}${rollsHTML}${tie}${outcome}${canonicalMovement}${damage}${movement}${error}${shield}${closed}</div>`;
+    ${response}${waiting}${buildResponseReview(p)}${rollsHTML}${tie}${outcome}${buildDamageFormula(p)}${canonicalMovement}${damage}${movement}${error}${damageRecovery}${damageClosePending}${shield}${closed}${buildDamageTurnReview(p)}</div>`;
 }
 
 function appendRestoredRollEntries(entries, serializedRolls, label) {
@@ -130,7 +247,8 @@ export async function createInvalidDefenseMessage(actor, message) {
   });
 }
 
-export async function createResolutionMessage(pendingAction, result) {
+export async function createResolutionMessage(pendingAction, result, { assertAuthority = null, authority = null } = {}) {
+  const scope = resolveAuthorityScope({ authority, assertAuthority });
   const actor = pendingAction.sourceActorUuid ? await fromUuid(pendingAction.sourceActorUuid) : null;
   const target = pendingAction.targetActorUuid ? await fromUuid(pendingAction.targetActorUuid) : null;
   pendingAction.sourceActorName = actor?.name ?? "Atacante";
@@ -138,11 +256,13 @@ export async function createResolutionMessage(pendingAction, result) {
   const chatRolls = await prepareResolutionChatRolls(pendingAction, result);
   const existing = game.messages?.get?.(pendingAction.resolutionMessageId ?? pendingAction.pendingMessageId);
   if (existing) {
+    scope?.assert();
     pendingAction.resolutionMessageId = existing.id;
-    return existing.update({ content: buildResolutionContent(pendingAction, result, chatRolls.html),
+    return presentationWrite(scope, "chatMessage:update:resolution", () => existing.update({
+      content: buildResolutionContent(pendingAction, result, chatRolls.html),
       rolls: chatRolls.rolls,
       flags: { ...(existing.flags ?? {}), mtrol: { ...(existing.flags?.mtrol ?? {}),
-        presentationType: "opposition-resolution", damageStatus: pendingAction.damage?.status ?? "unavailable" } } });
+        presentationType: "opposition-resolution", damageStatus: pendingAction.damage?.status ?? "unavailable" } } }));
   }
   const sourceItem = actor?.items?.get?.(pendingAction.sourceItemId) ?? null;
   const resolutionState = ["attacker-fumble", "defender-fumble"].includes(result.reason)
@@ -151,6 +271,7 @@ export async function createResolutionMessage(pendingAction, result) {
        pendingAction.attackerRoll?.isCritical === true || pendingAction.defenderRoll?.isCritical === true)
       ? "critical"
       : "normal";
+  scope?.assert();
   const message = await mtrolCreateRollMessage({
     user: pendingAction.sourceUserId ?? game.user?.id,
     speaker: actor ? ChatMessage.getSpeaker({ actor }) : undefined,
@@ -171,7 +292,7 @@ export async function createResolutionMessage(pendingAction, result) {
       presentationType: "opposition-resolution",
       damageStatus: pendingAction.damage?.status ?? "unavailable"
     } }
-  });
+  }, scope ? { mtrolAuthority: scope } : {});
   pendingAction.resolutionMessageId = message?.id ?? null;
   return message;
 }

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<!-- Maqueta estática de TRADE-GM-RECOVERY-01. Datos ficticios; no es código del sistema. -->
+<head>
+<meta charset="utf-8">
+<title>Comercios en revisión · maqueta</title>
+<link rel="stylesheet" href="../../../styles/ui/trade-dialog.css">
+<style>
+  body { margin: 0; padding: 24px; background: #17171a; font: 14px/1.45 system-ui, sans-serif; display: grid; gap: 24px; justify-content: center; }
+  .note { color: #a8a39a; margin: 0 0 6px; }
+  .window { width: 1000px; border: 1px solid #5d4a22; }
+  .bar { padding: 7px 12px; background: #1d1412; color: #efe3c4; }
+  .window-content button { width: auto; padding: 7px 14px; font: inherit; border: 1px solid #7a6330; border-radius: 3px; background: #1b1712; color: #efe3c4; }
+  .rec { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; }
+  .rec-list { display: grid; gap: 6px; align-content: start; }
+  .window-content .rec-list button { display: grid; gap: 2px; text-align: left; padding: 9px 10px; border-color: #3e3527; background: #0f0e10; }
+  .window-content .rec-list button.on { border-color: #b18c35; background: #241a10; }
+  .rec-list small { color: #a8a08f; }
+  .rec-verdict { padding: 11px 13px; border: 1px solid; margin-bottom: 12px; }
+  .rec-verdict strong { display: block; font-size: 1.05rem; }
+  .rec-verdict p { margin: 4px 0 0; }
+  .ok { border-color: #5f8a4a; background: rgb(38 66 30 / 45%); }
+  .ok strong { color: #bde1a5; }
+  .no { border-color: #a24343; background: rgb(90 20 25 / 35%); }
+  .no strong { color: #ffb0b0; }
+  .rec h4 { margin: 12px 0 5px; color: #d6bd75; }
+  .rec table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .rec th, .rec td { padding: 6px; border-bottom: 1px solid #292621; text-align: left; }
+  .rec th { color: #d6bd75; font-weight: 600; }
+  .rec .n { text-align: right; }
+  .rec .bad { color: #ffb0b0; font-weight: 700; }
+  .rec-actions { display: flex; gap: 8px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid #3e3527; }
+  .rec-actions .end { margin-left: auto; color: #c9c0b0; }
+  .window-content .rec-actions .main { border-color: #7fae66; background: #22381a; color: #e3f3d8; }
+</style>
+</head>
+<body>
+<script>
+const names = ["Kael ↔ Mirna", "Brom ↔ Sira"];
+const frame = ({ note, on, ok, title, text, now, receipt, state, end, main }) => `
+<div><p class="note">${note}</p>
+<section class="window mtrol-trade-audit-history"><div class="bar">Comercios en revisión</div>
+<div class="window-content"><div class="trade-gm-shell">
+<header class="trade-gm-header"><div><h2>COMERCIOS EN REVISIÓN</h2></div><small>2 retenidos</small></header>
+<div class="rec" style="margin-top:12px">
+<nav class="rec-list">${names.map((n, i) => `<button class="${i === on ? "on" : ""}"><strong>${n}</strong><small>Retenido hoy, ${["11:42", "12:07"][i]}</small></button>`).join("")}</nav>
+<article>
+<div class="rec-verdict ${ok ? "ok" : "no"}"><strong>${title}</strong><p>${text}</p></div>
+<h4>Objetos del intercambio</h4>
+<table><tr><th>Objeto</th><th>Entrega</th><th class="n">Acordado</th><th class="n">Antes</th><th class="n">Ahora</th></tr>
+<tr><td>Flecha de plata</td><td>${names[on].split(" ")[0]}</td><td class="n">3</td><td class="n">10</td><td class="n ${ok ? "" : "bad"}">${now}</td></tr>
+<tr><td>Poción menor</td><td>${names[on].split(" ")[2]}</td><td class="n">1</td><td class="n">2</td><td class="n">2</td></tr></table>
+<h4>Registro y reservas</h4>
+<table><tr><td>Registro de la operación</td><td>${receipt}</td></tr>
+<tr><td>Reservas</td><td>${state}</td></tr></table>
+<details class="trade-gm-audit-block"><summary>Detalle técnico</summary></details>
+<div class="rec-actions"><button>Reevaluar evidencia</button><button>Exportar informe</button>${main ? `<button class="main end">${main}</button>` : `<span class="end">${end}</span>`}</div>
+</article></div></div></div></section></div>`;
+document.body.innerHTML = [
+  { note: "GM Primary, evidencia completa", on: 0, ok: true, title: "Se demostró que el intercambio se revirtió",
+    text: "El registro corresponde a esta operación y los objetos están como antes de comerciar. Al cerrar se liberan las 2 reservas.",
+    now: 10, receipt: "Falló y se revirtió", state: "2 retenidas, corresponden", main: "Cerrar como revertida" },
+  { note: "GM Primary, evidencia insuficiente", on: 1, ok: false, title: "No se puede cerrar: falta evidencia",
+    text: "Flecha de plata tenía 10 antes del comercio y ahora tiene 7. No se puede demostrar que se haya devuelto todo. Las reservas se conservan.",
+    now: 7, receipt: "Falló y se revirtió", state: "2 retenidas, corresponden", end: "Sin acción de cierre disponible" },
+  { note: "Otro GM, sólo lectura", on: 0, ok: true, title: "Se demostró que el intercambio se revirtió",
+    text: "El registro corresponde a esta operación y los objetos están como antes de comerciar.",
+    now: 10, receipt: "Falló y se revirtió", state: "2 retenidas, corresponden", end: "Sólo puede cerrarlo el GM principal: Ana" }
+].map(frame).join("");
+</script>
+</body>
+</html>

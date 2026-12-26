@@ -246,6 +246,33 @@
   animation: none;
 }
 
+/* Acciones del GM sobre el daño (cancelar, cerrar, decidir el MP). Sin estos
+   colores heredan el texto oscuro de Foundry sobre la tarjeta oscura. */
+.mtrol-chat-card button[data-action="mtrol-cancel-damage"] {
+  color: #f1e7d0;
+  background: #2a241c;
+  border-color: #9c8a63;
+}
+
+.mtrol-chat-card button[data-action="mtrol-cancel-damage"]:hover:not(:disabled),
+.mtrol-chat-card button[data-action="mtrol-cancel-damage"]:focus-visible:not(:disabled) {
+  color: #ffffff;
+  background: #44392a;
+  border-color: #d8c27a;
+}
+
+.mtrol-chat-card button[data-action="mtrol-cancel-damage"]:focus-visible {
+  outline: 2px solid #ffebaa;
+  outline-offset: 2px;
+}
+
+.mtrol-chat-card button[data-action="mtrol-cancel-damage"]:disabled {
+  color: #b5ab96;
+  background: #1f1b16;
+  border-color: #6b5f47;
+  opacity: 1;
+}
+
 @keyframes mtrolResolvedDamageGlow {
   0%,
   100% {

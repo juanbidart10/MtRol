@@ -1,0 +1,8 @@
+{
+  "name": "mtrol-astrolabio-visual",
+  "private": true,
+  "description": "Arnés de prueba visual del HUD Astrolabio (Fase 2). Solo QA: no es runtime ni entra en el ZIP (D-12).",
+  "devDependencies": {
+    "handlebars": "4.7.10"
+  }
+}

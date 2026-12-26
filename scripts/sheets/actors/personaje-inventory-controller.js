@@ -1,5 +1,8 @@
 import { desequiparObjeto } from "../../items/equipment-engine.js";
-import { getItemUnitWeight, isMtrolObject } from "../../items/item-invariants.js";
+import { getItemUnitWeight, isMtrolCompetence, isMtrolObject } from "../../items/item-invariants.js";
+import {
+  assertCanAddItems, assertNoDuplicateCompetency, createCompetenceCopy, importCompetence, isCatalogCompetence
+} from "../../competencies/competence-import-service.js";
 import { createBlankCompetencyItemData } from "../../competencies/competency-item-factory.js";
 
 function requireGM(user) {
@@ -49,6 +52,15 @@ export async function importDroppedItem(actor, data, { user = game.user } = {}) 
   requireGM(user);
   const item = await Item.implementation.fromDropData(data);
   if (!item) throw new Error("No se pudo leer el objeto arrastrado.");
+  // El rol o el permiso pudieron cambiar mientras se leía el origen. Desde acá
+  // no hay esperas hasta pedir la creación.
+  assertCanAddItems(user.id, actor);
+  if (isCatalogCompetence(item)) {
+    assertNoDuplicateCompetency(actor, item);
+    const { createdIds } = await importCompetence(actor, data, { user });
+    return { created: createdIds, sourceName: item.name };
+  }
+  if (isMtrolCompetence(item)) return { created: await createCompetenceCopy(actor, item), sourceName: item.name };
   const itemData = item.toObject();
   if (itemData.type === "item") itemData.type = "objeto";
   itemData.system = {

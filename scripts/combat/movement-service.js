@@ -13,6 +13,13 @@ import { transactionCoordinator } from "../runtime/runtime-foundation.js";
 import { isPrimaryActiveGM } from "../core/socket-requests.js";
 import { logger } from "../utils/logger.js";
 import { traceMovement } from "./movement-trace.js";
+import { persistedPosition } from "./token-position.js";
+import {
+  authoritativeWrite,
+  isAuthorityLoss,
+  liveAuthorityScope,
+  resolveAuthorityScope
+} from "../runtime/authority-boundary.js";
 
 export const MOVEMENT_SOURCES = Object.freeze({
   TURN: "TURN",
@@ -55,7 +62,8 @@ function point(value, label) {
 }
 
 function at(token, position) {
-  return Number(token?.x) === Number(position?.x) && Number(token?.y) === Number(position?.y);
+  const persisted = persistedPosition(token);
+  return Number(persisted?.x) === Number(position?.x) && Number(persisted?.y) === Number(position?.y);
 }
 
 function onReservedPath(token, from, to) {
@@ -63,8 +71,8 @@ function onReservedPath(token, from, to) {
   const fromY = Number(from?.y);
   const toX = Number(to?.x);
   const toY = Number(to?.y);
-  const tokenX = Number(token?.x);
-  const tokenY = Number(token?.y);
+  const tokenX = Number(persistedPosition(token)?.x);
+  const tokenY = Number(persistedPosition(token)?.y);
   if (![fromX, fromY, toX, toY, tokenX, tokenY].every(Number.isFinite)) return false;
   const dx = toX - fromX;
   const dy = toY - fromY;
@@ -162,7 +170,9 @@ async function waitForAuthoritativeTokenPosition(token, {
   const waitedMs = Date.now() - startedAt;
   traceMovement("MOVEMENT_WAIT_TIMEOUT", {
     transactionId, actorUuid: token?.actor?.uuid, tokenUuid: token?.uuid,
-    waitElapsedMs: waitedMs, primaryGMX: authoritativeToken?.x, primaryGMY: authoritativeToken?.y,
+    waitElapsedMs: waitedMs, primaryGMX: persistedPosition(authoritativeToken)?.x,
+    primaryGMY: persistedPosition(authoritativeToken)?.y,
+    preparedX: authoritativeToken?.x, preparedY: authoritativeToken?.y,
     destinationX: to?.x, destinationY: to?.y, pollCount, waitMaxMs: boundedTimeoutMs,
     terminalReason: "POSITION_SYNC_TIMEOUT"
   });
@@ -240,21 +250,39 @@ function uniform(transactionId, result, changed = true, reasonCode = null) {
   return { ok: reasonCode === null, transactionId, status: "completed", changed, result, reasonCode };
 }
 
-async function rollbackToken(token, from, transactionId) {
+// R7: el rollback de posición es una escritura autoritativa más. Con la autoridad
+// caducada no se revierte: el receipt queda para el Primary vigente.
+async function rollbackToken(token, from, transactionId, authority) {
   if (!token || at(token, from)) return false;
-  await token.update({ x: from.x, y: from.y }, {
-    mtrolMovementInternal: true,
-    mtrolMovementOperation: "rollback",
-    mtrolMovementTransactionId: transactionId
-  });
+  try {
+    await authoritativeWrite(authority, "token:update:rollback", () => token.update({ x: from.x, y: from.y }, {
+      mtrolMovementInternal: true,
+      mtrolMovementOperation: "rollback",
+      mtrolMovementTransactionId: transactionId
+    }));
+  } catch (error) {
+    if (!isAuthorityLoss(error)) throw error;
+    logger.warn("MOVEMENT", "movement rollback skipped: authority expired", { transactionId, reasonCode: error.reasonCode });
+    return false;
+  }
   return true;
+}
+
+// R7: scope de la transacción. Heredado (`{ authority }`, `authorityContext`,
+// `assertAuthority`) o, en la entrada viva sin contexto, el Primary vigente.
+function transactionAuthority({ authority = null, authorityContext = null, assertAuthority = null } = {}) {
+  return resolveAuthorityScope({ authority, authorityContext, assertAuthority }) ?? liveAuthorityScope();
 }
 
 export async function executeMovementTransaction(payload = {}, {
   requestingUserId = game.user?.id,
-  positionSyncTimeoutMs = POSITION_SYNC_TIMEOUT_MS
+  positionSyncTimeoutMs = POSITION_SYNC_TIMEOUT_MS,
+  authorityContext = null,
+  authority: inheritedAuthority = null,
+  assertAuthority: inheritedAssert = null
 } = {}) {
   if (!isPrimaryActiveGM()) throw new Error("Sólo el Primary GM puede confirmar movimiento.");
+  const authority = transactionAuthority({ authority: inheritedAuthority, authorityContext, assertAuthority: inheritedAssert });
   const transactionId = String(payload.transactionId ?? payload.movement?.transactionId ?? "").trim();
   if (!transactionId) throw new Error("El movimiento requiere transactionId.");
   const source = String(payload.source ?? payload.movement?.source ?? "").toUpperCase();
@@ -302,6 +330,7 @@ export async function executeMovementTransaction(payload = {}, {
     return await transactionCoordinator.execute(scope, {
       transactionId,
       command: "movement.commit",
+      authorityContext: authority.context ?? authorityContext,
       serializationKey: movementSerializationKey(source, payload, context, token),
       metadata: {
         combatId: context.combatId,
@@ -342,8 +371,8 @@ export async function executeMovementTransaction(payload = {}, {
               synchronizationWaitedMs: synchronization.waitedMs,
               synchronizationTimeoutMs: synchronization.timeoutMs,
               synchronizationPollCount: synchronization.pollCount,
-              observedX: synchronization.token?.x ?? null,
-              observedY: synchronization.token?.y ?? null
+              observedX: persistedPosition(synchronization.token)?.x ?? null,
+              observedY: persistedPosition(synchronization.token)?.y ?? null
             }
           );
         }
@@ -372,8 +401,8 @@ export async function executeMovementTransaction(payload = {}, {
               transactionNoEffects: true,
               synchronizationWaitedMs: synchronization.waitedMs,
               synchronizationPollCount: synchronization.pollCount,
-              observedX: authoritativeToken?.x ?? null,
-              observedY: authoritativeToken?.y ?? null
+              observedX: persistedPosition(authoritativeToken)?.x ?? null,
+              observedY: persistedPosition(authoritativeToken)?.y ?? null
             }
           );
         }
@@ -426,7 +455,7 @@ export async function executeMovementTransaction(payload = {}, {
             turn: context.turn,
             cost: measuredDistance
           }
-        }, { requestingUserId });
+        }, { requestingUserId, authority });
         if (domainResult == null) {
           throw new Error("El estado autoritativo cambió antes de confirmar el consumo de movimiento.");
         }
@@ -450,9 +479,14 @@ export async function executeMovementTransaction(payload = {}, {
         });
         return result;
       },
-      reconcile: async receipt => {
+      // R6: el TC entrega `assertAuthority` del contexto del pase. Se revalida al
+      // entrar y antes de cada efecto: una pérdida durante un await previo
+      // (fromUuid, token.update) detiene los efectos siguientes sin escribir.
+      reconcile: async (receipt, { assertAuthority = () => true, authority: passAuthority = null } = {}) => {
         const prepared = receipt.prepared;
         if (!prepared) return { resolved: false };
+        const scope = passAuthority ?? authority;
+        assertAuthority();
         const available = getAvailableMovement(token.actor, token, { context: getTurnContext() });
         const remaining = Number(available.remaining ?? 0);
         traceMovement("MOVEMENT_RECONCILIATION_BEGIN", {
@@ -468,6 +502,7 @@ export async function executeMovementTransaction(payload = {}, {
           }) };
         }
         if (at(token, prepared.to) && remaining === prepared.movementBefore) {
+          assertAuthority();
           const domainResult = await applyMovementConsumptionAuthoritative({
             tokenUuid: token.uuid,
             source,
@@ -483,27 +518,30 @@ export async function executeMovementTransaction(payload = {}, {
               turn: context.turn,
               cost: prepared.measuredDistance
             }
-          }, { requestingUserId });
+          }, { requestingUserId, authority: scope });
           return { resolved: true, result: uniform(transactionId, {
             source, tokenUuid: token.uuid, ...prepared, domainResult, reconciled: "consumption-completed"
           }) };
         }
         if (at(token, prepared.from) && remaining === prepared.movementAfter) {
-          await token.update({ x: prepared.to.x, y: prepared.to.y }, {
+          assertAuthority();
+          await authoritativeWrite(scope, "token:update", () => token.update({ x: prepared.to.x, y: prepared.to.y }, {
             mtrolMovementInternal: true,
             mtrolMovementOperation: "reconcile-position",
             mtrolMovementTransactionId: transactionId
-          });
+          }));
           return { resolved: true, result: uniform(transactionId, {
             source, tokenUuid: token.uuid, ...prepared, reconciled: "position-completed"
           }) };
         }
         if (at(token, prepared.from) && remaining === prepared.movementBefore) {
-          await token.update({ x: prepared.to.x, y: prepared.to.y }, {
+          assertAuthority();
+          await authoritativeWrite(scope, "token:update", () => token.update({ x: prepared.to.x, y: prepared.to.y }, {
             mtrolMovementInternal: true,
             mtrolMovementOperation: "reconcile-both",
             mtrolMovementTransactionId: transactionId
-          });
+          }));
+          assertAuthority();
           const domainResult = await applyMovementConsumptionAuthoritative({
             tokenUuid: token.uuid,
             source,
@@ -519,7 +557,7 @@ export async function executeMovementTransaction(payload = {}, {
               turn: context.turn,
               cost: prepared.measuredDistance
             }
-          }, { requestingUserId });
+          }, { requestingUserId, authority: scope });
           return { resolved: true, result: uniform(transactionId, {
             source, tokenUuid: token.uuid, ...prepared, domainResult, reconciled: "position-and-consumption-completed"
           }) };
@@ -532,7 +570,7 @@ export async function executeMovementTransaction(payload = {}, {
     const positionAlreadyConfirmed = hasCompletedPositionReceipt(scope, token.uuid, to, transactionId);
     const rollbackIsSafe = !["MOVEMENT_TURN_CHANGED", "MOVEMENT_TOKEN_MISSING"].includes(error.reasonCode);
     if (rollbackIsSafe && (!receipt || receipt.status === "failed") && !positionAlreadyConfirmed) {
-      await rollbackToken(token, from, transactionId);
+      await rollbackToken(token, from, transactionId, authority);
     }
     logger.warnOnce("MOVEMENT", "movement transaction rejected", {
       transactionId,
@@ -563,9 +601,13 @@ export async function executeMovementTransaction(payload = {}, {
 }
 
 export async function executeMovementRenounceTransaction(payload = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  authorityContext = null,
+  authority: inheritedAuthority = null,
+  assertAuthority: inheritedAssert = null
 } = {}) {
   if (!isPrimaryActiveGM()) throw new Error("Sólo el Primary GM puede cerrar movimiento concedido.");
+  const authority = transactionAuthority({ authority: inheritedAuthority, authorityContext, assertAuthority: inheritedAssert });
   const transactionId = String(payload.transactionId ?? "").trim();
   const movementId = String(payload.movementId ?? "").trim();
   if (!transactionId || !movementId) throw new Error("La renuncia requiere transactionId y movementId.");
@@ -577,6 +619,7 @@ export async function executeMovementRenounceTransaction(payload = {}, {
   return transactionCoordinator.execute(scope, {
     transactionId,
     command: "movement.renounce",
+    authorityContext: authority.context ?? authorityContext,
     metadata: {
       combatId: context.combatId,
       combatantId: context.combatant?.id ?? null,
@@ -602,13 +645,15 @@ export async function executeMovementRenounceTransaction(payload = {}, {
       const domainResult = await completeGrantedMovementAuthoritative({
         movementId,
         reason: prepared.reason
-      }, { requestingUserId });
+      }, { requestingUserId, authority });
       await checkpoint("grant-closed-and-turn-advanced", { movementId });
       return uniform(transactionId, { movementId, domainResult });
     },
-    reconcile: async receipt => {
+    reconcile: async (receipt, { assertAuthority = () => true, authority: passAuthority = null } = {}) => {
       const prepared = receipt.prepared;
       if (!prepared) return { resolved: false };
+      const scope = passAuthority ?? authority;
+      assertAuthority();
       const currentContext = getTurnContext();
       if (currentContext.combatId !== receipt.combatId) return { resolved: false };
       if (currentContext.combatant?.id !== prepared.combatantId ||
@@ -622,7 +667,7 @@ export async function executeMovementRenounceTransaction(payload = {}, {
         const domainResult = await completeGrantedMovementAuthoritative({
           movementId,
           reason: prepared.reason
-        }, { requestingUserId });
+        }, { requestingUserId, authority: scope });
         return { resolved: true, result: uniform(transactionId, {
           movementId, domainResult, reconciled: "renounce-completed"
         }) };
@@ -631,7 +676,7 @@ export async function executeMovementRenounceTransaction(payload = {}, {
         const domainResult = await ensureGrantedMovementAdvanceAuthoritative({
           movementId,
           reason: prepared.reason
-        });
+        }, { authority: scope });
         return { resolved: true, result: uniform(transactionId, {
           movementId, domainResult, reconciled: "advance-completed"
         }) };
@@ -641,8 +686,31 @@ export async function executeMovementRenounceTransaction(payload = {}, {
   });
 }
 
-export async function recoverMovementTransactions(combat = game.combat) {
+function isMovementAuthorityLoss(error) {
+  return error?.name === "AuthorityBoundaryError" &&
+    ["AUTHORITY_CONTEXT_STALE", "NOT_PRIMARY_GM", "WRITE_CONTEXT_MISSING"].includes(error?.reasonCode);
+}
+
+// R5: `authorityContext` (createWriteContext del pase) o `assertAuthority` del
+// orquestador. Con autoridad del pase, cada receipt y cada escritura se revalidan;
+// la pérdida detiene el pase sin recovery-required ni notificados nuevos.
+// R7: además acepta `{ authority }` (AuthorityScope del pase). Sin ninguna forma
+// heredada (invocación directa del Primary) abre el scope vivo al entrar.
+export async function recoverMovementTransactions(combat = game.combat, {
+  authorityContext = null,
+  assertAuthority = null,
+  authority: inheritedAuthority = null
+} = {}) {
   if (!isPrimaryActiveGM() || !combat) return { recoveredIds: [], requiredIds: [] };
+  const authority = resolveAuthorityScope({ authority: inheritedAuthority, authorityContext })
+    ?? resolveAuthorityScope({ assertAuthority })
+    ?? liveAuthorityScope();
+  // Con `assertAuthority` del orquestador se revalidan ambas formas.
+  const guard = typeof assertAuthority === "function"
+    ? () => { assertAuthority(); authority.assert(); return true; }
+    : authority.assert;
+  const holds = () => { try { return guard() === true; } catch { return false; } };
+  const guarded = { writeGuard: guard };
   const repository = transactionCoordinator.combatReceiptStore?.repository;
   const runtime = repository?.read?.(combat);
   const recoveredIds = [];
@@ -651,6 +719,7 @@ export async function recoverMovementTransactions(combat = game.combat) {
     if (!["movement.commit", "movement.renounce"].includes(receipt?.command) ||
         !["processing", "prepared", "applying", "applied", "recovery-required"].includes(receipt.status)) continue;
     const prepared = receipt.prepared ?? {};
+    if (!holds()) return { recoveredIds, requiredIds, authorityLost: true };
     try {
       if (receipt.command === "movement.renounce") {
         await executeMovementRenounceTransaction({
@@ -658,7 +727,7 @@ export async function recoverMovementTransactions(combat = game.combat) {
           combatId: receipt.combatId ?? combat.id,
           movementId: receipt.movementId ?? prepared.movementId,
           reason: receipt.reason ?? prepared.reason
-        }, { requestingUserId: receipt.requestingUserId ?? game.user.id });
+        }, { requestingUserId: receipt.requestingUserId ?? game.user.id, authorityContext, authority });
       } else await executeMovementTransaction({
         transactionId: receipt.transactionId,
         combatId: receipt.combatId ?? combat.id,
@@ -677,9 +746,16 @@ export async function recoverMovementTransactions(combat = game.combat) {
           to: receipt.to ?? prepared.to,
           source: receipt.source ?? prepared.source
         }
-      }, { requestingUserId: receipt.requestingUserId ?? game.user.id });
+      }, { requestingUserId: receipt.requestingUserId ?? game.user.id, authorityContext, authority });
       recoveredIds.push(receipt.transactionId);
     } catch (error) {
+      // R5: un fallo con la autoridad ya caducada es pérdida de autoridad, no dominio.
+      if (isMovementAuthorityLoss(error) || !holds()) {
+        logger.warn("RECOVERY", "movement recovery stopped: authority expired", {
+          transactionId: receipt.transactionId, reasonCode: error?.reasonCode ?? null
+        });
+        return { recoveredIds, requiredIds, authorityLost: true };
+      }
       logger.warnOnce("RECOVERY", "movement recovery failed", {
         transactionId: receipt.transactionId,
         command: receipt.command,
@@ -694,16 +770,24 @@ export async function recoverMovementTransactions(combat = game.combat) {
   clearLocalMovementReservations();
   if (requiredIds.length > 0 || (runtime?.recovery?.requiredTransactionIds?.length ?? 0) > 0) {
     const newlyRequired = [];
-    await repository.mutate(combat, draft => {
-      const notified = new Set(draft.recovery.notifiedTransactionIds ?? []);
-      for (const transactionId of requiredIds) {
-        if (!notified.has(transactionId)) newlyRequired.push(transactionId);
-        notified.add(transactionId);
+    if (!holds()) return { recoveredIds, requiredIds, authorityLost: true };
+    try {
+      await repository.mutate(combat, draft => {
+        const notified = new Set(draft.recovery.notifiedTransactionIds ?? []);
+        for (const transactionId of requiredIds) {
+          if (!notified.has(transactionId)) newlyRequired.push(transactionId);
+          notified.add(transactionId);
+        }
+        draft.recovery.requiredTransactionIds = [...new Set(requiredIds)];
+        draft.recovery.notifiedTransactionIds = [...notified];
+        draft.recovery.lastMovementRunAt = Date.now();
+      }, guarded);
+    } catch (error) {
+      if (isMovementAuthorityLoss(error) || !holds()) {
+        return { recoveredIds, requiredIds, authorityLost: true };
       }
-      draft.recovery.requiredTransactionIds = [...new Set(requiredIds)];
-      draft.recovery.notifiedTransactionIds = [...notified];
-      draft.recovery.lastMovementRunAt = Date.now();
-    });
+      throw error;
+    }
     if (newlyRequired.length > 0) {
       ui.notifications.warn(
         `${newlyRequired.length} movimiento(s) requieren revisión manual del GM. ` +

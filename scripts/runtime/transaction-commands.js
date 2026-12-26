@@ -175,8 +175,12 @@ export async function dispatchTransactionSocketCommand(data = {}) {
     payload.targetTokenUuid = data.targetTokenUuid ?? payload.targetTokenUuid;
     payload.damage = data.payload ?? {};
   }
-  const transactionId = String(data.transactionId ?? payload.transactionId ?? payload.movement?.transactionId ??
-    `legacy:${data.action}:${data.requestId ?? foundry.utils.randomID()}`);
+  // R11 MOV-02: en movimiento la identidad lógica es movement.transactionId (la
+  // que también ejecuta el hook updateToken del Primary). Un envelope distinto no
+  // abre una segunda operación ni un segundo consumo.
+  const movementIdentity = command.startsWith("movement.") ? payload.movement?.transactionId ?? null : null;
+  const transactionId = String(movementIdentity ?? data.transactionId ?? payload.transactionId ??
+    payload.movement?.transactionId ?? `legacy:${data.action}:${data.requestId ?? foundry.utils.randomID()}`);
   payload.transactionId ??= transactionId;
   const actorId = String(payload.actorUuid ?? payload.targetActorUuid ?? "").split(".").at(-1);
   let commandResult;

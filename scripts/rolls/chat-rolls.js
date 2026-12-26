@@ -9,6 +9,11 @@ import {
   buildMtrolCardMetadata
 } from "../ui/chat-card-assets.js";
 import { logger } from "../utils/logger.js";
+import { authoritativeWrite, resolveAuthorityScope } from "../runtime/authority-boundary.js";
+import {
+  mtrolMostrarDados,
+  mtrolRollYaMostrado
+} from "./dice-engine.js";
 
 function normalizeEntry(entry) {
   if (!entry) return null;
@@ -138,7 +143,17 @@ export async function mtrolPrepareChatRolls(entries = []) {
   };
 }
 
+function rollHasDice(roll) {
+  return (roll?.dice ?? []).some(die => (die?.results ?? []).length > 0);
+}
+
 export async function mtrolCreateRollMessage(data = {}, options = {}) {
+  // R6 autoridad: guard opcional validado justo antes de ChatMessage.create
+  // (tras la espera de animación); no se reenvía a Foundry.
+  // R7: `mtrolAuthority` (AuthorityScope) o `mtrolWriteGuard` (R6) → frontera
+  // `authoritativeWrite`. Sin ninguno: tirada ordinaria (contrato previo).
+  const { mtrolWriteGuard = null, mtrolAuthority = null, ...createOptions } = options ?? {};
+  const scope = resolveAuthorityScope({ authority: mtrolAuthority, assertAuthority: mtrolWriteGuard });
   const {
     mtrolCard = null,
     ...baseMessageData
@@ -147,7 +162,7 @@ export async function mtrolCreateRollMessage(data = {}, options = {}) {
   const hasRolls =
     Array.isArray(baseMessageData.rolls) && baseMessageData.rolls.length > 0;
 
-  const messageData =
+  let messageData =
     hasRolls || mtrolCard
       ? {
           ...baseMessageData,
@@ -164,7 +179,36 @@ export async function mtrolCreateRollMessage(data = {}, options = {}) {
         }
       : baseMessageData;
 
-  // El ChatMessage es la fuente canónica de visualización. Dice So Nice
-  // observa sus Rolls una sola vez en cada cliente conectado.
-  return ChatMessage.create(messageData, options);
+  // Por defecto el ChatMessage es la fuente canónica de visualización (v1.4.2):
+  // Dice So Nice observa sus Rolls una sola vez en cada cliente conectado.
+  // CORE-01: si una cadena crítica ya animó dado por dado alguno de estos
+  // Rolls (showForRoll sincronizado), se animan aquí los Rolls restantes y el
+  // mensaje se crea con flags["dice-so-nice"].skip (flag por mensaje, leído en
+  // cada cliente; DSN >= 6, API "Skip animation for a specific message").
+  // R2: "mostrado" = entrega emitida (confirmada o ambigua: false, rechazo o
+  // timeout); esos Rolls nunca se reintentan. Sólo los "not-started" o nunca
+  // intentados se animan aquí, una vez y con espera acotada.
+  const rolls = hasRolls ? baseMessageData.rolls : [];
+
+  if (rolls.some(mtrolRollYaMostrado)) {
+    await Promise.all(
+      rolls
+        .filter(roll => !mtrolRollYaMostrado(roll) && rollHasDice(roll))
+        .map(roll => mtrolMostrarDados(roll))
+    );
+
+    messageData = {
+      ...messageData,
+      flags: {
+        ...(messageData.flags ?? {}),
+        "dice-so-nice": {
+          ...(messageData.flags?.["dice-so-nice"] ?? {}),
+          skip: true
+        }
+      }
+    };
+  }
+
+  if (scope) return authoritativeWrite(scope, "chatMessage:create:roll", () => ChatMessage.create(messageData, createOptions));
+  return ChatMessage.create(messageData, createOptions);
 }

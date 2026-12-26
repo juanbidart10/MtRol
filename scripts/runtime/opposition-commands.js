@@ -16,12 +16,17 @@ let actionOperations = null;
 
 export function configureOppositionActionOperations(operations = {}) {
   const required = [
+    "assertPendingActionCancellable",
+    "assertReactionMovementOwned",
+    "assertResponseGate",
     "attachDefenseRollAuthoritative",
     "clearPendingActionAuthoritative",
     "completeReactionMovementAuthoritative",
     "createPendingActionAuthoritative",
+    "decideResponseAttemptAuthoritative",
     "declareOppositionResponseAuthoritative",
     "getPendingAction",
+    "getPendingActionCombatId",
     "requestPendingActionsForActor",
     "resolvePendingActionAuthoritative",
     "serializePendingAction"
@@ -50,6 +55,26 @@ function assertUserExists(_payload, context) {
 export function registerOppositionCommands() {
   if (registered) return commandRegistry;
   registered = true;
+
+  // FG-H12: estos rechazos ocurren antes del recibo de command. Sus ids son
+  // estables y un recibo `failed` impediría repetirlos tras la decisión del GM.
+  const validateDeclaration = async (payload, context) => {
+    assertUserExists(payload, context);
+    await actions().assertResponseGate(payload.pendingActionId, {
+      itemId: payload.responseItemId ?? null, selectedCapability: payload.selectedCapability ?? null, mode: payload.mode ?? null
+    });
+  };
+  // El recibo acompaña a la oposición: el Combat a la vista de quien pide no decide.
+  const ownCombat = payload => actions().getPendingActionCombatId(payload.pendingActionId);
+  const validateCancellation = (payload, context) => {
+    assertUserExists(payload, context);
+    actions().assertPendingActionCancellable(payload.pendingActionId, context.requestingUserId);
+  };
+
+  const validateReactionMovement = (payload, context) => {
+    assertUserExists(payload, context);
+    actions().assertReactionMovementOwned(payload.pendingActionId);
+  };
 
   commandRegistry.register("opposition.create", async (payload, context, envelope) => {
     const pendingAction = await actions().createPendingActionAuthoritative(
@@ -117,7 +142,7 @@ export function registerOppositionCommands() {
         pendingAction: actions().serializePendingAction(actions().getPendingAction(payload.pendingActionId))
       };
     }
-  }, { validate: assertUserExists });
+  }, { validate: validateDeclaration });
 
   commandRegistry.register("opposition.resolve", async (payload, context, envelope) => {
     const result = await actions().resolvePendingActionAuthoritative(
@@ -135,15 +160,27 @@ export function registerOppositionCommands() {
   }, { validate: assertUserExists });
 
   commandRegistry.register("opposition.cancel", async (payload, context, envelope) => {
-    await actions().clearPendingActionAuthoritative(payload.pendingActionId, {
+    const cleared = await actions().clearPendingActionAuthoritative(payload.pendingActionId, {
       requestingUserId: context.requestingUserId,
       reason: payload.reason ?? "cancelled",
       transactionId: envelope.transactionId
     });
+    if (!cleared) throw new Error("La oposición no se pudo identificar; no se canceló.");
     return {
       pendingAction: actions().serializePendingAction(actions().getPendingAction(payload.pendingActionId))
     };
-  }, { validate: assertUserExists });
+  }, { validate: validateCancellation, receiptTarget: ownCombat });
+
+  // FG-H12: sin acción de socket. La decisión vive en `responseDecisions`, que ya
+  // es durable e idempotente; un recibo de command la duplicaría.
+  commandRegistry.register("opposition.response-decision", async (payload, context) => {
+    const { pendingActionId, ...decision } = payload;
+    const result = await actions().decideResponseAttemptAuthoritative(pendingActionId, {
+      ...decision,
+      requestingUserId: context.requestingUserId
+    });
+    return { ...result, pendingAction: actions().serializePendingAction(result.pendingAction) };
+  }, { idempotent: false, validate: assertUserExists });
 
   commandRegistry.register("opposition.list", async (payload, context) => {
     const pendingActions = await actions().requestPendingActionsForActor(payload.actorUuid, {
@@ -167,7 +204,7 @@ export function registerOppositionCommands() {
       pendingAction: actions().serializePendingAction(result.pendingAction),
       movement: result.movement
     };
-  }, { validate: assertUserExists });
+  }, { validate: validateReactionMovement, receiptTarget: ownCombat });
 
   return commandRegistry;
 }

@@ -26,6 +26,13 @@ import {
 export { getActionCooldownStatus as getItemCooldownStatus } from "../actions/action-cooldown-service.js";
 
 import {
+  assertActionUse,
+  getActionUseReason,
+  getContextualUse,
+  resolveActionUse
+} from "../actions/opposition-policy.js";
+
+import {
   getPrimaryActiveGM,
   isPrimaryActiveGM,
   requestPrimaryGM
@@ -47,7 +54,13 @@ import {
 } from "./follow-up-policy.js";
 
 import { logger } from "../utils/logger.js";
+import {
+  authoritativeWrite,
+  liveAuthorityScope,
+  resolveAuthorityScope
+} from "../runtime/authority-boundary.js";
 import { traceMovement } from "./movement-trace.js";
+import { persistedPoint } from "./token-position.js";
 import { installCombatTracker } from "./turn-tracker-adapter.js";
 import { advanceTurnOnce, clearTurnAdvanceLocks } from "./turn-advance-service.js";
 import {
@@ -395,9 +408,19 @@ async function setTurnResolutionState(combatant, value) {
 
 async function advanceCurrentTurnOnce(context, {
   reason = "completed-action",
-  completionId = null
+  completionId = null,
+  authority = null,
+  keepMarkIfSent = false
 } = {}) {
-  return advanceTurnOnce(context, { reason, completionId });
+  return advanceTurnOnce(context, { reason, completionId, authority, keepMarkIfSent });
+}
+
+// R7: scope autoritativo de las rutas de movimiento. Heredado (`{ authority }` o
+// las formas R5/R6) o, en un punto de entrada sin contexto heredado, el Primary
+// vigente (`liveAuthorityScope`, lanza si este cliente no es Primary). Nunca se
+// escribe en silencio sin scope: cada frontera efectiva lo revalida.
+function movementAuthority(options = {}) {
+  return resolveAuthorityScope(options) ?? liveAuthorityScope();
 }
 
 export function getPreparation(actor) {
@@ -672,12 +695,21 @@ export async function startCombatantTurnAuthoritative(combatant, context = getTu
   return writeTurnState(combatant, state);
 }
 
-export function getActionGuard(actor, item = null, { kindOverride = null, actionAttemptId = null } = {}) {
+export function getActionGuard(actor, item = null, {
+  kindOverride = null, actionAttemptId = null, actionUse = {}
+} = {}) {
   const context = getTurnContext();
-  const kind = ["offensive", "movement"].includes(kindOverride)
+  // Uso del turno propio de una habilidad `by-use`; nulo si tiene consecuencia única.
+  const ownUse = item ? resolveActionUse({
+    item, use: actionUse.use ?? getContextualUse(kindOverride), useResolution: actionUse.useResolution
+  }) : null;
+  const kind = ownUse?.kind ?? (["offensive", "movement"].includes(kindOverride)
     ? kindOverride
-    : item ? classifyTurnAction(item) : "normal";
+    : item ? classifyTurnAction(item, actionUse) : "normal");
+  const unavailableUse = ownUse?.reasonCode === "ACTION_USE_NOT_AVAILABLE"
+    ? { allowed: false, kind, reason: getActionUseReason(item, ownUse), reactive: false } : null;
 
+  if (!context.combat && unavailableUse) return unavailableUse;
   if (!context.combat) return { allowed: true, kind, reason: null, reactive: false };
 
   const isActiveActor = context.actor?.uuid === actor?.uuid || context.actor?.id === actor?.id;
@@ -692,6 +724,8 @@ export function getActionGuard(actor, item = null, { kindOverride = null, action
       reactive: false
     };
   }
+
+  if (unavailableUse && !reactive) return unavailableUse;
 
   const cooldown = getItemCooldownStatus(item, context);
   if (!cooldown.available) {
@@ -757,7 +791,11 @@ export function getActionGuard(actor, item = null, { kindOverride = null, action
     return { allowed: false, kind, reason: "La acción de este turno ya fue consumida." };
   }
 
-  return { allowed: true, kind, reason: null, reactive: false };
+  // Con más de un uso posible la acción se ofrece, pero hay que elegir antes de ejecutar.
+  return {
+    allowed: true, kind, reason: null, reactive: false,
+    ...(ownUse?.reasonCode === "ACTION_USE_REQUIRED" ? { availableUses: ownUse.available } : {})
+  };
 }
 
 export const canAct = actor => getActionGuard(actor).allowed;
@@ -794,9 +832,12 @@ async function finalizeTurnUseAuthoritative({
   pendingResolutionIds = [],
   targetActorUuid = null,
   targetTokenUuid = null,
-  actionAttemptId = null
+  actionAttemptId = null,
+  actionUse = null
 } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  // Regla ya fijada por la autoridad; por socket sólo viaja el uso.
+  useResolution = undefined
 } = {}) {
   if (!game.user?.isGM) throw new Error("La operación de turno requiere autoridad GM.");
   const actor = await resolveActorByUuid(actorUuid);
@@ -804,12 +845,14 @@ async function finalizeTurnUseAuthoritative({
   const item = actor.items?.get?.(itemId) ?? null;
   if (!item) throw new Error("No se encontró la acción usada.");
 
+  // La modalidad elegida viaja en este mismo contexto sin slot: sólo con slot es una Habilidad Especial.
+  const slotContext = (specialContext?.slot ?? null) === null ? null : specialContext;
   let kindOverride = null;
-  if (specialContext) {
-    validateSpecialAbilityExecution(actor, item, specialContext);
-    kindOverride = specialContext.mode === "movement"
+  if (slotContext) {
+    validateSpecialAbilityExecution(actor, item, slotContext);
+    kindOverride = slotContext.mode === "movement"
       ? "movement"
-      : specialContext.mode === "attack" ? "offensive" : null;
+      : slotContext.mode === "attack" ? "offensive" : null;
   } else {
     const assignedSpecial = findSpecialAbilitySlotForItem(actor, item);
     if (assignedSpecial?.locked) throw new Error(`${assignedSpecial.label} está bloqueada.`);
@@ -818,12 +861,15 @@ async function finalizeTurnUseAuthoritative({
     }
   }
 
-  if (!kindOverride && item.system?.resolutionResult === "movement") {
+  const use = actionUse?.use ?? getContextualUse(kindOverride);
+  const ownUse = resolveActionUse({ item, use, useResolution });
+  if (!ownUse && !kindOverride && item.system?.resolutionResult === "movement") {
     kindOverride = "movement";
   }
 
-  const guard = getActionGuard(actor, item, { kindOverride, actionAttemptId });
+  const guard = getActionGuard(actor, item, { kindOverride, actionAttemptId, actionUse: { use, useResolution } });
   if (!guard.allowed) throw new Error(guard.reason);
+  if (!guard.reactive) assertActionUse(item, ownUse);
 
   const context = getTurnContext();
   await markActionCooldownUsed(item, context);
@@ -860,7 +906,7 @@ async function finalizeTurnUseAuthoritative({
     const targetIsSelf = !isTransferableMovementBuff(item) ||
       !targetActorUuid || sameActor(actor, targetActorUuid);
     const grantedAmount = movementFromFinalResult(resolution);
-    const movementSource = specialContext?.mode === "movement"
+    const movementSource = slotContext?.mode === "movement"
       ? "orb"
       : isTransferableMovementBuff(item) ? "spell" : "movement-action";
     const grantId = `movement:${pendingResolutionId ?? actionAttemptId ?? item.uuid}:${context.combatId}:${context.round}:${context.turn}`;
@@ -915,7 +961,8 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
   pendingResolutionIds = [],
   targetActorUuid = null,
   targetTokenUuid = null,
-  actionAttemptId = null
+  actionAttemptId = null,
+  actionUse = null
 } = {}) {
   if (!activeCombat()) return null;
   if (game.user?.isGM) {
@@ -928,8 +975,9 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
       pendingResolutionIds,
       targetActorUuid,
       targetTokenUuid,
-      actionAttemptId
-    });
+      actionAttemptId,
+      actionUse
+    }, { useResolution: actionUse?.useResolution });
   }
   const response = await requestPrimaryGM("mtrolFinalizeTurnUse", {
     actorUuid: actor.uuid,
@@ -944,7 +992,8 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
     pendingResolutionId,
     pendingResolutionIds,
     targetActorUuid,
-    targetTokenUuid
+    targetTokenUuid,
+    ...(actionUse?.use ? { actionUse: { use: actionUse.use } } : {})
   });
   if (!response.ok) throw new Error(response.error ?? "No se pudo registrar la acción del turno.");
   return response.result;
@@ -953,20 +1002,35 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
 async function completeResolvedTurnActionAuthoritative({
   actorUuid,
   resolutionId = null,
-  completionId = null
+  completionId = null,
+  requirePendingResolution = false
 } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  combat = game.combat,
+  authority = null,
+  keepMarkIfSent = false
 } = {}) {
   if (!game.user?.isGM) throw new Error("Cerrar una acción requiere autoridad GM.");
+  const boundary = (label, write) => authority ? authoritativeWrite(authority, label, write) : write();
   const actor = await resolveActorByUuid(actorUuid);
   if (!actor || !userOwnsActor(actor, requestingUserId)) throw new Error("El usuario no controla al Actor.");
-  const context = getTurnContext();
+  const context = getTurnContext(combat);
   if (context.actor?.uuid !== actor.uuid && context.actor?.id !== actor.id) {
     return { advanced: false, duplicate: true, reason: "turn-already-changed" };
   }
   const state = getCombatantTurnState(context.combatant);
   if (!isCurrentState(context, context.combatant, state)) {
     throw new Error("El estado del turno todavía se está sincronizando.");
+  }
+  const pending = getTurnResolutionState(context.combatant);
+  const pendingIds = Array.isArray(pending?.ids)
+    ? pending.ids.map(String)
+    : pending?.id ? [String(pending.id)] : [];
+  // TURN-EXPIRED-01: un cierre tardío (oposición vencida) sólo vale si el turno actual
+  // sigue esperando esa misma resolución; si no, el turno es otro y no se toca.
+  if (requirePendingResolution === true &&
+      !(pending?.pending && resolutionId && pendingIds.includes(String(resolutionId)))) {
+    return { advanced: false, duplicate: true, reason: "resolution-not-pending" };
   }
   if (!state.actionConsumed) throw new Error("La acción todavía no fue consumida.");
   if (getGrantedMovement(null, context)) {
@@ -975,35 +1039,42 @@ async function completeResolvedTurnActionAuthoritative({
   if (movementRemaining(state) > 0) {
     return { advanced: false, duplicate: false, pending: true, reason: "turn-movement-pending" };
   }
-  const pending = getTurnResolutionState(context.combatant);
-  const pendingIds = Array.isArray(pending?.ids)
-    ? pending.ids.map(String)
-    : pending?.id ? [String(pending.id)] : [];
   if (pending?.pending && !resolutionId) throw new Error("La resolución de la acción todavía está pendiente.");
   if (pending?.pending && !pendingIds.includes(String(resolutionId))) {
     throw new Error("La resolución cerrada no coincide con la acción pendiente.");
   }
   const remainingIds = pendingIds.filter(id => id !== String(resolutionId));
   if (remainingIds.length > 0) {
-    await setTurnResolutionState(context.combatant, { ...pending, ids: remainingIds });
+    await boundary("turnResolution:setFlag",
+      () => setTurnResolutionState(context.combatant, { ...pending, ids: remainingIds }));
     return { advanced: false, duplicate: false, pending: true, remainingIds };
   }
-  await setTurnResolutionState(context.combatant, null);
+  await boundary("turnResolution:setFlag", () => setTurnResolutionState(context.combatant, null));
   return advanceCurrentTurnOnce(context, {
     reason: "resolved-action",
-    completionId: completionId ?? resolutionId ?? `action:${actor.uuid}:${context.round}:${context.turn}`
+    completionId: completionId ?? resolutionId ?? `action:${actor.uuid}:${context.round}:${context.turn}`,
+    authority,
+    keepMarkIfSent
   });
 }
 
-export async function completeResolvedTurnAction(actor, options = {}) {
-  if (!actor || !activeCombat()) return null;
+// `internal` ({ authority, combat, keepMarkIfSent }) es del cierre por daño y
+// nunca viaja por socket: con autoridad, la operación ya corre en el Primary GM.
+export async function completeResolvedTurnAction(actor, options = {}, internal = {}) {
+  // `combat: null`: el combate de la acción ya no existe; nunca se usa otro.
+  const combat = internal.combat === undefined ? game.combat : internal.combat;
+  if (!actor || !activeCombat(combat)) return null;
+  if (internal.authority) {
+    return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options }, internal);
+  }
   if (game.user?.isGM && isPrimaryActiveGM()) {
-    return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options });
+    return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options }, { combat });
   }
   const response = await requestPrimaryGM("mtrolCompleteTurnAction", {
     actorUuid: actor.uuid,
     resolutionId: options.resolutionId ?? null,
-    completionId: options.completionId ?? null
+    completionId: options.completionId ?? null,
+    requirePendingResolution: options.requirePendingResolution === true
   });
   if (!response.ok) throw new Error(response.error ?? "No se pudo avanzar el turno.");
   return response.result;
@@ -1061,11 +1132,13 @@ export async function grantMovementFromResolvedRoll(actor, resolution) {
 
 function movementCost(tokenDocument, changes = {}) {
   const grid = tokenDocument?.parent?.grid ?? globalThis.canvas?.scene?.grid ?? {};
+  // R12: desde la posición persistida, no desde el valor animado.
+  const origin = persistedPoint(tokenDocument);
   return measureGridSpaces({
-    fromX: tokenDocument?.x,
-    fromY: tokenDocument?.y,
-    toX: changes.x ?? tokenDocument?.x,
-    toY: changes.y ?? tokenDocument?.y,
+    fromX: origin.x,
+    fromY: origin.y,
+    toX: changes.x ?? origin.x,
+    toY: changes.y ?? origin.y,
     gridSize: grid.size ?? globalThis.canvas?.grid?.size ?? 1
   });
 }
@@ -1073,12 +1146,32 @@ function movementCost(tokenDocument, changes = {}) {
 function movementCollides(tokenDocument, changes = {}) {
   const token = tokenDocument?.object;
   if (!token?.checkCollision || !token?.center) return false;
-  const destination = {
-    x: Number(token.center.x) + Number(changes.x ?? tokenDocument.x) - Number(tokenDocument.x),
-    y: Number(token.center.y) + Number(changes.y ?? tokenDocument.y) - Number(tokenDocument.y)
-  };
+  // R12: origen y destino desde la posición persistida (x/y preparados están
+  // animados). Con TokenDocument#getCenterPoint se calculan con datos explícitos;
+  // sin él (dobles), se traslada el centro del objeto. El origin sólo se explicita
+  // cuando lo animado difiere de lo persistido: si coinciden, el origen por
+  // defecto de Foundry ya es el mismo punto.
+  const persisted = persistedPoint(tokenDocument);
+  const to = { x: Number(changes.x ?? persisted.x), y: Number(changes.y ?? persisted.y) };
+  const animated = persisted.x !== Number(tokenDocument.x) || persisted.y !== Number(tokenDocument.y);
+  let origin;
+  let destination;
+  if (typeof tokenDocument.getCenterPoint === "function") {
+    const center = point => tokenDocument.getCenterPoint({ x: point.x, y: point.y });
+    origin = center(persisted);
+    destination = center(to);
+    origin = { x: Number(origin.x), y: Number(origin.y) };
+    destination = { x: Number(destination.x), y: Number(destination.y) };
+  } else {
+    origin = {
+      x: Number(token.center.x) + persisted.x - Number(tokenDocument.x),
+      y: Number(token.center.y) + persisted.y - Number(tokenDocument.y)
+    };
+    destination = { x: origin.x + to.x - persisted.x, y: origin.y + to.y - persisted.y };
+  }
+  const collisionOptions = animated ? { origin, type: "move", mode: "any" } : { type: "move", mode: "any" };
   try {
-    return token.checkCollision(destination, { type: "move", mode: "any" }) === true;
+    return token.checkCollision(destination, collisionOptions) === true;
   } catch (error) {
     logger.warn("MOVEMENT", "Foundry movement collision check failed", { error });
     return false;
@@ -1087,11 +1180,12 @@ function movementCollides(tokenDocument, changes = {}) {
 
 export function validateTurnMovement(tokenDocument, changes, options = {}, userId = game.user?.id) {
   const contextAtEntry = getTurnContext();
+  const origin = persistedPoint(tokenDocument);
   const entryState = getCombatantTurnState(contextAtEntry.combatant);
   traceMovement("MOVEMENT_PREUPDATE_ENTER", {
     userId, actorUuid: tokenDocument?.actor?.uuid, tokenUuid: tokenDocument?.uuid,
-    originX: tokenDocument?.x, originY: tokenDocument?.y,
-    destinationX: changes?.x ?? tokenDocument?.x, destinationY: changes?.y ?? tokenDocument?.y,
+    originX: origin.x, originY: origin.y, preparedX: tokenDocument?.x, preparedY: tokenDocument?.y,
+    destinationX: changes?.x ?? origin.x, destinationY: changes?.y ?? origin.y,
     baseBefore: entryState.baseMovementRemaining, extraBefore: entryState.extraMovementRemaining,
     movementSpentBefore: entryState.movementSpent,
     metadataFound: Boolean(options?.mtrolTurnMovement), internal: options?.mtrolMovementInternal === true
@@ -1144,8 +1238,8 @@ export function validateTurnMovement(tokenDocument, changes, options = {}, userI
       turn: context.turn,
       actorUuid: tokenDocument.actor.uuid,
       tokenUuid: tokenDocument.uuid,
-      from: { x: Number(tokenDocument.x), y: Number(tokenDocument.y) },
-      to: { x: Number(changes.x ?? tokenDocument.x), y: Number(changes.y ?? tokenDocument.y) },
+      from: { x: origin.x, y: origin.y },
+      to: { x: Number(changes.x ?? origin.x), y: Number(changes.y ?? origin.y) },
       cost
     };
     return true;
@@ -1162,8 +1256,8 @@ export function validateTurnMovement(tokenDocument, changes, options = {}, userI
       pendingActionId: available.state.pendingActionId,
       actorUuid: tokenDocument.actor.uuid,
       tokenUuid: tokenDocument.uuid,
-      from: { x: Number(tokenDocument.x), y: Number(tokenDocument.y) },
-      to: { x: Number(changes.x ?? tokenDocument.x), y: Number(changes.y ?? tokenDocument.y) },
+      from: { x: origin.x, y: origin.y },
+      to: { x: Number(changes.x ?? origin.x), y: Number(changes.y ?? origin.y) },
       cost
     };
     return true;
@@ -1206,8 +1300,8 @@ export function validateTurnMovement(tokenDocument, changes, options = {}, userI
     combatantId: available.combatant.id,
     round: context.round,
     turn: context.turn,
-    from: { x: Number(tokenDocument.x), y: Number(tokenDocument.y) },
-    to: { x: Number(changes.x ?? tokenDocument.x), y: Number(changes.y ?? tokenDocument.y) },
+    from: { x: origin.x, y: origin.y },
+    to: { x: Number(changes.x ?? origin.x), y: Number(changes.y ?? origin.y) },
     cost
   };
   localMovementReservations.set(available.combatant.id, {
@@ -1241,8 +1335,9 @@ function getReservedTurnMovement(tokenDocument, changes = {}, userId = game.user
   if (!movement || reservation.tokenUuid !== tokenDocument?.uuid || reservation.userId !== userId) return null;
   if (movement.combatId !== context.combatId || movement.combatantId !== combatant.id ||
       movement.round !== context.round || movement.turn !== context.turn) return null;
-  const destinationX = Number(changes.x ?? tokenDocument?.x);
-  const destinationY = Number(changes.y ?? tokenDocument?.y);
+  const persisted = persistedPoint(tokenDocument);
+  const destinationX = Number(changes.x ?? persisted.x);
+  const destinationY = Number(changes.y ?? persisted.y);
   if (destinationX !== Number(movement.to?.x) || destinationY !== Number(movement.to?.y)) return null;
   return movement;
 }
@@ -1252,7 +1347,8 @@ async function resolveAttributeMovementEndAuthoritative({
   actor,
   token,
   state,
-  reason = "exhausted"
+  reason = "exhausted",
+  authority = null
 } = {}) {
   const closedMovement = {
     ...normalizeTurnState(state),
@@ -1268,21 +1364,25 @@ async function resolveAttributeMovementEndAuthoritative({
       followUpAttackAvailable: true,
       followUpAttackConsumed: false
     };
-    await writeTurnState(context.combatant, followUpState);
+    await authoritativeWrite(authority, "turnState:setFlag", () => writeTurnState(context.combatant, followUpState));
     return { advanced: false, followUpAttackAvailable: true, state: followUpState };
   }
-  const persisted = await writeTurnState(context.combatant, closedMovement);
+  const persisted = await authoritativeWrite(authority, "turnState:setFlag",
+    () => writeTurnState(context.combatant, closedMovement));
   const advance = await advanceCurrentTurnOnce(context, {
     reason: `attribute-movement-${reason}`,
-    completionId: `attribute:${actor.uuid}:${context.combatId}:${context.round}:${context.turn}`
+    completionId: `attribute:${actor.uuid}:${context.combatId}:${context.round}:${context.turn}`,
+    authority
   });
   return { ...advance, followUpAttackAvailable: false, state: persisted };
 }
 
 async function completeAttributeMovementAuthoritative({ actorUuid, tokenUuid = null } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  ...authorityOptions
 } = {}) {
   if (!game.user?.isGM) throw new Error("Cerrar movimiento por atributo requiere autoridad GM.");
+  const authority = movementAuthority(authorityOptions);
   const actor = await resolveActorByUuid(actorUuid);
   if (!actor || !userOwnsActor(actor, requestingUserId)) {
     throw new Error("El usuario no controla al Actor.");
@@ -1301,7 +1401,8 @@ async function completeAttributeMovementAuthoritative({ actorUuid, tokenUuid = n
     actor,
     token,
     state,
-    reason: "finished"
+    reason: "finished",
+    authority
   });
 }
 
@@ -1323,10 +1424,12 @@ export async function completeAttributeMovement(actor) {
 }
 
 async function commitTurnMovementAuthoritative({ tokenUuid, movement } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  ...authorityOptions
 } = {}) {
   if (!game.user?.isGM) throw new Error("La operación de movimiento requiere autoridad GM.");
   if (!movement || getUser(requestingUserId)?.isGM) return null;
+  const authority = movementAuthority(authorityOptions);
   const tokenDocument = await fromUuid(tokenUuid);
   if (!tokenDocument || !userOwnsActor(tokenDocument.actor, requestingUserId)) {
     throw new Error("El usuario no controla el Token desplazado.");
@@ -1359,7 +1462,10 @@ async function commitTurnMovementAuthoritative({ tokenUuid, movement } = {}, {
     extraAfter: spent.state.extraMovementRemaining,
     movementSpentAfter: spent.state.movementSpent
   });
-  const persisted = await writeTurnState(combatant, spent.state);
+  // R7: frontera efectiva tras los awaits previos (fromUuid): un relevo durante
+  // la resolución del Token no permite que el GM anterior persista el consumo.
+  const persisted = await authoritativeWrite(authority, "turnState:setFlag",
+    () => writeTurnState(combatant, spent.state));
   const readBack = getCombatantTurnState(combatant);
   traceMovement("MOVEMENT_TURNSTATE_WRITE_DONE", {
     transactionId: movement.transactionId, requestingUserId, actorUuid: tokenDocument.actor.uuid,
@@ -1377,22 +1483,26 @@ async function commitTurnMovementAuthoritative({ tokenUuid, movement } = {}, {
         actor: tokenDocument.actor,
         token: tokenDocument,
         state: persisted,
-        reason: "exhausted"
+        reason: "exhausted",
+        authority
       });
     }
     await advanceCurrentTurnOnce(context, {
       reason: "movement-exhausted",
-      completionId: `movement:${tokenDocument.uuid}:${movement.round}:${movement.turn}`
+      completionId: `movement:${tokenDocument.uuid}:${movement.round}:${movement.turn}`,
+      authority
     });
   }
   return persisted;
 }
 
 async function commitGrantedMovementAuthoritative({ tokenUuid, movement } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  ...authorityOptions
 } = {}) {
   if (!game.user?.isGM) throw new Error("El movimiento concedido requiere autoridad GM.");
   if (!movement) return null;
+  const authority = movementAuthority(authorityOptions);
   const tokenDocument = await fromUuid(tokenUuid);
   if (!tokenDocument || !userOwnsActor(tokenDocument.actor, requestingUserId)) {
     throw new Error("El usuario no controla el Token con movimiento concedido.");
@@ -1430,21 +1540,25 @@ async function commitGrantedMovementAuthoritative({ tokenUuid, movement } = {}, 
     }
     pendingCost -= spent;
   }
-  await writeMovementGrantLedger(context.combatant, ledger);
+  await authoritativeWrite(authority, "grantedMovement:setFlag",
+    () => writeMovementGrantLedger(context.combatant, ledger));
   const next = getGrantedMovement(tokenDocument.actor, context);
   if (!getGrantedMovement(null, context)) {
     await advanceCurrentTurnOnce(context, {
       reason: "granted-movement-exhausted",
-      completionId: current.id
+      completionId: current.id,
+      authority
     });
   }
   return next ?? { ...current, remaining: 0, spent: Number(current.spent ?? 0) + cost, status: "used" };
 }
 
 export async function completeGrantedMovementAuthoritative({ movementId = null, reason = "skipped" } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  ...authorityOptions
 } = {}) {
   if (!game.user?.isGM) throw new Error("Cerrar movimiento concedido requiere autoridad GM.");
+  const authority = movementAuthority(authorityOptions);
   const context = getTurnContext();
   const current = getGrantedMovement(null, context);
   if (!current || (movementId && current.id !== movementId)) {
@@ -1458,21 +1572,25 @@ export async function completeGrantedMovementAuthoritative({ movementId = null, 
   for (const grant of currentExternalGrants(null, context)) {
     delete ledger[grant.id];
   }
-  await writeMovementGrantLedger(context.combatant, ledger);
+  await authoritativeWrite(authority, "grantedMovement:setFlag",
+    () => writeMovementGrantLedger(context.combatant, ledger));
   localGrantedMovementReservations.delete(current.id);
   return advanceCurrentTurnOnce(context, {
     reason: `granted-movement-${reason}`,
-    completionId: current.id
+    completionId: current.id,
+    authority
   });
 }
 
-export async function ensureGrantedMovementAdvanceAuthoritative({ movementId, reason = "skipped" } = {}) {
+export async function ensureGrantedMovementAdvanceAuthoritative({ movementId, reason = "skipped" } = {}, options = {}) {
   if (!game.user?.isGM) throw new Error("El avance de movimiento concedido requiere autoridad GM.");
   if (!movementId) throw new Error("El cierre requiere movementId.");
+  const authority = movementAuthority(options);
   const context = getTurnContext();
   return advanceCurrentTurnOnce(context, {
     reason: `granted-movement-${reason}`,
-    completionId: movementId
+    completionId: movementId,
+    authority
   });
 }
 
@@ -1501,24 +1619,31 @@ export async function completeGrantedMovement(options = {}) {
 }
 
 async function commitReactionMovementAuthoritative({ tokenUuid, movement } = {}, {
-  requestingUserId = game.user?.id
+  requestingUserId = game.user?.id,
+  ...authorityOptions
 } = {}) {
   if (!game.user?.isGM) throw new Error("El movimiento reactivo requiere autoridad GM.");
   if (!movement) return null;
+  const authority = movementAuthority(authorityOptions);
   const tokenDocument = await fromUuid(tokenUuid);
   if (!tokenDocument || !userOwnsActor(tokenDocument.actor, requestingUserId)) {
     throw new Error("El usuario no controla el Token desplazado.");
   }
-  return actionIntegration.completeReactionMovementAuthoritative(
-    movement.pendingActionId,
-    {
-      actorUuid: tokenDocument.actor.uuid,
-      tokenUuid: tokenDocument.uuid,
-      cost: movement.cost,
-      requestingUserId,
-      reason: "used"
-    }
-  ) ?? null;
+  // R7: delegación al motor de acciones (CORE). Se revalida tras el fromUuid y el
+  // scope viaja como `authority`: la escritura efectiva del PendingAction se
+  // valida allí, dentro de la cola del runtime.
+  return await authoritativeWrite(authority, "pendingAction:reaction-movement",
+    () => actionIntegration.completeReactionMovementAuthoritative(
+      movement.pendingActionId,
+      {
+        actorUuid: tokenDocument.actor.uuid,
+        tokenUuid: tokenDocument.uuid,
+        cost: movement.cost,
+        requestingUserId,
+        reason: "used"
+      },
+      { authority }
+    )) ?? null;
 }
 
 export async function applyMovementConsumptionAuthoritative({
@@ -1526,7 +1651,9 @@ export async function applyMovementConsumptionAuthoritative({
   source,
   movement,
   transactionId = null
-} = {}, options = {}) {
+} = {}, { requestingUserId = game.user?.id, ...authorityOptions } = {}) {
+  // R7: el scope se fija al entrar y viaja hasta cada frontera efectiva.
+  const options = { requestingUserId, authority: movementAuthority(authorityOptions) };
   if (source === "GRANTED") return commitGrantedMovementAuthoritative({ tokenUuid, movement }, options);
   if (source === "REACTION") return commitReactionMovementAuthoritative({ tokenUuid, movement }, options);
   if (["TURN", "ATTRIBUTE"].includes(source)) {
@@ -1569,7 +1696,7 @@ export async function commitTurnMovement(tokenDocument, options = {}, userId = g
       const response = await requestPrimaryGM("mtrolCommitGrantedMovement", {
         tokenUuid: tokenDocument.uuid,
         movement: grantedMovement
-      });
+      }, { transactionId: grantedMovement.transactionId });
       if (!response.ok || response.result?.commandResult?.ok === false) {
         throw new Error(response.error ?? response.result?.commandResult?.humanReason ?? "No se pudo persistir el movimiento concedido.");
       }
@@ -1591,7 +1718,7 @@ export async function commitTurnMovement(tokenDocument, options = {}, userId = g
       const response = await requestPrimaryGM("mtrolCommitReactionMovement", {
         tokenUuid: tokenDocument.uuid,
         movement: reactionMovement
-      });
+      }, { transactionId: reactionMovement.transactionId });
       if (!response.ok || response.result?.commandResult?.ok === false) {
         throw new Error(response.error ?? response.result?.commandResult?.humanReason ?? "No se pudo cerrar el movimiento reactivo.");
       }
@@ -1623,10 +1750,12 @@ export async function commitTurnMovement(tokenDocument, options = {}, userId = g
       tokenUuid: tokenDocument.uuid, originX: movement.from?.x, originY: movement.from?.y,
       destinationX: movement.to?.x, destinationY: movement.to?.y, distance: movement.cost
     });
+    // R11 MOV-02: el envelope viaja con la identidad lógica del movimiento (la
+    // misma que ejecuta el hook updateToken del Primary), no con un id aleatorio.
     const response = await requestPrimaryGM("mtrolCommitTurnMovement", {
       tokenUuid: tokenDocument.uuid,
       movement
-    });
+    }, { transactionId: movement.transactionId });
     if (!response.ok || response.result?.commandResult?.ok === false) {
       throw new Error(response.error ?? response.result?.commandResult?.humanReason ?? "No se pudo persistir el movimiento.");
     }
@@ -1688,8 +1817,10 @@ function emitSemanticEvent(name, context, combatant) {
 
 async function handleCombatTransition(combat, changes, options = {}) {
   if (!game.user?.isGM || !isPrimaryActiveGM()) return;
-  if (!("round" in changes) && !("turn" in changes) && !("active" in changes)) return;
-  const previous = options.mtrolPreviousCombat ?? {};
+  // Sólo ronda o turno abren un turno. Elegir otro Combat cambia `active` en los
+  // dos, y del que se deja Foundry no informa la posición previa.
+  if (!("round" in changes) && !("turn" in changes)) return;
+  const previous = options.mtrolPreviousCombat?.[combat.id] ?? {};
   const context = getTurnContext(combat);
   const oldTurn = Number(previous.turn ?? -1);
   const oldRound = Number(previous.round ?? 0);
@@ -1727,7 +1858,12 @@ export function registerMtrolTurnHooks() {
     Hooks.callAll("mtrolCombatCreated", { combat });
   });
   Hooks.on("preUpdateCombat", (combat, _changes, options) => {
-    options.mtrolPreviousCombat = { round: combat.round, turn: combat.turn };
+    // Una operación puede tocar varios Combat con el mismo `options`: cada uno
+    // guarda su posición previa por ID.
+    options.mtrolPreviousCombat = {
+      ...options.mtrolPreviousCombat,
+      [combat.id]: { round: combat.round, turn: combat.turn }
+    };
   });
   Hooks.on("updateCombat", (combat, changes, options) => {
     handleCombatTransition(combat, changes, options).catch(error =>

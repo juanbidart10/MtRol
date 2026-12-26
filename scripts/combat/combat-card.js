@@ -17,7 +17,9 @@ export async function crearCombatCard({
   evaluacionDanio = null,
   totalBaseDanio = null,
   totalFinalDanio = null,
-  cardContext = {}
+  cardContext = {},
+  flags = {},
+  authority = null
 } = {}) {
   if (!actor) {
     logger.warn("CHAT_CARD", "combat card creation skipped", {
@@ -89,9 +91,11 @@ export async function crearCombatCard({
     0;
   const weaponBreakdown = cardContext.breakdown?.weapons?.items ?? [];
   const modifierBreakdown = cardContext.breakdown?.modifiers ?? [];
+  const attributeAdjustments = cardContext.breakdown?.attributeAdjustments ?? [];
 
   await mtrolCreateRollMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
+    flags,
     rolls: [
       ...damageChatRolls.rolls,
       ...localizationChatRolls.rolls
@@ -107,6 +111,7 @@ export async function crearCombatCard({
       categoryLabel: "Daño localizado",
       formula: damageRoll.formula ?? "",
       total: finalDanio,
+      attributeAdjustments,
       icon: cardContext.icon ?? actor.img ?? ""
     },
     content: `
@@ -192,6 +197,10 @@ export async function crearCombatCard({
             .map(entry => `${foundry.utils.escapeHTML(entry.name)} +${entry.damage}`)
             .join("<br>")}<br>Total @armas: <strong>${cardContext.breakdown.weapons.total}</strong></div>` : ""}
 
+          ${attributeAdjustments.length ? `<div class="mtrol-details"><strong>Pasivas sobre atributos:</strong><br>${attributeAdjustments
+            .map(entry => `${foundry.utils.escapeHTML(entry.attribute)}: ${entry.value} pasa a ${entry.adjusted}`)
+            .join("<br>")}</div>` : ""}
+
           ${modifierBreakdown.length ? `<div class="mtrol-details"><strong>Modifiers:</strong><br>${modifierBreakdown
             .map(entry => `${foundry.utils.escapeHTML(entry.label)} ${entry.value >= 0 ? "+" : ""}${entry.value}`)
             .join("<br>")}</div>` : ""}
@@ -206,5 +215,5 @@ export async function crearCombatCard({
         </div>
       </div>
     `
-  });
+  }, authority ? { mtrolAuthority: authority } : {});
 }

@@ -20,8 +20,8 @@ import {
 } from "../sheets/actors/personaje-sheet.js";
 
 import {
-  CompetenciaSheet
-} from "../sheets/items/competencia-sheet.js";
+  CompetenciaForgeSheet
+} from "../sheets/items/competencia-forge-sheet.js";
 
 import {
   ObjetoSheet
@@ -128,12 +128,15 @@ import { registerStateCommands } from "../runtime/state-commands.js";
 import { registerProgressionCommands } from "../runtime/progression-commands.js";
 import { registerActionCommands } from "../runtime/action-commands.js";
 import { registerOrbCommands } from "../runtime/orb-commands.js";
+import { registerEquipmentCommands } from "../runtime/equipment-commands.js";
 import { registerNarrativeCapabilityCommands } from "../runtime/narrative-capability-commands.js";
 import { mtrolRoll } from "../rolls/mtrol-rolls.js";
 import { authorityService } from "./authority-service.js";
 import { integrationObservability } from "./integration-observability.js";
 import { registerTradeRuntimeSetting } from "../trade/trade-runtime-repository.js";
+import { registerTradeRecoveryMenu } from "../trade/trade-gm-runtime.js";
 import { registerGroundCanvasLayer } from "../ground/ground-canvas-renderer.js";
+import { registerMtrolActionHud } from "../ui/hud.js";
 
 // =========================
 // INIT MTROL
@@ -210,9 +213,11 @@ export async function initMtrol() {
   // REGISTER ITEM SHEETS
   // =========================
 
+  // La Forja es el único editor de habilidades. La hoja anterior sigue en
+  // `competencia-sheet.js`, sin registrar, sólo para una reversión.
   ItemsCollection.registerSheet(
     "mtrol",
-    CompetenciaSheet,
+    CompetenciaForgeSheet,
     {
       types: ["competencia"],
       makeDefault: true
@@ -236,6 +241,7 @@ export async function initMtrol() {
     game.mtrol || {};
 
   registerTradeRuntimeSetting();
+  registerTradeRecoveryMenu();
 
   installMtrolLoggerApi();
 
@@ -279,10 +285,12 @@ export async function initMtrol() {
   registerProgressionCommands();
   registerActionCommands();
   registerOrbCommands();
+  registerEquipmentCommands();
   registerNarrativeCapabilityCommands();
   registerOppositionChatHandler();
   registerResolvedDamageChatHandler();
   registerMtrolPremiumRollCards();
+  registerMtrolActionHud();
 
   // =========================
   // PATCH TEMPORAL

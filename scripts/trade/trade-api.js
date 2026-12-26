@@ -4,6 +4,9 @@ import {
 
 import {
   getGMTradeMonitorViewAuthoritative,
+  getTradeRecoveryReport,
+  getTradeRecoveryView,
+  listTradeReviews,
   observeTradeSessionsAuthoritative
 } from "./trade-authority.js";
 
@@ -18,7 +21,7 @@ import {
 import { buildGMTradeMonitorView } from "./trade-gm-view-model.js";
 import { tradeAuditService } from "./trade-audit-service.js";
 import { isPrimaryActiveGM } from "../core/socket-requests.js";
-import { dispatchTradeCommandLocal } from "../runtime/trade-commands.js";
+import { dispatchTradeCommandLocal, dispatchTradeRecoveryLocal } from "../runtime/trade-commands.js";
 
 const clientSessions = new Map();
 const TERMINAL_SESSION_STATES = new Set(["CANCELLED", "COMPLETED", "INVALID"]);
@@ -204,6 +207,16 @@ export const tradeClientApi = {
       if (!game.user?.isGM) throw new Error("El historial de comercio es exclusivo para GM.");
       const { openTradeAuditHistory } = await import("./trade-gm-runtime.js");
       return openTradeAuditHistory();
+    },
+    // TRADE-GM-RECOVERY-01. Leer puede cualquier GM; actuar, sólo el Primary.
+    listReviews: () => listTradeReviews(),
+    getRecoveryView: sessionId => getTradeRecoveryView(sessionId),
+    getRecoveryReport: sessionId => getTradeRecoveryReport(sessionId),
+    recoverByGM: async payload => dispatchTradeRecoveryLocal(withOperationId(payload)),
+    openRecovery: async (sessionId = null) => {
+      if (!game.user?.isGM) throw new Error("La revisión de comercios es exclusiva para GM.");
+      const { openTradeRecovery } = await import("./trade-gm-runtime.js");
+      return openTradeRecovery(sessionId);
     }
 };
 

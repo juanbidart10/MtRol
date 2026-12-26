@@ -3,7 +3,7 @@ import { getCompetenciaRollFormula } from "../../combat/competencia-engine.js";
 import { calcularConsumoMP } from "../../combat/mp-engine.js";
 import { buildCompetenceLevelDisplay } from "../../items/competencia-presentation.js";
 import { formulaHasDharmaEligibleDice } from "../../rolls/dharma-engine.js";
-import { evaluateOppositionResponseEligibility } from "../../actions/opposition-policy.js";
+import { evaluateOppositionResponseEligibility, getUseResolution, USE_RESOLUTIONS } from "../../actions/opposition-policy.js";
 import { getAbilityRoleLabel } from "../../actions/ability-config.js";
 import { getActionGuard, getItemCooldownStatus } from "../../combat/turn-system.js";
 import {
@@ -178,16 +178,20 @@ export function prepareExecutableItemData(item, availableDharma, actor, fallback
   const levelDisplay = buildCompetenceLevelDisplay(item.system?.nivel);
   const cooldownStatus = getItemCooldownStatus(item);
   const actionGuard = getActionGuard(actor, item);
+  // Con `by-use` el uso se elige al ejecutar y la respuesta sugerida no limita: alcanza con que valga alguno.
+  const choosesUse = getUseResolution(item) === USE_RESOLUTIONS.BY_USE && actionGuard.opposition?.rulesVersion !== undefined;
   const oppositionEligibility = actionGuard.reactive
     ? evaluateOppositionResponseEligibility({
         pendingAction: actionGuard.opposition,
         actor,
         item,
-        selectedCapability: item.system?.responseCapability ?? null,
+        selectedCapability: choosesUse ? null : item.system?.responseCapability ?? null,
         mode: item.system?.responseMode ?? null,
         guard: actionGuard
       })
     : null;
+  const canRespond = oppositionEligibility?.valid !== false ||
+    (choosesUse && oppositionEligibility.reasonCode === "AMBIGUOUS_RESPONSE_CAPABILITY");
   const assignedSpecial = findSpecialAbilitySlotForItem(actor, item);
   const specialRouteAllowed = !assignedSpecial ||
     (assignedSpecial.unlocked && assignedSpecial.handler !== MTROL_ORB_CONTEXTUAL_HANDLER);
@@ -206,7 +210,7 @@ export function prepareExecutableItemData(item, availableDharma, actor, fallback
     mtrolCooldownAvailable: cooldownStatus.available,
     mtrolCooldownAvailableAtRound: cooldownStatus.availableAtRound,
     mtrolCooldownRoundsRemaining: cooldownStatus.roundsRemaining,
-    mtrolActionAvailable: actionGuard.allowed && specialRouteAllowed && cooldownStatus.available && oppositionEligibility?.valid !== false,
+    mtrolActionAvailable: actionGuard.allowed && specialRouteAllowed && cooldownStatus.available && canRespond,
     mtrolActionUnavailableReason: !cooldownStatus.available
       ? "En enfriamiento"
       : oppositionEligibility?.humanReason ?? actionGuard.reason ?? (
