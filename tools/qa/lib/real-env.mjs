@@ -247,8 +247,134 @@ function cdpCall(wsUrl, method, params, timeoutMs = 15000) {
   });
 }
 
+// PLAT-01B §7: sesión CDP persistente (eventos de consola y bindings de visibilidad). Sin dependencias:
+// WebSocket global de Node 22. send() resuelve por id; on() registra oyentes de eventos.
+// R6 (A-S1, R2.2 A1.3.2): el evento close del websocket se escucha desde la construcción y su estado se conserva
+// en todos los caminos (closeState). close() devuelve una promesa idempotente que nunca rechaza y resuelve con
+// closeState al llegar el evento close o al vencer confirmTimeoutMs. Errores tipados {kind} en send/evaluate.
+export function openCdpSession(wsUrl, { timeoutMs = 15000, confirmTimeoutMs = 5000, WebSocketImpl = globalThis.WebSocket } = {}) {
+  return new Promise((resolve, reject) => {
+    const closeState = { requested: false, requestedAt: null, closed: false, closedAt: null, code: null, reason: null, wasClean: null, kind: null };
+    const snapshot = () => ({ ...closeState });
+    const typed = (kind, message, original) => Object.assign(new Error(message), { kind }, original !== undefined ? { original } : {});
+    const pending = new Map();
+    const listeners = new Map();
+    let nextId = 1;
+    let opened = false;
+    let settled = false;
+    let closePromise = null;
+    let resolveClose = null;
+    let confirmTimer = null;
+    let ws = null;
+    const fail = error => { for (const p of pending.values()) { clearTimeout(p.timer); p.reject(error); } pending.clear(); };
+    const finishClose = () => {
+      if (!resolveClose) return;
+      clearTimeout(confirmTimer);
+      const done = resolveClose;
+      resolveClose = null;
+      done(snapshot());
+    };
+    const openFailed = error => {
+      clearTimeout(openTimer);
+      closeState.kind = "OPEN_FAILED";
+      error.closeState = snapshot();
+      if (!settled) { settled = true; reject(error); }
+    };
+    const session = {
+      get closeState() { return snapshot(); },
+      send(method, params = {}) {
+        if (closeState.requested || closeState.closed) return Promise.reject(typed("CLOSED", `CDP cerrado (${method})`));
+        const id = nextId++;
+        return new Promise((res, rej) => {
+          const timer = setTimeout(() => { pending.delete(id); rej(typed("TIMEOUT", `CDP timeout ${method}`)); }, timeoutMs);
+          pending.set(id, { resolve: res, reject: rej, timer, method });
+          try { ws.send(JSON.stringify({ id, method, params })); } catch (error) {
+            clearTimeout(timer);
+            pending.delete(id);
+            rej(typed("TRANSPORT", `CDP envío fallido (${method}): ${String(error?.message ?? error)}`, String(error?.message ?? error)));
+          }
+        });
+      },
+      on(event, fn) { listeners.set(event, [...(listeners.get(event) ?? []), fn]); },
+      async evaluate(expression) {
+        const r = await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+        if (r?.exceptionDetails) throw typed("PROTOCOL", r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "excepción");
+        return r?.result?.value;
+      },
+      // R7 (A-P1-01): close({confirmTimeoutMs}) acepta el presupuesto del escenario para esta confirmación.
+      close({ confirmTimeoutMs: closeBudgetMs } = {}) {
+        if (closePromise) return closePromise;
+        const budgetMs = Number.isFinite(closeBudgetMs) && closeBudgetMs > 0 ? closeBudgetMs : confirmTimeoutMs;
+        closePromise = new Promise(res => {
+          const already = closeState.closed;
+          closeState.requested = true;
+          closeState.requestedAt = Date.now();
+          if (already) { res(snapshot()); return; } // PREMATURE_DISCONNECT u OPEN_FAILED: el pedido no lo convierte en limpieza
+          resolveClose = res;
+          confirmTimer = setTimeout(() => { if (!closeState.closed) closeState.kind = "CLOSE_UNCONFIRMED"; finishClose(); }, budgetMs);
+          fail(typed("CLOSED", "CDP cerrado"));
+          try { ws.close(); } catch { /* el plazo de confirmación decide */ }
+        });
+        return closePromise;
+      }
+    };
+    const openTimer = setTimeout(() => {
+      openFailed(typed("TIMEOUT", "CDP timeout open"));
+      try { ws?.close(); } catch { /* */ }
+    }, timeoutMs);
+    try { ws = new WebSocketImpl(wsUrl); } catch (error) {
+      openFailed(typed("TRANSPORT", `CDP error open: ${String(error?.message ?? error)}`, String(error?.message ?? error)));
+      return;
+    }
+    ws.addEventListener("close", ev => {
+      closeState.closed = true;
+      closeState.closedAt = Date.now();
+      closeState.code = ev?.code ?? null;
+      closeState.reason = ev?.reason ?? null;
+      closeState.wasClean = ev?.wasClean ?? null;
+      if (!opened) { if (!settled) openFailed(typed("TRANSPORT", `CDP cerrado antes de abrir (code ${ev?.code ?? "?"})`)); }
+      else if (!closeState.requested) closeState.kind = "PREMATURE_DISCONNECT";
+      else if (closeState.kind !== "CLOSE_UNCONFIRMED") closeState.kind = "REQUESTED_CLOSE_CONFIRMED";
+      fail(typed("CLOSED", "CDP cerrado"));
+      finishClose();
+    });
+    ws.addEventListener("open", () => {
+      clearTimeout(openTimer);
+      if (settled) return;
+      opened = true;
+      settled = true;
+      resolve(session);
+    });
+    ws.addEventListener("message", ev => {
+      let msg;
+      try { msg = JSON.parse(String(ev.data)); } catch { return; }
+      if (msg.id !== undefined) {
+        const p = pending.get(msg.id);
+        if (!p) return;
+        pending.delete(msg.id);
+        clearTimeout(p.timer);
+        if (msg.error) p.reject(typed("PROTOCOL", msg.error.message)); else p.resolve(msg.result);
+      } else if (msg.method) {
+        for (const fn of listeners.get(msg.method) ?? []) { try { fn(msg.params ?? {}); } catch { /* oyente defectuoso: no rompe la sesión */ } }
+      }
+    });
+    ws.addEventListener("error", ev => {
+      const detail = String(ev?.message ?? ev?.error?.message ?? "");
+      if (!opened) { openFailed(typed("TRANSPORT", `CDP error open${detail ? `: ${detail}` : ""}`, detail || null)); return; }
+      fail(typed("TRANSPORT", `CDP error${detail ? `: ${detail}` : ""}`, detail || null));
+    });
+  });
+}
+
 function cdp() {
   const base = port => `http://127.0.0.1:${toInt(port)}`;
+  // Endpoint de navegador del puerto CDP (sólo loopback y el mismo puerto ya adoptado).
+  const browserWs = async port => {
+    const res = await fetch(`${base(port)}/json/version`, { signal: AbortSignal.timeout(5000) });
+    const ws = new URL((await res.json()).webSocketDebuggerUrl);
+    if (!["127.0.0.1", "localhost"].includes(ws.hostname) || Number(ws.port) !== toInt(port)) throw new Error("endpoint CDP de navegador no local");
+    return ws.href;
+  };
   return {
     async listTargets(port) {
       const res = await fetch(`${base(port)}/json/list`, { signal: AbortSignal.timeout(5000) });
@@ -263,7 +389,15 @@ function cdp() {
     async newTarget(port, url) {
       const res = await fetch(`${base(port)}/json/new?${encodeURIComponent(url)}`, { method: "PUT", signal: AbortSignal.timeout(5000) });
       return res.json();
-    }
+    },
+    openSession: ws => openCdpSession(ws),
+    // PLAT-01B (Q3): sólo para la pestaña about:blank propia del harness.
+    async createTarget(port, url) {
+      const r = await cdpCall(await browserWs(port), "Target.createTarget", { url, newWindow: false, background: false });
+      return { id: r.targetId };
+    },
+    activateTarget: async (port, id) => cdpCall(await browserWs(port), "Target.activateTarget", { targetId: id }),
+    closeTarget: async (port, id) => cdpCall(await browserWs(port), "Target.closeTarget", { targetId: id })
   };
 }
 

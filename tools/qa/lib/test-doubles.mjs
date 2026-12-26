@@ -155,6 +155,7 @@ export class FakeCdp {
   async evaluate(ws, expr) {
     const t = this._find(ws);
     this.evaluations.push({ id: t.id, expr });
+    if (this.handler) { const r = await this.handler(t, expr); if (r !== undefined) return r; }
     if (expr.includes("togglePause(false")) {
       this.unpauseCalls++;
       if (t.throwOnUnpause) throw new Error("transport closed");
@@ -166,6 +167,40 @@ export class FakeCdp {
   }
   async navigate(ws, url) { const t = this._find(ws); this.navigations.push({ id: t.id, url }); if (t.onNavigate) await t.onNavigate(t, url); else t.url = url; }
   async newTarget(port, url) { const t = this.tab(port, { url }); this.created.push({ port, url, id: t.id }); return t; }
+  // PLAT-01B: sesiones persistentes (eventos) y pestaña propia (Target.*).
+  async openSession(ws) {
+    const t = this._find(ws);
+    const s = { tab: t, listeners: new Map(), sent: [], closed: false, bindings: new Set() };
+    this.sessions ??= [];
+    this.sessions.push(s);
+    return {
+      send: async (method, params = {}) => {
+        if (s.closed) throw new Error("CDP cerrado");
+        s.sent.push({ method, params });
+        if (method === "Runtime.addBinding") s.bindings.add(params.name);
+        if (method === "Runtime.removeBinding") { if (this.failRemoveBinding) throw new Error("removeBinding falló"); s.bindings.delete(params.name); }
+        if (method === "Runtime.evaluate") return { result: { value: await this.evaluate(ws, params.expression) } };
+        return {};
+      },
+      on: (event, fn) => s.listeners.set(event, [...(s.listeners.get(event) ?? []), fn]),
+      evaluate: async expr => { if (s.closed) throw new Error("CDP cerrado"); return this.evaluate(ws, expr); },
+      close: () => { s.closed = true; }
+    };
+  }
+  emit(tab, event, params) {
+    for (const s of this.sessions ?? []) {
+      if (s.closed || s.tab !== tab) continue;
+      if (event === "Runtime.bindingCalled" && !s.bindings.has(params.name)) continue;
+      for (const fn of s.listeners.get(event) ?? []) fn(params);
+    }
+  }
+  async createTarget(port, url) { const t = this.tab(port, { url }); this.created.push({ port, url, id: t.id, own: true }); if (this.onCreateTarget) await this.onCreateTarget(t); return { id: t.id }; }
+  async activateTarget(port, id) { (this.activated ??= []).push({ port, id }); }
+  async closeTarget(port, id) {
+    (this.closed ??= []).push({ port, id });
+    this.tabs.set(port, (this.tabs.get(port) ?? []).filter(t => t.id !== id));
+    if (this.onCloseTarget) await this.onCloseTarget(port, id);
+  }
 }
 
 export function makeEnv() {
@@ -295,5 +330,124 @@ export function buildFixture() {
     }
     return { status: 404 };
   });
+  return fx;
+}
+
+// PLAT-01B — modelo de juego del escenario movement-r12 sobre buildFixture(). Simula lo que hacen los
+// clientes reales: preUpdate de P1 (validación + traza), procesamiento en el Primary (receipt, turnState)
+// y la vista por cliente. Los tests alteran `mv` y `mv.behavior[n]` para inyectar fallos.
+export const MV = { sceneId: "SCENE0000000001", actorId: "ACTOR0000000001", tokenId: "TOKEN0000000001", combatId: "COMBAT000000001", combatantId: "CMBT00000000001" };
+
+export function buildMovementFixture({ stepTimeoutMs = 2000 } = {}) {
+  const fx = buildFixture();
+  fx.config.profiles = fx.config.profiles.map(p => ({ ...p, name: p.name.toUpperCase() === "P1" ? "P1" : p.name }));
+  fx.config.scenarios = { movementR12: { originY: 800, stepTimeoutMs } };
+  fx.openAllBrowsers();
+  const { cdp, clock } = fx.env;
+  const p1Port = fx.config.profiles.find(p => p.name === "P1").cdpPort;
+  const profileOf = port => fx.config.profiles.find(p => p.cdpPort === port).name;
+  const mv = fx.mv = {
+    gridSize: 100, rect: { x: 0, y: 0, width: 2000, height: 2000 }, actors: 1, tokens: 1, combatants: 1,
+    token: { x: 800, y: 800 }, owners: [USERS.p1],
+    combat: { id: MV.combatId, round: 1, turn: 0, active: true, sceneId: MV.sceneId, current: MV.combatantId },
+    turnState: { baseMovementRemaining: 2, extraMovementRemaining: 0, movementSpent: 0 }, granted: null,
+    receipts: { "old-1": { transactionId: "old-1", command: "action.resolve", status: "completed" } },
+    nextTx: 1, moves: [], behavior: {}, view: {}, trace: {}, p1Visibility: "visible", afterMove: null,
+    blankOpen: false
+  };
+  const tokenUuid = `Scene.${MV.sceneId}.Token.${MV.tokenId}`;
+  fx.tokenUuid = tokenUuid;
+  const tabOf = name => (cdp.tabs.get(fx.config.profiles.find(p => p.name === name).cdpPort) ?? []).find(t => new URL(t.url).pathname === "/game");
+  const traceOut = (name, record) => {
+    const t = tabOf(name);
+    if (!t || mv.trace[t.id] !== true) return;
+    // Como traceMovement: timestamp ISO del cliente (reloj del doble) salvo que la sonda fije otro.
+    const full = { timestamp: new Date(clock.now()).toISOString(), ...record };
+    cdp.emit(t, "Runtime.consoleAPICalled", { type: "info", args: [{ type: "string", value: "[MTROL][MOVEMENT-TRACE]" }, { type: "string", value: JSON.stringify(full) }] });
+  };
+  fx.traceOut = traceOut;
+  // Receipt movement.commit extra con traza de la ruta indicada (sondas de duplicado tardío).
+  fx.addLinkedReceipt = (tx, route) => {
+    const common = { initiatingUserId: USERS.p1, userId: USERS.p1, tokenUuid, combatId: mv.combat.id, round: mv.combat.round, turn: mv.combat.turn };
+    traceOut(primaryName(), { ...common, ...route, distance: 1, stage: "MOVEMENT_SOCKET_RECEIVE", transactionId: tx, requestingUserId: USERS.p1 });
+    addReceipt(tx);
+  };
+  const primaryName = () => { const ids = [...fx.game.activeGMIds].sort((a, b) => a.localeCompare(b)); return Object.entries(USERS).find(([, id]) => id === ids[0])?.[0]; };
+  fx.setP1Visibility = state => { mv.p1Visibility = state; const t = tabOf("P1"); if (t) cdp.emit(t, "Runtime.bindingCalled", { name: "__plat01bVisibility", payload: state }); };
+  cdp.onCreateTarget = async t => { if (t.port === p1Port && t.url === "about:blank") { mv.blankOpen = true; if (!mv.noHide) fx.setP1Visibility("hidden"); } };
+  cdp.onCloseTarget = async port => { if (port === p1Port) { mv.blankOpen = false; fx.setP1Visibility("visible"); } };
+
+  const snapshot = name => {
+    const base = fx.snapFor(name === "P1" ? "p1" : name)();
+    const userId = base.userId;
+    const out = {
+      visibilityState: name === "P1" ? mv.p1Visibility : "visible", ready: true, userId, isGM: base.isGM, worldId: base.worldId,
+      activeGMIds: base.activeGMIds, primaryId: base.primaryId, paused: base.paused, viewedSceneId: base.sceneId,
+      scene: { id: MV.sceneId, gridSize: mv.gridSize, rect: { ...mv.rect } }, actorCount: mv.actors,
+      actor: mv.actors === 1 ? { id: MV.actorId, moverIsOwner: mv.owners.includes(USERS.p1) } : null,
+      tokenCount: mv.tokens,
+      token: mv.tokens === 1 ? { id: MV.tokenId, uuid: tokenUuid, sourceX: mv.token.x, sourceY: mv.token.y, preparedX: mv.token.x, preparedY: mv.token.y } : null,
+      cell: { x: mv.token.x + mv.gridSize, y: mv.token.y, occupied: false },
+      combat: mv.combat ? { id: mv.combat.id, sceneId: mv.combat.sceneId, active: mv.combat.active, round: mv.combat.round, turn: mv.combat.turn,
+        currentCombatantId: mv.combat.current, combatantCount: mv.combatants, combatantId: mv.combatants === 1 ? MV.combatantId : null,
+        turnState: { ...mv.turnState }, grantedMovement: mv.granted, receipts: Object.values(mv.receipts).map(r => ({ ...r })) } : null
+    };
+    const v = mv.view[name];
+    return v ? v(out) : out;
+  };
+  const addReceipt = (tx, status = "completed", command = "movement.commit") => { mv.receipts[tx] = { transactionId: tx, command, status }; };
+  const process = (n, x) => {
+    const b = mv.behavior[n] ?? {};
+    const remaining = mv.turnState.baseMovementRemaining + mv.turnState.extraMovementRemaining;
+    const accept = b.accept ?? remaining >= 1;
+    const common = { initiatingUserId: USERS.p1, userId: USERS.p1, tokenUuid, combatId: mv.combat.id, round: mv.combat.round, turn: mv.combat.turn };
+    if (!b.noTrace) traceOut("P1", { ...common, stage: "MOVEMENT_PREUPDATE_ENTER", originX: mv.token.x, originY: mv.token.y, destinationX: x, destinationY: mv.token.y });
+    if (!accept) {
+      if (!b.noTrace) traceOut("P1", { ...common, stage: "MOVEMENT_VALIDATE_RESULT", allowed: false, distance: 1, available: remaining, reason: "MOVEMENT_INSUFFICIENT" });
+      return;
+    }
+    const tx = b.txId ?? `movement:fake${mv.nextTx++}`;
+    const from = { ...mv.token };
+    const route = { originX: from.x, originY: from.y, destinationX: x, destinationY: from.y, distance: 1 };
+    if (!b.noTrace) traceOut("P1", { ...common, ...route, stage: "MOVEMENT_RESERVATION_CREATED", transactionId: tx });
+    if (!b.noTrace) traceOut(primaryName(), { ...common, ...route, stage: "MOVEMENT_SOCKET_RECEIVE", transactionId: tx, requestingUserId: USERS.p1 });
+    addReceipt(tx, b.status ?? "completed");
+    if (b.duplicate) {
+      const tx2 = `movement:dup${n}`;
+      traceOut(primaryName(), { ...common, ...route, stage: "MOVEMENT_SOCKET_RECEIVE", transactionId: tx2, requestingUserId: USERS.p1 });
+      addReceipt(tx2);
+    }
+    if (b.foreignPair) { addReceipt(`movement:alien${n}a`); addReceipt(`movement:alien${n}b`); }
+    mv.token = { x, y: from.y };
+    const ts = mv.turnState;
+    if (ts.baseMovementRemaining > 0) ts.baseMovementRemaining--; else ts.extraMovementRemaining--;
+    ts.movementSpent++;
+  };
+  cdp.handler = async (t, expr) => {
+    if (!new URL(t.url).pathname.startsWith("/game")) return undefined;
+    const name = profileOf(t.port);
+    if (expr.includes("__plat01bScenario")) return snapshot(name);
+    if (expr.includes("__plat01bTraceRead")) return t.id in mv.trace ? { had: true, value: mv.trace[t.id] } : { had: false };
+    if (expr.includes("__plat01bTraceOn")) { if (mv.throwAfterTraceOn) { mv.trace[t.id] = true; throw new Error("sin ACK"); } const prev = t.id in mv.trace ? { had: true, value: mv.trace[t.id] } : { had: false }; mv.trace[t.id] = true; return prev; }
+    if (expr.includes("__plat01bTraceRestore") && mv.failRestore) throw new Error("restore falló");
+    if (expr.includes("__plat01bTraceRestore")) { const p = JSON.parse(/__plat01bTraceRestore = (\{.*?\});/.exec(expr)[1]); if (p.had) mv.trace[t.id] = p.value; else delete mv.trace[t.id]; return true; }
+    if (expr.includes("__plat01bVisOn")) { mv.visListener = true; return name === "P1" ? mv.p1Visibility : "visible"; }
+    if (expr.includes("__plat01bBindingProbe")) { cdp.emit(t, "Runtime.bindingCalled", { name: "__plat01bVisibility", payload: "__plat01bProbe__" }); return true; }
+    if (expr.includes("__plat01bVisState")) return { handler: mv.visListener === true };
+    if (expr.includes("__plat01bVisOff")) { mv.visListener = false; return true; }
+    if (expr.includes("__plat01bMove")) {
+      const x = JSON.parse(/__plat01bMove = (\{.*?\});/.exec(expr)[1]).x;
+      const n = mv.moves.length;
+      mv.moves.push({ profile: name, x });
+      const b = mv.behavior[n] ?? {};
+      if (b.throwOnCall) throw new Error("transport closed");
+      if (b.advanceMs) clock.t += b.advanceMs;
+      if (b.delayMs) { const at = clock.now() + b.delayMs; let done = false; clock.onTick(async now => { if (!done && now >= at) { done = true; process(n, x); } }); }
+      else process(n, x);
+      if (mv.afterMove) await mv.afterMove(n);
+      return { called: true, updated: true };
+    }
+    return undefined;
+  };
   return fx;
 }
