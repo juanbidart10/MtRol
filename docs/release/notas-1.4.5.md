@@ -28,6 +28,7 @@ El **GM principal** es el GM que el sistema usa para guardar los resultados. Si 
 - 🆕 **Respuestas interrumpidas con decisión del GM.** Si una defensa, esquiva o contraataque se corta a mitad de camino, la tarjeta de la oposición muestra qué se sabe (si se cobró el MP, si hubo tirada) y le da al GM las opciones que corresponden: continuar, autorizar una nueva tirada, cancelar o confirmar un cobro dudoso. Nada se repite ni se devuelve solo.
 - 🔧 **El turno pasa en el combate correcto.** Al cancelar un daño o una oposición, o al renunciar al movimiento de la Esquiva, avanza el turno del combate de esa acción, aunque el GM principal esté mirando otro. Si todavía queda movimiento pendiente, el turno espera.
 - 🔧 **Activar otro combate ya no reinicia el turno** del que estaba en curso.
+- 🔧 **Una oposición vieja ya no pasa un turno ajeno.** Al vencer una oposición ya resuelta, o al cerrar tarde una Esquiva después de que el GM pasó el turno a mano, se podía adelantar el turno siguiente del atacante. Ahora solo se cierra el turno que todavía la estaba esperando.
 - 🔧 **Defenderse mientras el GM principal mira otro combate** ya no deja la oposición trabada: el MP se cobra una vez y la respuesta se resuelve.
 - 🔧 **Habilidades con modalidades en combate.** Las habilidades con más de una modalidad (por ejemplo, Meditar) fallaban al usarse en combate. Ahora funcionan, y al responder se respeta la modalidad que elegiste.
 - 🛡️ **Una cancelación solo se informa como hecha cuando quedó guardada.**
@@ -263,6 +264,12 @@ Si algo no se ve bien en el HUD, la ficha sigue ofreciendo las mismas acciones.
 - **Cuándo:** al abrir esas ventanas. Es solo visual.
 - **Cómo prevenirlo:** no se puede evitar en esta versión.
 - **Qué hace el GM:** usar la ventana normalmente; el comercio no se ve afectado.
+
+### Ventana de comercio cerrada antes de terminar
+- **Qué puede pasar:** si uno de los dos jugadores cierra su ventana, el botón de comercio de la ficha no la vuelve a abrir: intenta un comercio nuevo y avisa que uno de los personajes ya está en un comercio activo.
+- **Cuándo:** al cerrar la ventana con el comercio todavía abierto. Recargar la página tampoco la recupera: si el intercambio todavía no empezó a ejecutarse, el comercio se cancela al desconectarse.
+- **Cómo prevenirlo:** dejar la ventana abierta hasta terminar o cancelar el comercio.
+- **Qué hace el GM:** pedirle al otro jugador que acepte la solicitud o, si ya la aceptó, que cambie algo de su oferta: la ventana vuelve a aparecer. También se puede cancelar y empezar de nuevo: lo hace el otro jugador desde su ventana o el GM desde «Supervisión de Comercio».
 
 ### Despertares y modalidades sin controles propios
 - **Qué puede pasar:** la ficha puede mostrar una pasiva de Despertar como «Asignada» aunque no esté activa. La Forja no permite crear ni editar modalidades. Una modalidad propia que no use oposición puede rechazarse antes de tirar.

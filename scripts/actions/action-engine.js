@@ -435,7 +435,8 @@ async function cleanupExpiredPendingActions() {
         const sourceActor = await fromUuid(pendingAction.sourceActorUuid);
         if (sourceActor) await completeResolvedTurnAction(sourceActor, {
           resolutionId: pendingAction.id,
-          completionId: `opposition-expired:${pendingAction.id}`
+          completionId: `opposition-expired:${pendingAction.id}`,
+          requirePendingResolution: true
         }, { combat: getRuntimeCombat(pendingAction.combatId) });
       } catch (error) {
         logger.error("OPPOSITION", "expired opposition could not close turn", {
@@ -2719,7 +2720,9 @@ export async function completeReactionMovementAuthoritative(
   if (sourceActor) {
     await boundary("turn:complete-resolved-action", () => completeResolvedTurnAction(sourceActor, {
       resolutionId: pendingAction.id,
-      completionId: `reaction-movement:${pendingAction.id}`
+      completionId: `reaction-movement:${pendingAction.id}`,
+      // TURN-EXPIRED-01: si el turno ya cambió (p. ej. el GM lo pasó a mano), no se toca otro.
+      requirePendingResolution: true
     }, { combat: getRuntimeCombat(pendingAction.combatId) }));
   }
   return { pendingAction, movement: foundry.utils.deepClone(movement) };
