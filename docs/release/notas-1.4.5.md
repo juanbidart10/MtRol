@@ -86,7 +86,7 @@ Con dos combates activos a la vez quedan dos casos sin corregir. Están explicad
 
 **Qué se puede poner en una ranura**
 
-Ataques, habilidades especiales, hechizos, competencias, consumibles, atributos y tres utilidades: Preparar, Quemar Dharma y Finalizar turno. Se arrastran desde el panel de ajustes del HUD (el engranaje) o desde la ficha. En modo ajustes también podés moverlas de lugar o quitarlas.
+Ataques, habilidades especiales, hechizos, competencias, consumibles, atributos y tres utilidades: Preparar, Quemar Dharma y Finalizar turno. Se arrastran desde el panel de ajustes del HUD (el engranaje). Los consumibles también se pueden arrastrar desde el inventario de la ficha. En modo ajustes también podés moverlas de lugar o quitarlas.
 
 **Atajos de teclado**
 
