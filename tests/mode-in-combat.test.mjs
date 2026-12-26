@@ -133,7 +133,11 @@ test("una respuesta ya declarada conserva su modalidad y no se vuelve a pregunta
 });
 
 test("Meditar no ofrece sus modalidades al responder", async t => {
-  const f = await response(t, { effect: "mpRecovery", executionModes: [] });
-  await f.answer([15], "RECOVER_MP");
-  assert.deepEqual([warnings, asked, f.persisted().status, mpOf(f.defender)], [[], 0, "resolved", 5]);
+  // El modelo guarda sus dos modalidades al cargar la habilidad; una lista vacía es el dato anterior a eso.
+  const stored = [mode({ modeId: "RECOVER_MP", label: "Recuperar MP" }), mode({ modeId: "ASTRAL_PROJECTION", label: "Proyección astral" })];
+  for (const executionModes of [[], stored]) {
+    const f = await response(t, { effect: "mpRecovery", executionModes });
+    await f.answer([15], "RECOVER_MP");
+    assert.deepEqual([warnings, asked, f.persisted().status, mpOf(f.defender)], [[], 0, "resolved", 5]);
+  }
 });
