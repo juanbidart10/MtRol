@@ -44,6 +44,8 @@ Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json
   - Queda sin acción disponible, porque cerrarla liberaría reservas sin evidencia.
 - **Qué hacer**: exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia. No editar receipts, reservas ni sesiones. Reponer un objeto a mano no cierra el comercio.
 - **Cómo evitarlos**: no recargar ni desconectar al GM principal mientras se completa un comercio.
+- Si le quitás todos los usos a una habilidad, la Forja muestra el que corresponde a su tipo: una de ataque conserva Ataque. Las de Utilidad piden elegir al menos uno.
+- Algunas ventanas de comercio muestran botones vacíos en la barra de título y un historial apretado; no afecta el funcionamiento.
 - Escape en el HUD también abre el menú de Foundry, porque el HUD no le quita la tecla.
 - Con clics muy rápidos en el HUD (unos 6 por segundo) puede perderse alguna activación.
 - Dice So Nice: el render simultáneo en cadenas críticas no está certificado visualmente. El funcionamiento sí está verificado.
