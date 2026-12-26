@@ -230,3 +230,22 @@ test("TURN-EXPIRED-01 · el pedido al Primary GM transmite requirePendingResolut
   const source = await readFile(new URL("../scripts/combat/turn-system.js", import.meta.url), "utf8");
   assert.match(source, /requestPrimaryGM\("mtrolCompleteTurnAction", \{[^}]*requirePendingResolution: options\.requirePendingResolution === true/);
 });
+
+test("TURN-EXPIRED-01 · cerrar una Esquiva tardía no avanza un turno posterior del atacante", async t => {
+  const { actions, combat, openOpposition, runtime, state, turn, users } = await import("./helpers/opposition-response-fixture.mjs");
+  const previousCombat = game.combat;
+  t.after(() => { game.combat = previousCombat; });
+  game.combat = combat;
+  const f = await openOpposition(t);
+  state.rolls = [20];
+  await f.respond("r1", { item: f.dodge });
+  assert.equal(runtime().pendingActions[f.id].reactionMovement?.status, "available");
+  // El GM pasa el turno a mano; vuelve a ser del atacante en la ronda siguiente y ya actuó.
+  combat.round = 2;
+  await turn.startCombatantTurnAuthoritative(f.combatant, turn.getTurnContext(combat));
+  Object.assign(f.combatant.flags.mtrol.turnState, { actionConsumed: true, baseMovementRemaining: 0, extraMovementRemaining: 0 });
+  const before = combat.nextTurnCalls;
+  await actions.completeReactionMovementAuthoritative(f.id, { requestingUserId: users.gm.id });
+  assert.equal(runtime().pendingActions[f.id].reactionMovement?.status, "skipped");
+  assert.equal(combat.nextTurnCalls, before, "no se adelanta el turno nuevo del atacante");
+});
