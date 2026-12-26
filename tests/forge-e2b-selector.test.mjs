@@ -179,7 +179,8 @@ test("respuesta: la ficha habilita la habilidad cuando falta elegir el uso, sin 
     const f = await openOpposition(t, { attackSystem: { ...BY_USE, ...attack }, counterSystem: { ...BY_USE, ...system } });
     assert.equal(button(f), "habilitado", label);
   }
-  const none = await openOpposition(t, { attackSystem: { ...BY_USE, allowedResponses: ["COUNTERATTACK"] }, counterSystem: { ...BY_USE, capabilities: ["DEFENSE", "DODGE", "REACTION"] } });
+  const none = await openOpposition(t, { attackSystem: { ...BY_USE, allowedResponses: ["COUNTERATTACK"] }, counterSystem: { ...BY_USE, capabilities: three } });
+  none.counter.system.capabilities = ["DEFENSE", "DODGE", "REACTION"];
   assert.notEqual(button(none), "habilitado", "ningún uso vale");
   const legacy = await respondWith(t, { useResolution: "legacy", capabilities: three });
   assert.match(button(legacy), /preset/, "una habilidad anterior sin respuesta sugerida sigue sin poder responder");
