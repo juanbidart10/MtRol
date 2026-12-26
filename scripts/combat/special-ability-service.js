@@ -132,6 +132,24 @@ export function validateSpecialAbilityExecution(actor, item, { slot, mode = null
   return state;
 }
 
+/**
+ * Contexto de Habilidad Especial de una ejecución, o `null` si es común. La
+ * modalidad elegida viaja en el mismo contexto sin slot: sólo con slot es una
+ * Habilidad Especial. Sin slot, una bloqueada o contextual se rechaza.
+ */
+export function resolveSpecialAbilityContext(actor, item, specialContext) {
+  if ((specialContext?.slot ?? null) !== null) {
+    validateSpecialAbilityExecution(actor, item, specialContext);
+    return specialContext;
+  }
+  const assigned = findSpecialAbilitySlotForItem(actor, item);
+  if (assigned?.locked) throw new Error(`${assigned.label} está bloqueada.`);
+  if (assigned?.handler === MTROL_ORB_CONTEXTUAL_HANDLER) {
+    throw new Error(`${item.name} debe ejecutarse desde su slot de Habilidad Especial.`);
+  }
+  return null;
+}
+
 export function buildSpecialAbilitySlotView(actor, slot, {
   getCooldownStatus = () => ({ available: true, availableAtRound: null, roundsRemaining: 0 }),
   getActionGuard = () => ({ allowed: true, reason: null }),

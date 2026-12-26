@@ -87,7 +87,11 @@ import {
   RESPONSE_ACTIVATION_COMMAND,
   responseAttemptError
 } from "./response-attempt.js";
-import { findSpecialAbilitySlotForItem, validateSpecialAbilityExecution } from "../combat/special-ability-service.js";
+import {
+  findSpecialAbilitySlotForItem,
+  resolveSpecialAbilityContext,
+  validateSpecialAbilityExecution
+} from "../combat/special-ability-service.js";
 
 import {
   logger
@@ -1695,8 +1699,8 @@ async function applyDefenseRollAuthoritative({
 
   const formulaValidation = validateCanonicalFormula(defenseItem.system?.formula || defenseItem.system?.formulaTirada, { label: "formula" });
   if (!formulaValidation.valid) throw new Error(formulaValidation.errors.join(" "));
-  if (specialContext?.slot) validateSpecialAbilityExecution(actor, defenseItem, specialContext);
-  else if (findSpecialAbilitySlotForItem(actor, defenseItem)?.locked) throw new Error("La habilidad especial está bloqueada.");
+  // La misma comprobación que hace el cierre del uso, antes de registrar el intento, cobrar o tirar.
+  resolveSpecialAbilityContext(actor, defenseItem, specialContext);
   // The caller cannot disable the canonical activation cost.
   const paidCost = authorized?.paid
     ? getReceiptFromRuntime(runtimeRepository.read(getRuntimeCombat(pendingAction.combatId)), authorized.costTransactionId)?.result

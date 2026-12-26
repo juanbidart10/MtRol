@@ -39,9 +39,7 @@ import {
 } from "../core/socket-requests.js";
 
 import {
-  findSpecialAbilitySlotForItem,
-  MTROL_ORB_CONTEXTUAL_HANDLER,
-  validateSpecialAbilityExecution
+  resolveSpecialAbilityContext
 } from "./special-ability-service.js";
 
 import {
@@ -845,21 +843,10 @@ async function finalizeTurnUseAuthoritative({
   const item = actor.items?.get?.(itemId) ?? null;
   if (!item) throw new Error("No se encontró la acción usada.");
 
-  // La modalidad elegida viaja en este mismo contexto sin slot: sólo con slot es una Habilidad Especial.
-  const slotContext = (specialContext?.slot ?? null) === null ? null : specialContext;
-  let kindOverride = null;
-  if (slotContext) {
-    validateSpecialAbilityExecution(actor, item, slotContext);
-    kindOverride = slotContext.mode === "movement"
-      ? "movement"
-      : slotContext.mode === "attack" ? "offensive" : null;
-  } else {
-    const assignedSpecial = findSpecialAbilitySlotForItem(actor, item);
-    if (assignedSpecial?.locked) throw new Error(`${assignedSpecial.label} está bloqueada.`);
-    if (assignedSpecial?.handler === MTROL_ORB_CONTEXTUAL_HANDLER) {
-      throw new Error(`${item.name} debe ejecutarse desde su slot de Habilidad Especial.`);
-    }
-  }
+  const slotContext = resolveSpecialAbilityContext(actor, item, specialContext);
+  let kindOverride = slotContext?.mode === "movement"
+    ? "movement"
+    : slotContext?.mode === "attack" ? "offensive" : null;
 
   const use = actionUse?.use ?? getContextualUse(kindOverride);
   const ownUse = resolveActionUse({ item, use, useResolution });
