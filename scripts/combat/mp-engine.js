@@ -251,7 +251,8 @@ export async function aplicarConsumoMPAuthoritative(payload = {}, {
   requestingUserId = game.user?.id,
   trustedActor = null,
   trustedItem = null,
-  authority = null
+  authority = null,
+  combat = null
 } = {}) {
   if (!game.user?.isGM) {
     throw new Error("Solo un GM puede consumir MP autoritativamente.");
@@ -271,7 +272,8 @@ export async function aplicarConsumoMPAuthoritative(payload = {}, {
     transactionId: payload.transactionId,
     origin: "mp-cost",
     tracksWrites: true,
-    authority
+    authority,
+    combat
   }, async (canonicalActor, { beforeWrite }) => {
     const canonicalConsumption = calcularConsumoMP(canonicalActor, item);
     if (!canonicalConsumption.exito) {
@@ -313,7 +315,7 @@ export async function aplicarConsumoMPAuthoritative(payload = {}, {
   });
 }
 
-export async function aplicarConsumoMP(actor, consumoMP, { item = null, authority = null } = {}) {
+export async function aplicarConsumoMP(actor, consumoMP, { item = null, authority = null, combat = null } = {}) {
   if (!actor || !consumoMP?.exito) return null;
 
   const payload = {
@@ -327,7 +329,8 @@ export async function aplicarConsumoMP(actor, consumoMP, { item = null, authorit
       requestingUserId: game.user.id,
       trustedActor: actor,
       trustedItem: item ?? consumoMP._trustedItem ?? null,
-      authority
+      authority,
+      combat
     });
   }
 
