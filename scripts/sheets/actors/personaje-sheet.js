@@ -1381,6 +1381,9 @@ export class PersonajeSheet extends ActorSheet {
       button.setAttribute?.("aria-pressed", "false");
       button.disabled = !hasDharma || !eligible;
     });
+    // Un redibujado reinicia las preparaciones, salvo la de la tirada en curso.
+    const inFlight = this._mtrolDharmaInFlight;
+    if (inFlight?.context) this._updatePreparedDharmaState(inFlight.key, inFlight.context);
   }
 
   _getDharmaActionControl(event) {
@@ -1464,6 +1467,8 @@ export class PersonajeSheet extends ActorSheet {
     } else {
       this._mtrolPreparedDharmaSpends.delete(actionKey);
     }
+    // Quitar o cambiar el Dharma durante la ejecución también vale para ella.
+    if (this._mtrolDharmaInFlight?.key === actionKey) this._mtrolDharmaInFlight.context = context;
 
     const controls =
       this._mtrolDharmaRoot?.find?.(".mtrol-dharma-action");
@@ -2288,10 +2293,17 @@ export class PersonajeSheet extends ActorSheet {
 
   async _onCompetenciaRoll(event) {
     if (this._mtrolCompetenciaExecution) return this._mtrolCompetenciaExecution;
+    this._mtrolDharmaInFlight = {
+      key: this._preparedDharmaKey(this._getDharmaActionControl(event)),
+      context: this._getPreparedDharmaSpend(event)
+    };
     const operation = this._dispatchCompetenciaRoll(event);
     this._mtrolCompetenciaExecution = operation;
     try { return await operation; }
-    finally { this._mtrolCompetenciaExecution = null; }
+    finally {
+      this._mtrolCompetenciaExecution = null;
+      this._mtrolDharmaInFlight = null;
+    }
   }
 
   async _dispatchCompetenciaRoll(event) {
