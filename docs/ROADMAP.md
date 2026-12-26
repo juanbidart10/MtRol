@@ -42,6 +42,12 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | --- | --- | --- |
 | TRADE-LIM-01 | Permitir que termine o se revierta un comercio en RECOVERY_REQUIRED con un Item completo sin entregar | Cambia la autorización de borrado del ledger. Riesgo CRÍTICO: contrato y revisión preventiva antes de implementar |
 | TRADE-LIM-02 | Dar una salida con evidencia al comercio cuyo inicio se cortó | Hoy el inicio son dos escrituras. Definir qué prueba que no se movió nada antes de liberar. Conviene resolverlo junto con TRADE-LIM-01 |
+| LEDGER-AUTH-01 (#24) | Ámbito del Primary en todas las escrituras del ledger + opción B | Bloqueante de la 1.5.0 (decisión de Dirección). Conflicto con #41/#45: reconciliar antes de su QA |
+| ST-H1 (#21) | Fidelidad de Trade (reconstrucción compartida, id determinista) | Sin PASS vigente; conflicto con `trade-transfer-service.js` |
+| HUD-CLICK-01 | Clics muy rápidos en el HUD (~6/s) pierden activaciones sin aviso | Visto en Foundry (UAT #39). Decisión de Dirección: documentar o corregir |
+| HUD-ESC-01 | Escape en el HUD también abre el menú de Foundry (la tecla no se consume) | Por diseño en 1.4.5 (T15/T15d) |
+| ORB-RESP-01 | Respuesta con habilidad del Orbe sin slot desde un cliente manipulado cobra MP y queda en recovery-required | Preexistente: falta el chequeo orb-contextual en `attachDefenseRollAuthoritative` |
+| TRADE-VIS-01 | Ventanas de Trade: botones de barra de título vacíos (Supervisión, historial), historial aplastado, códigos cortados a 428 px | Visual, sin efecto funcional |
 
 Detalle en `docs/STATUS.md`. Ninguna solución puede cerrar o liberar reservas sin evidencia (DEC-GMR-01).
 
