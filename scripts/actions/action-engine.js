@@ -149,6 +149,41 @@ function getRuntimeCombat(combatId = null) {
   return runtimeRepository.resolveCombat(combatId ?? game.combat?.id ?? null);
 }
 
+/**
+ * Combat dueño de la oposición, aunque el GM mire otro o su memoria esté vacía.
+ * Una copia dentro de un Combat que no es el suyo (p. ej. duplicado) no cuenta;
+ * con más de un dueño posible no se elige.
+ */
+function findPendingActionCombat(pendingActionId) {
+  const combats = new Set([...(game.combats?.values?.() ?? []), ...(game.combat ? [game.combat] : [])]);
+  const owners = Array.from(combats).filter(combat => {
+    try {
+      const persisted = runtimeRepository.read(combat)?.pendingActions?.[pendingActionId];
+      return Boolean(persisted) && (persisted.combatId ?? combat.id) === combat.id;
+    } catch (error) {
+      logger.warn("OPPOSITION", "combat runtime unreadable while locating opposition", {
+        combatId: combat.id, pendingActionId, reasonCode: "RUNTIME_UNREADABLE", error: error.message
+      });
+      return false;
+    }
+  });
+  if (owners.length > 1) {
+    throw responseAttemptError("La oposición figura en más de un combate; requiere revisión del GM.", "PENDING_ACTION_AMBIGUOUS");
+  }
+  return owners[0] ?? null;
+}
+
+/** Se exige antes de abrir un recibo: sin dueño no hay Combat donde escribir. */
+function assertReactionMovementOwned(pendingActionId) {
+  const combat = findPendingActionCombat(pendingActionId);
+  if (!combat) throw responseAttemptError("El movimiento reactivo ya no está disponible.", "NO_PENDING_ACTION");
+  return combat;
+}
+
+function getPendingActionCombatId(pendingActionId) {
+  return findPendingActionCombat(pendingActionId)?.id ?? game.combat?.id ?? null;
+}
+
 async function dispatchLocalOppositionCommand(
   command,
   transactionId,
@@ -401,7 +436,7 @@ async function cleanupExpiredPendingActions() {
         if (sourceActor) await completeResolvedTurnAction(sourceActor, {
           resolutionId: pendingAction.id,
           completionId: `opposition-expired:${pendingAction.id}`
-        });
+        }, { combat: getRuntimeCombat(pendingAction.combatId) });
       } catch (error) {
         logger.error("OPPOSITION", "expired opposition could not close turn", {
           pendingActionId: pendingAction.id,
@@ -1411,10 +1446,10 @@ async function assertResponseGate(pending, request, { exceptAttemptId = null, au
 }
 
 function assertPendingActionCancellable(pendingActionId, requestingUserId) {
-  const pending = pendingActions.get(pendingActionId);
-  const runtime = pending ? runtimeRepository.read(getRuntimeCombat(pending.combatId)) : null;
-  const persisted = runtime?.pendingActions?.[pendingActionId];
-  if (!persisted) return;
+  const combat = findPendingActionCombat(pendingActionId);
+  if (!combat) throw responseAttemptError("La oposición ya no existe; no hay nada que cancelar.", "NO_PENDING_ACTION");
+  const runtime = runtimeRepository.read(combat);
+  const persisted = runtime.pendingActions[pendingActionId];
   const primaryDecides = isPrimaryActiveGM() && requestingUserId === game.user?.id;
   if (getOpenResponseAttempt(persisted, runtime) || (getAuthorizedResponseAttempt(persisted) && !primaryDecides)) {
     throw responseAttemptError("Hay una respuesta iniciada: sólo el Primary GM puede cerrar esta oposición.", "RESPONSE_ATTEMPT_OPEN");
@@ -2054,7 +2089,7 @@ async function completeOppositionTurn(pendingAction) {
         await completeResolvedTurnAction(sourceActor, {
           resolutionId: pendingAction.id,
           completionId: `opposition:${pendingAction.id}`
-        });
+        }, { combat: getRuntimeCombat(pendingAction.combatId) });
       } catch (error) {
         logger.error("TURN", "turn advance after opposition failed", { error });
       }
@@ -2464,7 +2499,7 @@ export async function decideResponseAttemptAuthoritative(pendingActionId, {
     const source = pending.sourceActorUuid ? await fromUuid(pending.sourceActorUuid) : null;
     if (source) await closeDecidedTurn(() => completeResolvedTurnAction(source, {
       resolutionId: pending.id, completionId: `opposition-cancelled:${pending.id}`
-    }));
+    }, { combat: getRuntimeCombat(pending.combatId) }));
   } else if (applied.decision.outcome === "confirmed") {
     await closeDecidedTurn(() => completeOppositionTurn(pending));
   }
@@ -2526,7 +2561,9 @@ export async function clearPendingActionAuthoritative(
     throw new Error("Solo el GM autoritativo puede limpiar acciones pendientes.");
   }
 
-  await ensurePendingActionCache();
+  const owner = findPendingActionCombat(pendingActionId);
+  if (!owner) return false;
+  await ensurePendingActionCache(owner.id);
   const pendingAction =
     pendingActions.get(pendingActionId);
 
@@ -2576,7 +2613,7 @@ export async function clearPendingActionAuthoritative(
     await completeResolvedTurnAction(sourceActor, {
       resolutionId: pendingAction.id,
       completionId: `opposition-cancelled:${pendingAction.id}`
-    });
+    }, { combat: getRuntimeCombat(pendingAction.combatId) });
   }
 
   return true;
@@ -2588,7 +2625,7 @@ export async function clearPendingAction(pendingActionId, reason = "cancelled") 
     const result = await dispatchLocalOppositionCommand(
       "opposition.cancel",
       transactionId,
-      { pendingActionId, reason, transactionId, combatId: game.combat?.id ?? null }
+      { pendingActionId, reason, transactionId, combatId: getPendingActionCombatId(pendingActionId) }
     );
     if (result?.pendingAction) receivePendingActionSync(result.pendingAction);
     return true;
@@ -2636,7 +2673,7 @@ export async function completeReactionMovementAuthoritative(
   if (!game.user?.isGM) {
     throw new Error("Sólo el GM autoritativo puede cerrar el movimiento reactivo.");
   }
-  await ensurePendingActionCache();
+  await ensurePendingActionCache(assertReactionMovementOwned(pendingActionId).id);
   const pendingAction = pendingActions.get(pendingActionId);
   const movement = pendingAction?.reactionMovement;
   if (!pendingAction || pendingAction.status !== "resolved" || movement?.status !== "available") {
@@ -2681,7 +2718,7 @@ export async function completeReactionMovementAuthoritative(
     await boundary("turn:complete-resolved-action", () => completeResolvedTurnAction(sourceActor, {
       resolutionId: pendingAction.id,
       completionId: `reaction-movement:${pendingAction.id}`
-    }));
+    }, { combat: getRuntimeCombat(pendingAction.combatId) }));
   }
   return { pendingAction, movement: foundry.utils.deepClone(movement) };
 }
@@ -2700,7 +2737,7 @@ export async function completeReactionMovement(pendingActionId, options = {}) {
         cost: options.cost ?? 0,
         reason: options.reason ?? "skipped",
         transactionId,
-        combatId: game.combat?.id ?? null
+        combatId: getPendingActionCombatId(pendingActionId)
       }
     );
     if (result?.pendingAction) receivePendingActionSync(result.pendingAction);
@@ -2883,7 +2920,7 @@ async function clearPendingActionAuthoritativeFacade(pendingActionId, options = 
       pendingActionId,
       reason: options.reason ?? "cancelled",
       transactionId,
-      combatId: options.combatId ?? game.combat?.id ?? null
+      combatId: options.combatId ?? getPendingActionCombatId(pendingActionId)
     },
     options.requestingUserId ?? game.user?.id ?? null
   );
@@ -2904,7 +2941,7 @@ async function completeReactionMovementAuthoritativeFacade(pendingActionId, opti
       cost: options.cost ?? 0,
       reason: options.reason ?? "skipped",
       transactionId,
-      combatId: options.combatId ?? game.combat?.id ?? null
+      combatId: options.combatId ?? getPendingActionCombatId(pendingActionId)
     },
     options.requestingUserId ?? game.user?.id ?? null
   );
@@ -2971,6 +3008,7 @@ configureActionDamageDependencies({
 
 configureOppositionActionOperations({
   assertPendingActionCancellable,
+  assertReactionMovementOwned,
   assertResponseGate: (pendingActionId, request) => assertResponseGate(getPendingAction(pendingActionId), request),
   attachDefenseRollAuthoritative,
   clearPendingActionAuthoritative,
@@ -2979,6 +3017,7 @@ configureOppositionActionOperations({
   decideResponseAttemptAuthoritative,
   declareOppositionResponseAuthoritative,
   getPendingAction,
+  getPendingActionCombatId,
   requestPendingActionsForActor,
   resolvePendingActionAuthoritative,
   serializePendingAction
