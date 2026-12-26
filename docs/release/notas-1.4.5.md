@@ -266,10 +266,10 @@ Si algo no se ve bien en el HUD, la ficha sigue ofreciendo las mismas acciones.
 - **Qué hace el GM:** usar la ventana normalmente; el comercio no se ve afectado.
 
 ### Ventana de comercio cerrada antes de terminar
-- **Qué puede pasar:** si quien pidió el comercio cierra su ventana, el botón de comercio de la ficha no la vuelve a abrir: intenta un comercio nuevo y avisa que uno de los personajes ya está en un comercio activo.
-- **Cuándo:** al cerrar la ventana con el comercio todavía abierto. Recargar la página tampoco la recupera: el comercio se cancela al desconectarse.
+- **Qué puede pasar:** si uno de los dos jugadores cierra su ventana, el botón de comercio de la ficha no la vuelve a abrir: intenta un comercio nuevo y avisa que uno de los personajes ya está en un comercio activo.
+- **Cuándo:** al cerrar la ventana con el comercio todavía abierto. Recargar la página tampoco la recupera: si el intercambio todavía no empezó a ejecutarse, el comercio se cancela al desconectarse.
 - **Cómo prevenirlo:** dejar la ventana abierta hasta terminar o cancelar el comercio.
-- **Qué hace el GM:** pedirle al otro jugador que cambie algo de su oferta: la ventana vuelve a aparecer. También puede cancelar el comercio desde la suya y empezarlo de nuevo.
+- **Qué hace el GM:** pedirle al otro jugador que acepte la solicitud o, si ya la aceptó, que cambie algo de su oferta: la ventana vuelve a aparecer. También se puede cancelar y empezar de nuevo: lo hace el otro jugador desde su ventana o el GM desde «Supervisión de Comercio».
 
 ### Despertares y modalidades sin controles propios
 - **Qué puede pasar:** la ficha puede mostrar una pasiva de Despertar como «Asignada» aunque no esté activa. La Forja no permite crear ni editar modalidades. Una modalidad propia que no use oposición puede rechazarse antes de tirar.
