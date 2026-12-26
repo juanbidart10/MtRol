@@ -37,5 +37,13 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | PLAT-03 | Guardrail de ownership: test que compara archivos tocados por rama contra el brief/AGENTS.md | 2 | Reutiliza tests de guardrails |
 | PLAT-04 | Guardrail de documentación: STATUS con SHAs existentes, handoffs con bloque incremental válido | 2 | Estático, bajo riesgo |
 
+## Pendiente para la versión siguiente a la 1.4.5
+| ID | Tarea | Notas |
+| --- | --- | --- |
+| TRADE-LIM-01 | Permitir que termine o se revierta un comercio en RECOVERY_REQUIRED con un Item completo sin entregar | Cambia la autorización de borrado del ledger. Riesgo CRÍTICO: contrato y revisión preventiva antes de implementar |
+| TRADE-LIM-02 | Dar una salida con evidencia al comercio cuyo inicio se cortó | Hoy el inicio son dos escrituras. Definir qué prueba que no se movió nada antes de liberar. Conviene resolverlo junto con TRADE-LIM-01 |
+
+Detalle en `docs/STATUS.md`. Ninguna solución puede cerrar o liberar reservas sin evidencia (DEC-GMR-01).
+
 ## Deuda registrada
 Ver tabla en `docs/STATUS.md`.
