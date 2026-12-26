@@ -92,7 +92,10 @@ export async function runActorResourceTransaction(
   const normalized = normalizeTransaction(actor, transaction);
 
   return withActorResourceLock(normalized.actorUuid, async () => {
-    const scope = game.combat ? { combat: game.combat, actor } : { actor };
+    // Quien paga por una oposición indica su Combat: el recibo se busca ahí, aunque
+    // el Primary GM tenga otro a la vista.
+    const combat = transaction.combat ?? game.combat;
+    const scope = combat ? { combat, actor } : { actor };
     const persisted = transactionCoordinator.get(scope, normalized.transactionId);
     if (persisted?.command && persisted.command !== `resource.${normalized.origin}`) {
       throw new Error("El transactionId ya fue utilizado por otra operación.");
