@@ -46,8 +46,18 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | ST-H1 (#21) | Fidelidad de Trade (reconstrucción compartida, id determinista) | Sin PASS vigente; conflicto con `trade-transfer-service.js` |
 | HUD-CLICK-01 | Clics muy rápidos en el HUD (~6/s) pierden activaciones sin aviso | Visto en Foundry (UAT #39). Decisión de Dirección: documentar o corregir |
 | HUD-ESC-01 | Escape en el HUD también abre el menú de Foundry (la tecla no se consume) | Por diseño en 1.4.5 (T15/T15d) |
-| ORB-RESP-01 | Respuesta con habilidad del Orbe sin slot desde un cliente manipulado cobra MP y queda en recovery-required | Preexistente: falta el chequeo orb-contextual en `attachDefenseRollAuthoritative` |
+| ORB-RESP-01 | Respuesta: corregida en #66. Queda iniciar una acción del Orbe con slot 0 o vacío desde un cliente manipulado: cobra MP propio antes del rechazo | P2 preexistente; MASTER propone 1.4.6, decisión de Dirección pendiente |
 | TRADE-VIS-01 | Ventanas de Trade: botones de barra de título vacíos (Supervisión, historial), historial aplastado, códigos cortados a 428 px | Visual, sin efecto funcional |
+| COMBAT-2X-01 | Dos combates activos con el GM principal en el otro: respuesta en enfriamiento aceptada; contraataque de un defensor en turno allá abre un ataque nuevo | Documentado en 1.4.5 (decisión de Dirección 26/12); corregir en próxima versión |
+| OPP-CANCEL-P2 | Cancelación fallida o sin permiso deja recibo failed con id fijo; clearPendingAction acepta una oposición resuelta (sólo por API) | P2 preexistentes (revisión de #67 R2); MASTER propone 1.4.6, decisión de Dirección pendiente |
+| GM-PANEL-VIS-01 | Con el panel del GM abierto y 4 combatientes, la lista de turnos desaparece y no se alcanzan los controles de abajo | Visto en Foundry, parece previo a #68, sin comparar con develop |
+
+## v1.4.6 — Renovación de interfaz (fuera de 1.4.5, no iniciada)
+- HUD reajustable entre 50 % y 130 %: control de escala en la configuración, vista previa y persistencia.
+- Rediseño completo de la interfaz interna.
+- Traducción integral al español.
+- Unificación visual.
+- Simplificación de las interfaces del GM.
 
 Detalle en `docs/STATUS.md`. Ninguna solución puede cerrar o liberar reservas sin evidencia (DEC-GMR-01).
 

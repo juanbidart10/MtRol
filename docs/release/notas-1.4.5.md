@@ -33,6 +33,11 @@ Versión pública anterior: 1.4.3 (`main` 49fc8a9). Versión del paquete propues
 - Movimiento en combate: una sola operación por movimiento, con el costo validado sobre la posición guardada.
 - Las escrituras de equipamiento, daño y recuperación pasan por el GM principal, con recuperación automática al cambiar de GM.
 - Daño y maná: una operación interrumpida por un timeout o una reconexión se reconcilia con su identidad estable en lugar de aplicarse dos veces; si el resultado no se puede confirmar, queda para revisión del GM.
+- LANZAR DAÑO se retira de una tarjeta ya mostrada cuando el daño deja de estar disponible (#65).
+- Responder con una habilidad del Orbe sin un slot válido se rechaza antes de cobrar o tirar (#66).
+- Cancelar un daño o una oposición, o renunciar a la Esquiva, pasa el turno del combate al que pertenece la acción aunque el GM principal mire otro, una sola vez; si la cancelación falla no se informa como hecha ni se escriben recibos en otro combate (#67).
+- Defenderse mientras el GM principal mira otro combate ya no cobra el MP y deja la oposición trabada en revisión (#69).
+- El panel de combate del GM empieza cerrado y conserva abierto o cerrado entre turnos y rondas, por combate; al recargar vuelve cerrado (#68).
 
 ## Límites conocidos
 - **TRADE-LIM-01**: si un comercio queda en revisión con la entrega de un objeto completo sin terminar, no se puede cerrar desde la ventana de comercios en revisión.
@@ -49,6 +54,10 @@ Versión pública anterior: 1.4.3 (`main` 49fc8a9). Versión del paquete propues
 - Algunas ventanas de comercio muestran botones vacíos en la barra de título y un historial apretado; no afecta el funcionamiento.
 - Escape en el HUD también abre el menú de Foundry, porque el HUD no le quita la tecla.
 - Con clics muy rápidos en el HUD (unos 6 por segundo) puede perderse alguna activación.
+- **Dos combates activos**: si el GM principal pasa a otro combate, conviene que vuelva al de la oposición antes de que el defensor responda. Mientras mira el otro:
+  - una habilidad en enfriamiento se puede usar para responder, y ese uso queda anotado en el combate que mira el GM;
+  - si el defensor también está en turno en ese otro combate, un contraataque puede abrir allí un ataque nuevo, con su costo de MP y su acción, y la oposición original sigue esperando.
+  Quedan para una próxima versión (decisión de Dirección del 26/12: en la 1.4.5 se corrige sólo la defensa trabada).
 - Dice So Nice: el render simultáneo en cadenas críticas no está certificado visualmente. El funcionamiento sí está verificado.
 - Soltar un objeto al suelo (ya en 1.4.3): certificación parcial.
 
@@ -58,3 +67,4 @@ Versión pública anterior: 1.4.3 (`main` 49fc8a9). Versión del paquete propues
 ## Fuera de esta versión
 - Pickup nuevo, stacks, interacción de atributos con el entorno y reposición en el suelo (1.5.0).
 - LEDGER-AUTH-01 (#24) y ST-H1 (#21).
+- 1.4.6, renovación de interfaz: HUD reajustable entre 50 % y 130 % con control en la configuración, vista previa y persistencia; rediseño de la interfaz interna; traducción integral al español; unificación visual; interfaces del GM más simples.
