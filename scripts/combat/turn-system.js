@@ -1054,12 +1054,14 @@ async function completeResolvedTurnActionAuthoritative({
 // `internal` ({ authority, combat, keepMarkIfSent }) es del cierre por daño y
 // nunca viaja por socket: con autoridad, la operación ya corre en el Primary GM.
 export async function completeResolvedTurnAction(actor, options = {}, internal = {}) {
-  if (!actor || !activeCombat(internal.combat ?? game.combat)) return null;
+  // `combat: null`: el combate de la acción ya no existe; nunca se usa otro.
+  const combat = internal.combat === undefined ? game.combat : internal.combat;
+  if (!actor || !activeCombat(combat)) return null;
   if (internal.authority) {
     return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options }, internal);
   }
   if (game.user?.isGM && isPrimaryActiveGM()) {
-    return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options });
+    return completeResolvedTurnActionAuthoritative({ actorUuid: actor.uuid, ...options }, { combat });
   }
   const response = await requestPrimaryGM("mtrolCompleteTurnAction", {
     actorUuid: actor.uuid,
