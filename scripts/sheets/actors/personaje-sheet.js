@@ -2297,10 +2297,11 @@ export class PersonajeSheet extends ActorSheet {
     }
 
     const executionModes = getCompetenceExecutionModes(item);
-    // Al responder sólo valen las modalidades guardadas en la habilidad, y la ya declarada no se vuelve a elegir.
+    // Al responder sólo valen las modalidades propias de la habilidad (no las de Meditar), y la ya declarada no se vuelve a elegir.
     const declaredResponse = turnGuard.reactive ? turnGuard.opposition?.responseDeclaration ?? null : null;
     const keepsDeclared = declaredResponse?.itemId === item.id;
-    const canChooseMode = !turnGuard.reactive || (!keepsDeclared && Array.from(item.system?.executionModes ?? []).length > 0);
+    const canChooseMode = !turnGuard.reactive || (!keepsDeclared && Array.from(item.system?.executionModes ?? [])
+      .some(({ modeId }) => !Object.values(COMPETENCE_MODE_IDS).includes(modeId)));
     let responseMode = (keepsDeclared ? declaredResponse.mode : item.system?.responseMode) ?? null;
     if (executionModes.length > 0 && !actionMode && canChooseMode) {
       const selectedMode = await selectCompetenceExecutionMode(item);
