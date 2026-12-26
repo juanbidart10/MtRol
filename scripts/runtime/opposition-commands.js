@@ -17,6 +17,7 @@ let actionOperations = null;
 export function configureOppositionActionOperations(operations = {}) {
   const required = [
     "assertPendingActionCancellable",
+    "assertReactionMovementOwned",
     "assertResponseGate",
     "attachDefenseRollAuthoritative",
     "clearPendingActionAuthoritative",
@@ -68,6 +69,11 @@ export function registerOppositionCommands() {
   const validateCancellation = (payload, context) => {
     assertUserExists(payload, context);
     actions().assertPendingActionCancellable(payload.pendingActionId, context.requestingUserId);
+  };
+
+  const validateReactionMovement = (payload, context) => {
+    assertUserExists(payload, context);
+    actions().assertReactionMovementOwned(payload.pendingActionId);
   };
 
   commandRegistry.register("opposition.create", async (payload, context, envelope) => {
@@ -198,7 +204,7 @@ export function registerOppositionCommands() {
       pendingAction: actions().serializePendingAction(result.pendingAction),
       movement: result.movement
     };
-  }, { validate: assertUserExists, receiptTarget: ownCombat });
+  }, { validate: validateReactionMovement, receiptTarget: ownCombat });
 
   return commandRegistry;
 }

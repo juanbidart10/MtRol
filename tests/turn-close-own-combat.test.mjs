@@ -177,3 +177,53 @@ test("si la cancelación no llega a persistir, no queda un recibo completado", a
   assert.notEqual(receiptOf(`opposition.cancel:${f.id}`)?.status, "completed");
   assert.equal(combat.nextTurnCalls, 0);
 });
+
+/** Cierre de la Esquiva por la ruta del GM, por el socket de un jugador y por la operación autoritativa directa. */
+const completeReactionVia = {
+  GM: id => actions.completeReactionMovement(id),
+  socket: id => dispatchOppositionSocketCommand({ action: "mtrolCompleteReactionMovement", requestId: "q1",
+    transactionId: `opposition.reaction-complete:${id}`, combatId: game.combat.id, requestingUserId: users.defender.id,
+    payload: { pendingActionId: id, transactionId: `opposition.reaction-complete:${id}` } }),
+  directa: id => actions.completeReactionMovementAuthoritative(id)
+};
+
+for (const [via, complete] of Object.entries(completeReactionVia)) {
+  test(`cerrar una Esquiva sin Combat propietario (${via}) se rechaza sin escrituras ni recibos`, async t => {
+    const f = await openOpposition(t);
+    const before = structuredClone(runtime());
+    const other = lookAtOther(t);
+    for (const cold of [false, true]) {
+      if (cold) reload();
+      await assert.rejects(Promise.resolve().then(() => complete("missing")), /ya no está disponible/i);
+    }
+    assert.deepEqual(other.writes, []);
+    assert.equal(other.flags.mtrol, undefined, "el Combat visible no recibe runtime");
+    assert.deepEqual(runtime(), before);
+    assert.equal(f.persisted().status, "waiting-defense");
+  });
+}
+
+test("cancelar directamente una oposición sin Combat propietario no escribe en el visible", async t => {
+  await openOpposition(t);
+  const other = lookAtOther(t);
+  reload();
+  assert.equal(await actions.clearPendingActionAuthoritative("missing"), false);
+  assert.deepEqual(other.writes, []);
+});
+
+test("cerrar una Esquiva con dos dueños posibles se rechaza sin escrituras", async t => {
+  const f = await openOpposition(t);
+  state.rolls = [20];
+  await f.respond("r1", { item: f.dodge });
+  spendTurn(f);
+  const other = lookAtOther(t);
+  other.flags.mtrol = { runtime: structuredClone(runtime()) };
+  other.flags.mtrol.runtime.pendingActions[f.id].combatId = other.id;
+  const before = structuredClone(runtime());
+  reload();
+  for (const complete of Object.values(completeReactionVia)) {
+    await assert.rejects(Promise.resolve().then(() => complete(f.id)), /más de un combate/i);
+  }
+  assert.deepEqual(runtime(), before);
+  assert.deepEqual([combat.nextTurnCalls, other.nextTurnCalls, other.writes.length], [0, 0, 0]);
+});
