@@ -1,6 +1,6 @@
 # MtRol 1.4.5 — Notas de versión (BORRADOR, no publicado)
 
-Desde 1.4.3 (`main` 49fc8a9). Este documento no cambia la versión: `system.json` sigue en 1.4.3 hasta que Dirección autorice el cambio. Candidato: develop c8c924b (incluye #61, #62 y #63).
+Versión pública anterior: 1.4.3 (`main` 49fc8a9). Versión del paquete propuesto: 1.4.5 (`system.json` de este PR; GO de Dirección del 2026-12-26 para el cambio de versión, no para publicar). Base funcional: develop `c8c924b` (código de juego; incluye #61, #62 y #63). El SHA de distribución todavía no existe: será el commit del que se construya `mtrol.zip`, después de integrar este PR y los que Dirección apruebe. Publicar (main, tag, release) necesita un GO aparte de Juan o Bauti.
 
 ## Novedades
 - **HUD Astrolabio**: barra flotante con las acciones del personaje.
