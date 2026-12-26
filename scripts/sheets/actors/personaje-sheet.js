@@ -2300,6 +2300,12 @@ export class PersonajeSheet extends ActorSheet {
     if (executionModes.length > 0 && !actionMode) {
       const selectedMode = await selectCompetenceExecutionMode(item);
       if (!selectedMode) return false;
+      // Sin oposición, la hoja sólo sabe terminar las modalidades de Meditar: se rechaza antes de tirar o cobrar.
+      if (!turnGuard.reactive && !Object.values(COMPETENCE_MODE_IDS).includes(selectedMode.modeId) &&
+          !getActionDefinitionFromItem(item, { declaredMode: selectedMode.modeId }).requiresOpposition) {
+        ui.notifications.warn(`La modalidad ${selectedMode.label} de ${item.name} todavía no puede usarse sin oposición.`);
+        return false;
+      }
       const executionModeIntent = await prepareCompetenceModeIntent(actor, item, selectedMode);
       actionMode = selectedMode.modeId;
       specialContext = { ...(specialContext ?? {}), executionModeIntent };
