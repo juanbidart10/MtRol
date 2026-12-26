@@ -1,6 +1,6 @@
 # MtRol — Estado
 
-Actualizado: 2026-12-14 (Ola 0 y Ola 1 cerradas; Ola 2: PLAT-01A integrado) · Rama de integración: `develop` · Última estable: v1.4.3 (`49fc8a9`, `main`)
+Actualizado: 2026-12-26 (v1.4.5: congelamiento de funcionalidades, candidato en preparación) · Rama de integración: `develop` · Última estable: v1.4.3 (`49fc8a9`, `main`)
 
 ## Baseline de tests
 | Fecha | Ref | Tests | Pass | Fail | Skip |
@@ -12,8 +12,16 @@ Actualizado: 2026-12-14 (Ola 0 y Ola 1 cerradas; Ola 2: PLAT-01A integrado) · R
 | 2026-12-09 | composición certificada `fce9f8f` (QA Gate 1 + R12_RUNTIME_PASS) | 1880 | 1879 | 0 | 1 |
 | 2026-12-09 | `develop` 196159e (PR #5 + #6 + #7 integrados, **baseline Ola 1**; árbol funcional idéntico a `fce9f8f`, sólo difieren docs de PR #7) | 1880 | 1879 | 0 | 1 |
 | 2026-12-14 | `develop` d325e25 (PR #9 PLAT-01A integrado; CI 49225218026 success; +94 tests `plat01a-*`) | 1974 | 1973 | 0 | 1 |
+| 2026-12-26 | `develop` cb18f5a (candidato 1.4.5 c8c924b + PR #12 harness PLAT-01B; CI `npm test` success) | 3413 | 3412 | 0 | 1 |
 
 Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere dos sesiones Foundry reales (replicación de documentos y SocketInterface). Se cubre en validación runtime, no en node.
+
+## v1.4.5 — candidato (2026-12-26)
+- Congelamiento de funcionalidades (V145-RELEASE-CLOSURE-01). Código de juego del candidato: develop `c8c924b` (CI verde). `cb18f5a` agrega sólo el harness PLAT-01B (`tools/qa`, tests, docs), fuera del paquete.
+- Integrado desde `32e657d` (revisión de Claude, no PASS de Codex; auditoría final de Codex pendiente): #57/#29 HUD F2, #51 LANZAR DAÑO tras recarga, #52 arrastrar habilidad, #55 turno al ver otro combate, #41 Trade R7, #59 clic en ranuras, #60 test D02, #39 HUD F3 + Dharma, #58 Dharma de la hoja al redibujar, #45 comercios en revisión (GM), #61 E2b uso desde la ficha, #62 V2 usos en el HUD, #63 modalidades en combate.
+- PLAT-01B R12: Gate 1 PASS y Gate 2 PASS de Codex (PR #12, comentario 8086771155; harness `41a3597`, deploy `32e657d`). Integrado en `cb18f5a`. Pendiente: regresión corta de movimiento sobre el candidato (cambió `turn-system.js`).
+- Foundry real (instancia aislada): HUD #39 5/5 (06aef4b + Escape 9/9 en 936c241); Forja #61–#63 9/9 en `b854f30` (= árbol de `c8c924b`); Trade U2–U6 PASS en bf764a5 (dos corridas); U1 con desvío aceptable, no PASS pleno: reconfirmar un comercio retenido se rechaza (saldos y reservas correctos) pero guarda la hora del intento (U1(c), aceptado por Dirección como excepción documentada el 2026-12-26, ver TRADE-U1C); U4 pasa por el criterio de Dirección; GM-REC-01/02 PASS en c3db0c7.
+- Versión: `system.json` sigue en 1.4.3 (PR #64, cambio pendiente de GO de Dirección). Notas: `docs/release/notas-1.4.5.md`.
 
 ## Ola 2 — PLAT-01A integrado (2026-12-14)
 - Harness de preflight y control del entorno QA (`tools/qa/plat01a.mjs`; uso en `docs/runtime/plat01a-usage.md`). Contrato R5 `ee8a6a1` (PREVENTIVE_QA_PASS).
@@ -44,8 +52,9 @@ Aceptados por Dirección (2026-12-25): la 1.4.5 sale con estos dos casos documen
 | --- | --- | --- | --- |
 | TRADE-LIM-01 | Un comercio pasa a RECOVERY_REQUIRED con la entrega de un Item completo sin terminar | Los objetos pueden quedar a medio entregar: el destinatario ya recibió y el origen no se descontó (en la prueba, 10 pociones en el origen y 3 en el destino) | El ledger sólo autoriza borrar un Item completo con la reserva en COMMITTING. No pueden terminarlo el pase automático ni la ventana «Comercios en revisión» (GMR-R3) |
 | TRADE-LIM-02 | El GM principal se corta, recarga o es relevado justo entre reservar los objetos e iniciar el intercambio (U1) | No se movió ningún objeto. La sesión sigue READY o PAUSED, con las reservas en COMMITTING | No hay registro de ejecución que pruebe el resultado, y cerrarla liberaría reservas sin evidencia. La ventana la muestra sin acción |
+| TRADE-U1C | Se reconfirma un comercio retenido (U1(c)) | El rechazo es correcto: no cambian objetos, reservas, oferta ni estado de la sesión, y no se crea recibo de ejecución, mensaje ni historial | Sí cambian fechas (`confirmedAt`, `updatedAt`), el aviso, la revisión del registro y se agregan recibos de operación/comando en `failed` (unos 3 KB por intento nuevo; repetir el mismo operationId no escribe). Aceptado por Dirección como excepción documentada (2026-12-26) |
 
-**Qué hacer si aparece.** Exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia (`docs/briefs/wave4-trade-gm-recovery-01.md`, §7). No editar receipts, reservas ni sesiones. Reponer un objeto a mano no cierra el comercio. **Para evitarlo:** no recargar ni desconectar al GM principal mientras se completa un comercio.
+**Qué hacer si aparece.** Exportar el informe desde «Comercios en revisión» y seguir el protocolo de contingencia (`docs/briefs/wave4-trade-gm-recovery-01.md`, §7). No editar receipts, reservas ni sesiones. En estos dos casos (TRADE-LIM-01/02), reponer un objeto a mano no cierra el comercio. **Para evitarlo:** no recargar ni desconectar al GM principal mientras se completa un comercio. Riesgo residual registrado por Codex: una escritura ya enviada por un GM relevado no tiene fencing (no se observó en las corridas).
 
 ## Módulos
 | Área | Estado |
