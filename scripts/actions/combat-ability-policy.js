@@ -155,16 +155,15 @@ export function appendModifiersToFormula(formula, modifiers = []) {
 export function findTechnicallyCompatibleResponses(targetActor, actionDefinition) {
   return Array.from(targetActor?.items ?? []).filter(item =>
     getUseResolution(item) === USE_RESOLUTIONS.BY_USE
-      ? hasExecutableResponseUse(item, targetActor, actionDefinition)
+      ? listExecutableResponseUses({ item, actor: targetActor, actionDefinition, mode: item.system.responseMode ?? null }).length > 0
       : evaluateOppositionResponsePolicy({ actionDefinition, actor: targetActor, item }).valid
   );
 }
 
-// Un contraataque sin fórmula normal se rechazaría al declararlo.
-function hasExecutableResponseUse(item, actor, actionDefinition) {
-  const mode = item.system.responseMode ?? null;
+/** Usos con los que se puede responder. Un contraataque sin fórmula normal se rechazaría al declararlo. */
+export function listExecutableResponseUses({ item, actor, actionDefinition, mode = null }) {
   return listValidResponseUses({ actionDefinition, actor, item, mode })
-    .some(use => use !== "COUNTERATTACK" || resolveDamageFormula(item, mode).formula !== "");
+    .filter(use => use !== "COUNTERATTACK" || resolveDamageFormula(item, mode).formula !== "");
 }
 
 export function assertCanonicalOffensiveConfiguration({ item, targetActor, definition, declaredMode = null, strictMode = false }) {

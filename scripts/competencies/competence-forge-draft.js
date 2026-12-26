@@ -14,8 +14,7 @@ const integer = (label, limits) => Object.freeze({ type: "integer", label, ...li
 const number = (label, limits) => Object.freeze({ type: "number", label, ...limits });
 const RECORD_LIST = Object.freeze({ type: "list", element: "object" });
 
-// Campos que la Forja puede cambiar. `useResolution` sigue siendo desconocido:
-// activar la consecuencia por uso necesita el selector de E2b.
+// Campos que la Forja puede cambiar.
 export const COMPETENCE_FORGE_FIELDS = Object.freeze({
   name: TEXT,
   img: TEXT,
@@ -28,6 +27,7 @@ export const COMPETENCE_FORGE_FIELDS = Object.freeze({
   "system.actionType": TEXT,
   "system.actionIdentity": NULLABLE_TEXT,
   "system.capabilities": TEXT_LIST,
+  "system.useResolution": TEXT,
   "system.actionDomain": NULLABLE_TEXT,
   "system.responseDomain": NULLABLE_TEXT,
   "system.allowedResponses": TEXT_LIST,

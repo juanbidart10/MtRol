@@ -3,7 +3,13 @@
 // Traduce cada control de la pantalla al campo guardado y recuerda el valor que
 // se veía al empezar a editarlo. No escribe ni consulta el DOM: la autoridad
 // compara, valida y guarda.
-import { getOppositionActionDefinition, isReactiveUse, OPPOSITION_CAPABILITIES } from "../../actions/opposition-policy.js";
+import {
+  getOppositionActionDefinition,
+  getUseResolution,
+  isReactiveUse,
+  OPPOSITION_CAPABILITIES,
+  USE_RESOLUTIONS
+} from "../../actions/opposition-policy.js";
 import {
   COMPETENCE_FORGE_FIELDS,
   describeInvalidForgeValue,
@@ -11,7 +17,7 @@ import {
   isValidForgeValue,
   normalizeForgeValue
 } from "../../competencies/competence-forge-draft.js";
-import { validateCompetenceForgeResult } from "../../competencies/competence-forge-save-service.js";
+import { newUseErrors, validateCompetenceForgeResult } from "../../competencies/competence-forge-save-service.js";
 import { projectForgeDraft } from "./competencia-forge-view-model.js";
 
 const USE_PREFIX = "mtrolCapability.";
@@ -98,18 +104,28 @@ export class CompetenceForgeSession {
       return this.setField("system.allowedResponses", toggle(allowedResponses, name.slice(RESPONSE_PREFIX.length), checked === true));
     }
     if (!Object.hasOwn(COMPETENCE_FORGE_FIELDS, name)) return false;
-    return this.setField(name, parseControlValue(name, { value, checked }));
+    this.setField(name, parseControlValue(name, { value, checked }));
+    if (name === "system.useResolution") this.#dropUnusableMovement();
+    return true;
   }
 
   #toggleUse(use, enabled) {
-    if (!Object.hasOwn(OPPOSITION_CAPABILITIES, use) || use === OPPOSITION_CAPABILITIES.MOVEMENT) return false;
     const { projected } = this;
+    if (!Object.hasOwn(OPPOSITION_CAPABILITIES, use)) return false;
+    if (use === OPPOSITION_CAPABILITIES.MOVEMENT && getUseResolution(projected) !== USE_RESOLUTIONS.BY_USE) return false;
     this.setField("system.capabilities", withReaction(
       toggle(getOppositionActionDefinition(projected).capabilities, use, enabled)
     ));
     // Quitar el uso elegido como respuesta deja la preferencia sin efecto.
     if (!enabled && projected.system.responseCapability === use) this.setField("system.responseCapability", null);
     return true;
+  }
+
+  // Con consecuencia única el control se bloquea: un Movimiento recién agregado no se podría quitar.
+  #dropUnusableMovement() {
+    const { draft } = this;
+    if (newUseErrors(this.#item, draft).length === 0) return;
+    this.setField("system.capabilities", toggle(draft["system.capabilities"], OPPOSITION_CAPABILITIES.MOVEMENT, false));
   }
 
   /** Descarta los campos indicados, o todo el borrador. */
@@ -133,6 +149,6 @@ export class CompetenceForgeSession {
   validate() {
     const invalid = [...this.#edits].filter(([field, { draft }]) => !isValidForgeValue(field, normalizeForgeValue(field, draft)));
     if (invalid.length) return invalid.map(([field]) => describeInvalidForgeValue(field));
-    return validateCompetenceForgeResult(this.projected);
+    return [...newUseErrors(this.#item, this.draft), ...validateCompetenceForgeResult(this.projected)];
   }
 }

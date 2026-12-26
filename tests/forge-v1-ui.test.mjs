@@ -191,3 +191,16 @@ test("accesibilidad: controles con etiqueta, tipo de botón y estado anunciado",
   assert.match(template, /aria-live="polite"/);
   assert.match(css, /:focus-visible/);
 });
+
+test("E2b: según el uso, las fórmulas de daño siguen a los usos que dañan y Movimiento se puede elegir", () => {
+  const view = system => build(item({ useResolution: "by-use", ...system }), { editable: true });
+  const locked = system => { const v = view(system); return [v.damage.disabled, v.counterDamageDisabled]; };
+  assert.deepEqual(locked({ capabilities: ["COUNTERATTACK", "REACTION"], resolutionResult: "utility" }), [false, false], "Contraataque siempre daña");
+  assert.deepEqual(locked({ capabilities: ["OFFENSIVE"], resolutionResult: "damage" }), [false, false]);
+  assert.deepEqual(locked({ capabilities: ["OFFENSIVE", "DODGE", "REACTION"], resolutionResult: "utility" }), [true, true]);
+  assert.deepEqual(locked({ capabilities: ["MOVEMENT"], resolutionResult: "damage" }), [true, true]);
+  assert.equal(view({}).uses[0].options[1].disabled, false);
+  const rule = advancedFields(view({})).find(field => field.name === "system.useResolution");
+  assert.deepEqual(rule.options.map(option => [option.value, option.selected === true]), [["legacy", false], ["by-use", true]]);
+  assert.equal(advancedFields(build(item())).find(field => field.name === "system.useResolution").options[0].selected, true, "sin valor, consecuencia única");
+});
