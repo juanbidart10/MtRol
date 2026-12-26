@@ -1002,7 +1002,8 @@ export async function finalizeResolvedCompetenciaUse(actor, item, resolution, {
 async function completeResolvedTurnActionAuthoritative({
   actorUuid,
   resolutionId = null,
-  completionId = null
+  completionId = null,
+  requirePendingResolution = false
 } = {}, {
   requestingUserId = game.user?.id,
   combat = game.combat,
@@ -1021,6 +1022,16 @@ async function completeResolvedTurnActionAuthoritative({
   if (!isCurrentState(context, context.combatant, state)) {
     throw new Error("El estado del turno todavía se está sincronizando.");
   }
+  const pending = getTurnResolutionState(context.combatant);
+  const pendingIds = Array.isArray(pending?.ids)
+    ? pending.ids.map(String)
+    : pending?.id ? [String(pending.id)] : [];
+  // TURN-EXPIRED-01: un cierre tardío (oposición vencida) sólo vale si el turno actual
+  // sigue esperando esa misma resolución; si no, el turno es otro y no se toca.
+  if (requirePendingResolution === true &&
+      !(pending?.pending && resolutionId && pendingIds.includes(String(resolutionId)))) {
+    return { advanced: false, duplicate: true, reason: "resolution-not-pending" };
+  }
   if (!state.actionConsumed) throw new Error("La acción todavía no fue consumida.");
   if (getGrantedMovement(null, context)) {
     return { advanced: false, duplicate: false, pending: true, reason: "granted-movement-pending" };
@@ -1028,10 +1039,6 @@ async function completeResolvedTurnActionAuthoritative({
   if (movementRemaining(state) > 0) {
     return { advanced: false, duplicate: false, pending: true, reason: "turn-movement-pending" };
   }
-  const pending = getTurnResolutionState(context.combatant);
-  const pendingIds = Array.isArray(pending?.ids)
-    ? pending.ids.map(String)
-    : pending?.id ? [String(pending.id)] : [];
   if (pending?.pending && !resolutionId) throw new Error("La resolución de la acción todavía está pendiente.");
   if (pending?.pending && !pendingIds.includes(String(resolutionId))) {
     throw new Error("La resolución cerrada no coincide con la acción pendiente.");
@@ -1066,7 +1073,8 @@ export async function completeResolvedTurnAction(actor, options = {}, internal =
   const response = await requestPrimaryGM("mtrolCompleteTurnAction", {
     actorUuid: actor.uuid,
     resolutionId: options.resolutionId ?? null,
-    completionId: options.completionId ?? null
+    completionId: options.completionId ?? null,
+    requirePendingResolution: options.requirePendingResolution === true
   });
   if (!response.ok) throw new Error(response.error ?? "No se pudo avanzar el turno.");
   return response.result;

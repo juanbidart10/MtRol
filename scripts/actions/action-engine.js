@@ -435,7 +435,8 @@ async function cleanupExpiredPendingActions() {
         const sourceActor = await fromUuid(pendingAction.sourceActorUuid);
         if (sourceActor) await completeResolvedTurnAction(sourceActor, {
           resolutionId: pendingAction.id,
-          completionId: `opposition-expired:${pendingAction.id}`
+          completionId: `opposition-expired:${pendingAction.id}`,
+          requirePendingResolution: true
         }, { combat: getRuntimeCombat(pendingAction.combatId) });
       } catch (error) {
         logger.error("OPPOSITION", "expired opposition could not close turn", {
