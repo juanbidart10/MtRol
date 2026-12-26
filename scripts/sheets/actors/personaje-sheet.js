@@ -2297,9 +2297,15 @@ export class PersonajeSheet extends ActorSheet {
     }
 
     const executionModes = getCompetenceExecutionModes(item);
-    if (executionModes.length > 0 && !actionMode) {
+    // Al responder sólo valen las modalidades guardadas en la habilidad, y la ya declarada no se vuelve a elegir.
+    const declaredResponse = turnGuard.reactive ? turnGuard.opposition?.responseDeclaration ?? null : null;
+    const keepsDeclared = declaredResponse?.itemId === item.id;
+    const canChooseMode = !turnGuard.reactive || (!keepsDeclared && Array.from(item.system?.executionModes ?? []).length > 0);
+    let responseMode = (keepsDeclared ? declaredResponse.mode : item.system?.responseMode) ?? null;
+    if (executionModes.length > 0 && !actionMode && canChooseMode) {
       const selectedMode = await selectCompetenceExecutionMode(item);
       if (!selectedMode) return false;
+      responseMode = selectedMode.modeId;
       // Sin oposición, la hoja sólo sabe terminar las modalidades de Meditar: se rechaza antes de tirar o cobrar.
       if (!turnGuard.reactive && !Object.values(COMPETENCE_MODE_IDS).includes(selectedMode.modeId) &&
           !getActionDefinitionFromItem(item, { declaredMode: selectedMode.modeId }).requiresOpposition) {
@@ -2336,7 +2342,7 @@ export class PersonajeSheet extends ActorSheet {
         actor,
         item,
         selectedCapability: item.system?.responseCapability ?? null,
-        mode: item.system?.responseMode ?? null
+        mode: responseMode
       });
       if (!declaration) return false;
     }
@@ -2381,7 +2387,7 @@ export class PersonajeSheet extends ActorSheet {
           ? await attachDefenseRollForActor({ actor, item, pendingActionId: turnGuard.opposition.id,
               transactionId: `opposition.respond:${attemptId}`, executeRoll: true, dharmaSpend,
               specialContext, selectedCapability: item.system?.responseCapability ?? null,
-              mode: item.system?.responseMode ?? null })
+              mode: responseMode })
           : await createPendingActionFromCompetencia({ actor, item, targetToken,
               id: attemptId, executeRoll: true, dharmaSpend, specialContext,
               declaredMode: actionMode, actionModifiers: contextualModifiers.initial,
