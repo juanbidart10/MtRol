@@ -48,7 +48,7 @@ for (const [kind, contexts] of [
 test("después del rechazo se puede responder desde el slot, con un solo cobro y una sola tirada", async t => {
   for (const mode of ["attack", "movement"]) {
     const f = await defense(t, "Orbe");
-    await assert.rejects(f.answer(null), /slot de Habilidad Especial/);
+    await assert.rejects(f.answer(null), /slot contextual/);
     await f.answer({ slot: 1, mode });
     assert.deepEqual(f.outcome(), ["resolved", 5, 1]);
   }
