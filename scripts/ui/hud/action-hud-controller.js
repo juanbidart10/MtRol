@@ -24,7 +24,13 @@ import {
   writeActionHudEnabled,
   readActionHudPosition
 } from "./action-hud-storage.js";
-import { legacyPositionToAstrolabioLayout, sanitizeAstrolabioLayout } from "./astrolabio/astrolabio-placement.js";
+import {
+  ASTROLABIO_SCALE_MAX,
+  ASTROLABIO_SCALE_MIN,
+  legacyPositionToAstrolabioLayout,
+  sanitizeAstrolabioLayout
+} from "./astrolabio/astrolabio-placement.js";
+import { ASTROLABIO_SCALE_STEP_PERCENT, scaleToPercent } from "./astrolabio/astrolabio-scale-session.js";
 import { astrolabioLayoutFlagPath } from "./astrolabio/astrolabio-layout-write.js";
 import {
   ACTION_HUD_THEME_AUTO_LABEL_KEY,
@@ -97,6 +103,8 @@ function buildLabels() {
     slots: hudLocalize("MTROL.ActionHud.UI.Slots"),
     clearSlot: hudLocalize("MTROL.ActionHud.UI.ClearSlot"),
     theme: hudLocalize("MTROL.ActionHud.UI.Theme"),
+    hudSize: hudLocalize("MTROL.ActionHud.UI.HudSize"),
+    resetHudSize: hudLocalize("MTROL.ActionHud.UI.ResetHudSize"),
     configHint: hudLocalize("MTROL.ActionHud.UI.ConfigHint"),
     closeConfig: hudLocalize("MTROL.ActionHud.UI.CloseConfig")
   };
@@ -495,6 +503,19 @@ export function createActionHudController({
     };
   }
 
+  // HUD-SIZE-01: valores del control de tamaño según lo guardado para este usuario y personaje.
+  function buildScaleControl() {
+    const percent = scaleToPercent(readLayout(getLayoutIdentity())?.scale);
+    return {
+      percent,
+      min: scaleToPercent(ASTROLABIO_SCALE_MIN),
+      max: scaleToPercent(ASTROLABIO_SCALE_MAX),
+      step: ASTROLABIO_SCALE_STEP_PERCENT,
+      text: hudFormat("MTROL.ActionHud.UI.HudSizeValue", { percent }),
+      isDefault: percent === 100
+    };
+  }
+
   function buildContext() {
     const actor = getActor();
     if (!actor) {
@@ -542,6 +563,7 @@ export function createActionHudController({
       themeOverride: config.theme,
       themeOptions: ACTION_HUD_THEME_OVERRIDES.map(value => ({ value, label: themeOverrideLabel(value), selected: value === config.theme })),
       configMode,
+      hudScale: buildScaleControl(),
       dharmaArmed: dharmaArmed(),
       dharmaTitle: hudLocalize(dharmaArmed() ? "MTROL.ActionHud.UI.DharmaArmed" : "MTROL.ActionHud.UI.DharmaIdle"),
       labels: buildLabels(),
@@ -596,8 +618,10 @@ export function createActionHudController({
     } catch {
       return null;
     }
-    if (raw && typeof raw === "object") return sanitizeAstrolabioLayout(raw);
-    return sanitizeAstrolabioLayout(legacyPositionToAstrolabioLayout(readActionHudPosition(settings), metrics));
+    const own = raw && typeof raw === "object" ? raw : null;
+    if (own && "x" in own && "y" in own) return sanitizeAstrolabioLayout(own);
+    // Guardar solo el tamaño deja un layout sin posición: la legada sigue valiendo hasta que se arrastre el HUD.
+    return sanitizeAstrolabioLayout({ ...legacyPositionToAstrolabioLayout(readActionHudPosition(settings), metrics), ...own });
   };
   // Una sola escritura granular sobre el User actual (claves punteadas de buildAstrolabioLayoutUpdate).
   const writeLayoutUpdate = ({ userId, update } = {}) => {
@@ -614,7 +638,8 @@ export function createActionHudController({
   const LAYOUT_NOTICES = Object.freeze({
     ASTROLABIO_LAYOUT_DRIFT: "MTROL.ActionHud.Warn.LayoutDrift",
     ASTROLABIO_LAYOUT_LOCKED_REMOTELY: "MTROL.ActionHud.Warn.LayoutLockedRemotely",
-    ASTROLABIO_LAYOUT_WRITE_FAILED: "MTROL.ActionHud.Warn.LayoutWriteFailed"
+    ASTROLABIO_LAYOUT_WRITE_FAILED: "MTROL.ActionHud.Warn.LayoutWriteFailed",
+    ASTROLABIO_SCALE_WRITE_FAILED: "MTROL.ActionHud.Warn.ScaleWriteFailed"
   });
   const notifyLayout = (_level, code, detail = {}) => {
     const key = LAYOUT_NOTICES[code];

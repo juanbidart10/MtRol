@@ -53,7 +53,7 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | GM-PANEL-VIS-01 | Con el panel del GM abierto y 4 combatientes, la lista de turnos desaparece y no se alcanzan los controles de abajo | Visto en Foundry, parece previo a #68, sin comparar con develop |
 
 ## v1.4.6 — Renovación de interfaz (no iniciada; v1.4.5 publicada el 2026-12-26)
-- HUD reajustable del 50 % al 130 %, con control manual de tamaño, vista previa y restablecimiento.
+- HUD reajustable del 50 % al 130 %, con control manual de tamaño, vista previa y restablecimiento. **En curso** (HUD-SIZE-01, adelantado por pedido de Dirección): control en el panel de ajustes del HUD, guardado por usuario y personaje.
 - Rediseño integral de la interfaz interna.
 - Traducción completa al español.
 - Unificación de la identidad visual MT.
