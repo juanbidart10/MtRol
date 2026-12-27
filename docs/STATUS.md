@@ -1,6 +1,6 @@
 # MtRol — Estado
 
-Actualizado: 2026-12-26 (v1.4.5: congelamiento de funcionalidades, candidato en preparación) · Rama de integración: `develop` · Última estable: v1.4.3 (`49fc8a9`, `main`)
+Actualizado: 2026-12-27 (v1.4.5 PUBLICADA y cerrada) · Rama de integración: `develop` · Última estable: v1.4.5 (`main` 578c26e, tag `v1.4.5`)
 
 ## Baseline de tests
 | Fecha | Ref | Tests | Pass | Fail | Skip |
@@ -14,9 +14,18 @@ Actualizado: 2026-12-26 (v1.4.5: congelamiento de funcionalidades, candidato en 
 | 2026-12-14 | `develop` d325e25 (PR #9 PLAT-01A integrado; CI 49225218026 success; +94 tests `plat01a-*`) | 1974 | 1973 | 0 | 1 |
 | 2026-12-26 | `develop` cb18f5a (candidato 1.4.5 c8c924b + PR #12 harness PLAT-01B; CI `npm test` success) | 3413 | 3412 | 0 | 1 |
 
+| 2026-12-26 | `develop` 9576d8c (**candidato final v1.4.5**, = árbol de `main` 578c26e; CI `npm test` success) | 3476 | 3475 | 0 | 1 |
+
 Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere dos sesiones Foundry reales (replicación de documentos y SocketInterface). Se cubre en validación runtime, no en node.
 
-## v1.4.5 — candidato (2026-12-26)
+## v1.4.5 — PUBLICADA (2026-12-26)
+- Release: https://github.com/juanbidart10/MtRol/releases/tag/v1.4.5 (Latest). Tag anotado `v1.4.5` sobre `main` 578c26e (merge de develop 9576d8c, PR #72). Assets: `mtrol.zip` 289.523.545 bytes, SHA-256 `abd23caaf1c22bf3e88f96568958aebe75c49216b7f2f6482c711cfd348af3be`, 554 archivos; `system.json` 1.4.5.
+- Integrado en el cierre: #65–#69, #64 (squash 564815a), #70 TRADE-OPEN-RACE-01 (e41ac64), #71 TURN-EXPIRED-01 (9576d8c).
+- Certificación: Foundry 14.365 con el ZIP (instalación limpia, actualización desde 1.4.3, 5 perfiles, retests de comercio y turnos) PASS; dictamen final independiente de Codex PASS sin hallazgos sobre 9576d8c y el ZIP. Verificación pública: manifest 1.4.5, download 200, SHA-256 descargado igual al certificado, instalación desde la URL pública + smoke PASS.
+- Rollback preparado (no usado): release a pre-release, `git revert -m 1` del merge en main, restaurar backups de mundos.
+- Limitaciones: `docs/release/notas-1.4.5.md` §14.
+
+## v1.4.5 — historial del candidato (2026-12-26)
 - Congelamiento de funcionalidades (V145-RELEASE-CLOSURE-01). Código de juego del candidato: develop `c8c924b` (CI verde). `cb18f5a` agrega sólo el harness PLAT-01B (`tools/qa`, tests, docs), fuera del paquete.
 - Integrado desde `32e657d` (revisión de Claude, no PASS de Codex; auditoría final de Codex pendiente): #57/#29 HUD F2, #51 LANZAR DAÑO tras recarga, #52 arrastrar habilidad, #55 turno al ver otro combate, #41 Trade R7, #59 clic en ranuras, #60 test D02, #39 HUD F3 + Dharma, #58 Dharma de la hoja al redibujar, #45 comercios en revisión (GM), #61 E2b uso desde la ficha, #62 V2 usos en el HUD, #63 modalidades en combate.
 - PLAT-01B R12: Gate 1 PASS y Gate 2 PASS de Codex (PR #12, comentario 8086771155; harness `41a3597`, deploy `32e657d`). Integrado en `cb18f5a`. Pendiente: regresión corta de movimiento sobre el candidato (cambió `turn-system.js`).
