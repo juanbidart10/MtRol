@@ -119,3 +119,24 @@ export function legacyPositionToAstrolabioLayout(legacy, { viewport, insets } = 
     lock: false
   };
 }
+
+export const ASTROLABIO_CONFIG_PANEL = Object.freeze({ width: 760, minHeight: 180, viewportHeight: 0.5 });
+
+/**
+ * HUD-SIZE-01: rectángulo en pantalla del panel de ajustes. Va apoyado sobre el HUD, pero siempre completo dentro de
+ * la ventana: con el HUD grande, arriba o contra un borde, el control de tamaño tiene que seguir al alcance.
+ * `bottom` es la coordenada y del borde inferior del panel.
+ */
+export function computeAstrolabioConfigPanel({ viewport, hud } = {}) {
+  const width = Math.max(0, finiteOr(viewport?.width, 0));
+  const height = Math.max(0, finiteOr(viewport?.height, 0));
+  const hudTop = finiteOr(hud?.top, 0);
+  const panelWidth = Math.min(ASTROLABIO_CONFIG_PANEL.width, width);
+  const preferred = Math.min(height * ASTROLABIO_CONFIG_PANEL.viewportHeight, hudTop);
+  const maxHeight = Math.min(height, Math.max(ASTROLABIO_CONFIG_PANEL.minHeight, preferred));
+  return {
+    left: Math.min(Math.max(0, finiteOr(hud?.left, 0)), width - panelWidth),
+    bottom: Math.max(hudTop, maxHeight),
+    maxHeight
+  };
+}

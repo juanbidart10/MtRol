@@ -85,6 +85,13 @@
         </select>
       </label>
     </div>
+    <div class="mtrol-action-hud__config-row mtrol-action-hud__scale">
+      <label>{{labels.hudSize}}
+        <input type="range" name="mtrol-hud-scale" data-hud-scale min="{{hudScale.min}}" max="{{hudScale.max}}" step="{{hudScale.step}}" value="{{hudScale.percent}}" aria-valuetext="{{hudScale.text}}">
+      </label>
+      <button type="button" class="mtrol-action-hud__reset-label" data-action="resetScale" title="{{labels.resetHudSize}}" aria-label="{{labels.resetHudSize}}"{{#if hudScale.isDefault}} disabled{{/if}}><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
+      <output data-hud-scale-value>{{hudScale.text}}</output>
+    </div>
     <p class="mtrol-action-hud__config-hint">{{labels.configHint}}</p>
     <div class="mtrol-action-hud__palette">
       {{#each palette}}
