@@ -89,23 +89,32 @@
   font-family: var(--mtrol-journal-sans);
   text-shadow: none;
 }
+/* Los íconos nativos son texto de Font Awesome: la tipografía del panel los rompe. */
+.mtrol-character-journal .journal-sidebar button.icon { font-family: var(--font-awesome); }
 .mtrol-character-journal .journal-sidebar input::placeholder { color: #cdb795; opacity: 1; }
 .mtrol-character-journal .journal-sidebar button:disabled { opacity: .45; }
 
 .mtrol-character-journal.expanded .journal-sidebar search {
   align-items: center;
-  min-height: 46px;
-  margin-bottom: 14px;
+  gap: 0;
+  height: 48px;
+  margin: 0 0 14px;
   padding: 0 5px;
   border: 1px solid #92735180;
   border-radius: 4px;
   background: #110e0e55;
 }
+.mtrol-character-journal.expanded .journal-sidebar search button.icon { padding: 0; }
+.mtrol-character-journal.expanded .journal-sidebar search input {
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
 .mtrol-character-journal.expanded .journal-sidebar search:focus-within { border-color: var(--mtrol-journal-gold); }
 
 .mtrol-character-journal .journal-sidebar .toc {
   scrollbar-color: #987447 transparent;
-  font-size: 15px;
 }
 .mtrol-character-journal .journal-sidebar .toc li.page {
   margin: 0;
@@ -122,6 +131,7 @@
   padding: 0 12px;
   background: none;
   color: #efdcba;
+  font-size: 15px;
 }
 .mtrol-character-journal .journal-sidebar .toc .page-heading:hover { background: #74382c40; }
 .mtrol-character-journal .journal-sidebar .toc li.page.active > .page-heading {
@@ -130,6 +140,8 @@
 }
 .mtrol-character-journal .journal-sidebar .toc .page-heading .page-index {
   flex: none;
+  width: auto;
+  min-width: 8px;
   margin-right: 18px;
   color: #d6ac71;
 }
@@ -138,12 +150,15 @@
 .mtrol-character-journal .journal-sidebar .toc .heading-link { color: #d9c3a0; }
 .mtrol-character-journal .journal-sidebar .toc .heading-link:hover { color: #fff3dc; }
 
-.mtrol-character-journal .journal-sidebar .action-buttons {
+.mtrol-character-journal.expanded .journal-sidebar .action-buttons {
   align-items: center;
-  min-height: 46px;
+  height: 48px;
+  padding: 0 8px;
   border: 1px solid #947351;
   border-radius: 4px;
 }
+/* Sin permiso para añadir páginas, las flechas quedan en los extremos. */
+.mtrol-character-journal.expanded .journal-sidebar .action-buttons .next { margin-inline-start: auto; }
 .mtrol-character-journal .journal-sidebar :focus-visible { outline: 2px solid #dcc191; outline-offset: -2px; }
 
 /* ---------- Panel derecho: papiro ---------- */
@@ -166,7 +181,7 @@
   color-scheme: light;
   position: relative;
   gap: 0;
-  padding: 26px 24px 28px;
+  padding: 35px 24px 28px;
   border-radius: 0;
   background: #ebd4a4 var(--mtrol-journal-paper) center / 100% 100% no-repeat;
   box-shadow: inset 10px 0 17px #4c240d44, inset 0 0 0 1px #866032;
@@ -194,7 +209,7 @@
 .mtrol-character-journal .journal-header input.title,
 .mtrol-character-journal .journal-header input.title:disabled {
   width: 100%;
-  height: auto;
+  height: 63px;
   padding: 10px 0 17px;
   border: 0;
   border-bottom: 3px double #88563288;
@@ -210,7 +225,9 @@
 }
 
 .mtrol-character-journal .journal-entry-pages {
-  padding: 0 clamp(8px, 4%, 33px);
+  margin: 0;
+  /* A la derecha descuenta la barra de desplazamiento. */
+  padding: 0 clamp(0px, 4% - 10px, 23px) 0 clamp(8px, 4%, 33px);
   background: none;
   scrollbar-color: #8d663f transparent;
 }
@@ -251,9 +268,10 @@
   border-left: 2px solid #95552b;
   background: none;
   color: inherit;
+  font-family: inherit;
   font-style: italic;
 }
-.mtrol-character-journal .journal-entry-page hr { border-color: #98673e83; }
+.mtrol-character-journal .journal-entry-page hr { height: 1px; border: 0; background: #85402a8c; }
 .mtrol-character-journal .journal-entry-page :is(code, pre) { border-color: #98673e83; background: #f7e8c599; color: #432015; }
 .mtrol-character-journal .journal-entry-page :is(figcaption, .caption) { color: var(--mtrol-journal-ink-soft); }
 .mtrol-character-journal .journal-entry-page a { color: #742720; }
@@ -280,7 +298,7 @@
 .mtrol-character-journal .journal-entry-page button:hover { background: #fff3d6; color: #432015; }
 
 /* El lápiz está siempre a la vista, como en la maqueta y para el teclado. */
-.mtrol-character-journal .journal-entry-page .edit-container { visibility: visible; }
+.mtrol-character-journal .journal-entry-page .edit-container { right: 0; visibility: visible; }
 .mtrol-character-journal .journal-entry-page .edit-container button {
   --fa: "\f303";
   visibility: visible;
