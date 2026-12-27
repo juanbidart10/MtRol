@@ -36,24 +36,29 @@ export const MTROL_INVENTORY_FILTER_DEFINITIONS = Object.freeze([
   ...MTROL_INVENTORY_CATEGORY_DEFINITIONS
 ]);
 
-const MTROL_EQUIPMENT_PRESENTATION_LABELS = Object.freeze({
+/** Nombres visibles de las ranuras en la hoja; los datos conservan sus claves. */
+export const MTROL_EQUIPMENT_PRESENTATION_LABELS = Object.freeze({
   ...MTROL_BODY_SLOT_LABELS,
+  brazos: "Guantes",
+  piernas: "Pantalón",
   pies: "Botas",
-  manoDer: "Arma 1",
-  manoIzq: "Arma 2"
+  manoDer: "Arma I",
+  manoIzq: "Arma II",
+  extra: "Capa"
 });
 
-const MTROL_EQUIPMENT_SLOT_ICONS = Object.freeze({
-  cabeza: "fa-hat-wizard",
-  cuello: "fa-gem",
-  hombros: "fa-shield-alt",
-  brazos: "fa-fist-raised",
-  pecho: "fa-shield-alt",
-  manoDer: "fa-khanda",
-  manoIzq: "fa-khanda",
-  piernas: "fa-running",
-  pies: "fa-shoe-prints",
-  extra: "fa-plus-circle"
+/** Dibujo genérico de la ranura vacía: assets/ui/hoja/inventario/mt-inv-<dibujo>.svg */
+const MTROL_EQUIPMENT_SLOT_DRAWINGS = Object.freeze({
+  cabeza: "cabeza",
+  cuello: "cuello",
+  hombros: "hombros",
+  brazos: "guantes",
+  pecho: "pecho",
+  manoDer: "arma-1",
+  manoIzq: "arma-2",
+  piernas: "pantalon",
+  pies: "botas",
+  extra: "capa"
 });
 
 const MTROL_ITEM_TYPE_LABELS = Object.freeze({
@@ -158,7 +163,7 @@ function buildEquipmentPresentation(actor) {
     slots.push({
       id: slotId,
       label: MTROL_EQUIPMENT_PRESENTATION_LABELS[slotId] ?? slotId,
-      icon: MTROL_EQUIPMENT_SLOT_ICONS[slotId] ?? "fa-box-open",
+      drawing: MTROL_EQUIPMENT_SLOT_DRAWINGS[slotId],
       item,
       reference: entry?.reference ?? "",
       broken: entry?.broken === true,

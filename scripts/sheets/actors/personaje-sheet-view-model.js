@@ -75,27 +75,43 @@ export function prepareCanonicalDevelopment(actor) {
 export const MTROL_FALLBACK_ITEM_IMG = "icons/svg/item-bag.svg";
 
 const MTROL_COMBAT_BAR_CATEGORIES = new Set(["basico", "combate", "hechizo", "contraataque"]);
+const MTROL_PROGRESSION_ICON_PATH = "systems/mtrol/assets/ui/hoja/progresion/mt-pro-";
+// Los requisitos sin dibujo propio aprobado usan el ícono de Foundry (icon).
 const MTROL_PROGRESSION_REQUIREMENT_VISUALS = Object.freeze({
-  mvp: Object.freeze({ label: "MVP", icon: "fa-trophy", description: "Reúne los puntos MVP exigidos para este ascenso." }),
-  exp: Object.freeze({ label: "EXPERIENCIA", icon: "fa-star", description: "Alcanza la experiencia total requerida para el siguiente nivel." }),
-  missionsCompleted: Object.freeze({ label: "MISIÓN COMPLETADA", icon: "fa-scroll", description: "Completa la cantidad de misiones requerida." }),
-  dungeonsCompleted: Object.freeze({ label: "DUNGEON COMPLETADO", icon: "fa-dungeon", description: "Supera la cantidad de dungeons requerida." }),
-  attributesAtFive: Object.freeze({ label: "ATRIBUTOS EN 5", icon: "fa-chart-bar", description: "Eleva suficientes atributos hasta nivel 5." }),
-  competencesAtLeastThree: Object.freeze({ label: "COMPETENCIA NIVEL 3", icon: "fa-book-open", description: "Desarrolla una competencia hasta nivel 3 o superior." }),
-  competencesAtFive: Object.freeze({ label: "COMPETENCIAS EN 5", icon: "fa-book-open", description: "Eleva suficientes competencias hasta nivel 5." }),
-  meritCredits: Object.freeze({ label: "CRÉDITOS POR MÉRITO", icon: "fa-coins", description: "Obtén los créditos de mérito requeridos." }),
-  defeatedLevel5Enemy: Object.freeze({ label: "ENEMIGO NIVEL 5 DERROTADO", icon: "fa-skull-crossbones", description: "Derrota a un enemigo de nivel 5." }),
-  dmApproval: Object.freeze({ label: "APROBACIÓN DM", icon: "fa-shield-alt", description: "Obtén la aprobación del Director de Juego." })
+  mvp: Object.freeze({ label: "MVP", icon: "fa-trophy", drawing: "trofeo-requisito", imgSize: 30, description: "Reúne los puntos MVP exigidos para este ascenso." }),
+  exp: Object.freeze({ label: "Experiencia", icon: "fa-star", drawing: "estrella", imgSize: 33, description: "Alcanza la experiencia total requerida para el siguiente nivel." }),
+  missionsCompleted: Object.freeze({ label: "Misión completada", icon: "fa-scroll", drawing: "misiones-mate", imgSize: 30, description: "Completa la cantidad de misiones requerida." }),
+  dungeonsCompleted: Object.freeze({ label: "Dungeon completado", icon: "fa-dungeon", description: "Supera la cantidad de dungeons requerida." }),
+  attributesAtFive: Object.freeze({ label: "Atributos en 5", icon: "fa-chart-bar", drawing: "barras", imgSize: 27, description: "Eleva suficientes atributos hasta nivel 5." }),
+  competencesAtLeastThree: Object.freeze({ label: "Competencia nivel 3", icon: "fa-book-open", drawing: "libro-requisito", imgSize: 28, description: "Desarrolla una competencia hasta nivel 3 o superior." }),
+  competencesAtFive: Object.freeze({ label: "Competencias en 5", icon: "fa-book-open", drawing: "libro-requisito", imgSize: 28, description: "Eleva suficientes competencias hasta nivel 5." }),
+  meritCredits: Object.freeze({ label: "Créditos por mérito", icon: "fa-coins", description: "Obtén los créditos de mérito requeridos." }),
+  defeatedLevel5Enemy: Object.freeze({ label: "Enemigo nivel 5 derrotado", icon: "fa-skull-crossbones", description: "Derrota a un enemigo de nivel 5." }),
+  dmApproval: Object.freeze({ label: "Aprobación DM", icon: "fa-shield-alt", drawing: "aprobacion-dm", imgSize: 30, description: "Obtén la aprobación del Director de Juego." })
 });
 
 function formatProgressionVisualNumber(value) {
   return new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(Number(value) || 0);
 }
 
+/** Cifras de progresión ya formateadas; `long` pide el tamaño de letra menor del resumen. */
+export function prepareProgressionFigures(system = {}) {
+  const figure = value => {
+    const text = formatProgressionVisualNumber(value);
+    return { text, long: text.length > 4 };
+  };
+  return {
+    exp: figure(system.recursos?.exp),
+    mvp: figure(system.recursos?.mvp),
+    doblones: figure(system.recursos?.doblones),
+    missions: figure(system.progression?.missionsCompleted)
+  };
+}
+
 export function prepareProgressionEvaluationForSheet(evaluation, selectedKey = null) {
   const requirements = evaluation.requirements.map(requirement => {
     const visual = MTROL_PROGRESSION_REQUIREMENT_VISUALS[requirement.key] ?? {
-      label: String(requirement.label ?? requirement.key).toUpperCase(),
+      label: String(requirement.label ?? requirement.key),
       icon: "fa-circle",
       description: "Completa este requisito para avanzar."
     };
@@ -104,9 +120,11 @@ export function prepareProgressionEvaluationForSheet(evaluation, selectedKey = n
       ...requirement,
       label: visual.label,
       icon: visual.icon,
+      img: visual.drawing ? `${MTROL_PROGRESSION_ICON_PATH}${visual.drawing}.svg` : null,
+      imgSize: visual.imgSize ?? null,
       description: visual.description,
       valueText: isBoolean ? "—" : `${formatProgressionVisualNumber(requirement.current)} / ${formatProgressionVisualNumber(requirement.required)}`,
-      stateLabel: requirement.met ? "COMPLETADO" : "PENDIENTE"
+      stateLabel: requirement.met ? "Completado" : "Pendiente"
     };
   });
   const selectedRequirement = requirements.find(requirement => requirement.key === selectedKey) ?? requirements[0] ?? null;
@@ -146,6 +164,11 @@ export function getCombatBanner(item, fallback = MTROL_FALLBACK_ITEM_IMG) {
     fallback
   });
   return fallback;
+}
+
+/** Los dibujos vectoriales se muestran enteros en la carta; las ilustraciones la cubren. */
+export function isContainedBanner(src) {
+  return /\.svg(?:[?#].*)?$/i.test(String(src ?? "").trim());
 }
 
 export function prepareItemImageData(item, fallback = MTROL_FALLBACK_ITEM_IMG) {
@@ -225,7 +248,7 @@ export function prepareExecutableItemData(item, availableDharma, actor, fallback
     mtrolDharmaTitle: !hasDharma
       ? "No tienes Dharma disponible."
       : eligible
-        ? `Gastar Dharma (${availableDharma} disponible${availableDharma === 1 ? "" : "s"})`
+        ? `Quemar Dharma (${availableDharma} disponible${availableDharma === 1 ? "" : "s"})`
         : "Esta acción no contiene dados iniciales elegibles."
   };
 }

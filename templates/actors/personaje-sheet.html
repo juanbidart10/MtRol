@@ -1,948 +1,466 @@
-<form class="{{cssClass}} mtrol-personaje-sheet mtrol-sheet-v2" autocomplete="off">
+<form class="{{cssClass}} mt-escala mtrol-personaje-sheet" autocomplete="off">
 
-  <!-- =============================== -->
-  <!-- NAV TABS -->
-  <!-- =============================== -->
-
-  <nav class="sheet-tabs tabs mtrol-main-tabs" data-group="primary">
-    <a class="item" data-tab="personaje">Personaje</a>
-    <a class="item" data-tab="combate">Combate</a>
-    <a class="item" data-tab="competencias">Competencias</a>
-    <a class="item" data-tab="inventario">Inventario</a>
-    <a class="item" data-tab="progresion">Progresi&oacute;n</a>
+  <nav class="mt-pestanas sheet-tabs tabs" data-group="primary" aria-label="Secciones de la hoja">
+    <a class="item mt-pestana" data-tab="personaje"><i></i>Personaje<b></b></a>
+    <a class="item mt-pestana mt-con-rombo" data-tab="combate"><i></i>Combate<b></b></a>
+    <a class="item mt-pestana mt-con-rombo" data-tab="competencias"><i></i>Competencias<b></b></a>
+    <a class="item mt-pestana" data-tab="inventario"><i></i>Inventario<b></b></a>
+    <a class="item mt-pestana mt-con-rombo" data-tab="progresion"><i></i>Progresión<b></b></a>
   </nav>
 
-  <section class="sheet-body mtrol-sheet-body-v2">
-
-    <!-- =============================== -->
-    <!-- TAB PERSONAJE -->
-    <!-- =============================== -->
-
+  <section class="mt-cuerpo sheet-body mtrol-sheet-body-v2">
+    <!-- PERSONAJE -->
     <div class="tab mtrol-tab-personaje" data-group="primary" data-tab="personaje">
-
-      <div class="mtrol-personaje-workspace">
-        <aside class="mtrol-personaje-identity-column" aria-label="Identidad y progresión">
-          <div class="mtrol-framed-identity">
-            <div class="mtrol-section-frame mtrol-section-frame--identity" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <div class="mtrol-hero-portrait">
-        <img class="profile-img"
-             src="{{actorImg}}"
-             data-fallback="icons/svg/mystery-man.svg"
-             data-edit="img"
-             title="{{actor.name}}" />
-        <div class="mtrol-particle-field mtrol-particle-field--portrait mtrol-particle-field--gold is-active" aria-hidden="true">
-          <i class="mtrol-particle" style="--x: 9%; --y: 68%; --delay: -1.2s; --duration: 4.8s; --drift: -5px;"></i>
-          <i class="mtrol-particle" style="--x: 18%; --y: 28%; --delay: -3.4s; --duration: 5.6s; --drift: 4px;"></i>
-          <i class="mtrol-particle" style="--x: 30%; --y: 91%; --delay: -2.1s; --duration: 5.1s; --drift: -3px;"></i>
-          <i class="mtrol-particle" style="--x: 47%; --y: 7%; --delay: -4.7s; --duration: 6.2s; --drift: 5px;"></i>
-          <i class="mtrol-particle" style="--x: 65%; --y: 92%; --delay: -.8s; --duration: 5.4s; --drift: 3px;"></i>
-          <i class="mtrol-particle" style="--x: 79%; --y: 17%; --delay: -2.8s; --duration: 4.9s; --drift: -4px;"></i>
-          <i class="mtrol-particle" style="--x: 91%; --y: 55%; --delay: -4.1s; --duration: 5.8s; --drift: 4px;"></i>
-          <i class="mtrol-particle" style="--x: 84%; --y: 82%; --delay: -1.7s; --duration: 6.4s; --drift: -5px;"></i>
-          <i class="mtrol-particle" style="--x: 4%; --y: 43%; --delay: -3.8s; --duration: 6s; --drift: 3px;"></i>
-          <i class="mtrol-particle" style="--x: 55%; --y: 96%; --delay: -5.2s; --duration: 6.7s; --drift: -3px;"></i>
-          <i class="mtrol-particle" style="--x: 2%; --y: 24%; --delay: -.4s; --drift: 7px;"></i>
-          <i class="mtrol-particle" style="--x: 13%; --y: 88%; --delay: -1.9s; --drift: -6px;"></i>
-          <i class="mtrol-particle" style="--x: 24%; --y: 6%; --delay: -1.1s; --drift: 5px;"></i>
-          <i class="mtrol-particle" style="--x: 35%; --y: 82%; --delay: -2.3s; --drift: -7px;"></i>
-          <i class="mtrol-particle" style="--x: 42%; --y: 97%; --delay: -.7s; --drift: 6px;"></i>
-          <i class="mtrol-particle" style="--x: 53%; --y: 3%; --delay: -1.6s; --drift: -5px;"></i>
-          <i class="mtrol-particle" style="--x: 62%; --y: 12%; --delay: -2.5s; --drift: 7px;"></i>
-          <i class="mtrol-particle" style="--x: 72%; --y: 96%; --delay: -1.3s; --drift: -6px;"></i>
-          <i class="mtrol-particle" style="--x: 88%; --y: 27%; --delay: -.2s; --drift: 5px;"></i>
-          <i class="mtrol-particle" style="--x: 97%; --y: 42%; --delay: -2s; --drift: -7px;"></i>
-          <i class="mtrol-particle" style="--x: 95%; --y: 73%; --delay: -.9s; --drift: 6px;"></i>
-          <i class="mtrol-particle" style="--x: 76%; --y: 8%; --delay: -2.7s; --drift: -5px;"></i>
-          <i class="mtrol-particle" style="--x: 7%; --y: 57%; --delay: -1.5s; --drift: 7px;"></i>
-          <i class="mtrol-particle" style="--x: 21%; --y: 76%; --delay: -.6s; --drift: -6px;"></i>
-          <i class="mtrol-particle" style="--x: 90%; --y: 91%; --delay: -2.2s; --drift: 5px;"></i>
-        </div>
-      </div>
-          <div class="mtrol-hero-nameplate">
-          <input class="mtrol-hero-name"
-                 name="name"
-                 type="text"
-                 value="{{actor.name}}"
-                 placeholder="Nombre del personaje" />
-        </div>
-          <section class="mtrol-panel identidad">
-        <header class="mtrol-tab-header mtrol-identidad-header">
-          <h2 class="mtrol-workspace-heading"><span>Identidad</span></h2>
-        </header>
-
-        <div class="identidad-grid mtrol-identidad-premium">
-
-          <div class="mtrol-field wide">
-            <label>T&iacute;tulo</label>
-            <input type="text" name="system.identidad.titulo" value="{{system.identidad.titulo}}">
+      <div class="mt-personaje">
+        <div>
+          <div class="mt-retrato">
+            <img class="profile-img" src="{{actorImg}}" data-fallback="icons/svg/mystery-man.svg" data-edit="img" title="{{actor.name}}" alt="Retrato de {{actor.name}}">
+            <input class="mt-valor" type="text" name="name" value="{{actor.name}}" placeholder="Nombre del personaje" aria-label="Nombre del personaje">
           </div>
 
-          <div class="mtrol-field">
-            <label>Clase</label>
-            {{#if canManageClass}}
-              <select id="mtrol-class-select-{{actor.id}}"
-                      class="mtrol-class-select mtrol-class-resource-control"
-                      data-config-key="classId"
-                      aria-label="Clase del personaje">
-                <option value="" disabled {{#unless selectedClassId}}selected{{/unless}}>
-                  {{#if selectedClassInvalid}}Clase inv&aacute;lida — seleccionar clase...{{else}}Seleccionar clase...{{/if}}
-                </option>
-                {{#each classOptions}}
-                  <option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-                {{/each}}
-              </select>
-            {{else}}
-              <output class="mtrol-class-readonly" aria-label="Clase del personaje">{{selectedClassLabel}}</output>
-            {{/if}}
-          </div>
-
-          <div class="mtrol-field">
-            <label>Raza</label>
-            {{#if canManageRace}}
-              <select id="mtrol-race-select-{{actor.id}}"
-                      class="mtrol-race-select"
-                      aria-label="Raza del personaje">
-                <option value="" disabled {{#unless selectedRaceId}}selected{{/unless}}>
-                  {{#if selectedRaceInvalid}}Raza inv&aacute;lida — seleccionar raza...{{else}}Seleccionar raza...{{/if}}
-                </option>
-                {{#each raceOptions}}
-                  <option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-                {{/each}}
-              </select>
-              {{#if esGM}}{{#if raceCreationGrant.applied}}
-                <small>Beneficios de creaci&oacute;n aplicados: {{raceCreationGrant.sourceLabel}}</small>
+          <section class="mt-marco mt-identidad">
+            <h2 class="mt-titulo">IDENTIDAD</h2><div class="mt-divisor"></div>
+            <div class="mt-fila"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-clase.svg" width="34" height="34" alt=""><span>Clase</span>
+              {{#if canManageClass}}
+                <select class="mt-llano mtrol-class-resource-control" data-config-key="classId" aria-label="Clase del personaje">
+                  <option value="" disabled {{#unless selectedClassId}}selected{{/unless}}>{{#if selectedClassInvalid}}Clase inválida{{else}}Sin clase{{/if}}</option>
+                  {{#each classOptions}}
+                    <option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+                  {{/each}}
+                </select>
               {{else}}
-                <button type="button"
-                        class="mtrol-race-creation-grant"
-                        {{#unless raceCreationGrant.canApply}}disabled{{/unless}}>
-                  Aplicar beneficios de creaci&oacute;n
-                </button>
-              {{/if}}{{/if}}
-            {{else}}
-              <output class="mtrol-race-readonly" aria-label="Raza del personaje">{{selectedRaceLabel}}</output>
-              {{#if esGM}}{{#if raceCreationGrant.applied}}
-                <small>Beneficios de creaci&oacute;n aplicados: {{raceCreationGrant.sourceLabel}}</small>
-              {{/if}}{{/if}}
-            {{/if}}
-          </div>
-
-
-
-        </div>
-
-        {{#if canManageResourceModifiers}}
-          <details class="mtrol-personaje-identity-details">
-            <summary>Ajustes de recursos GM</summary>
-          <section class="mtrol-resource-admin" aria-labelledby="mtrol-resource-admin-title-{{actor.id}}">
-            <header>
-              <div>
-                <h3 id="mtrol-resource-admin-title-{{actor.id}}">Ajustes de recursos</h3>
-                <p>Modificadores permanentes administrados por GM</p>
-              </div>
-            </header>
-
-            <div class="mtrol-resource-admin-grid">
-              {{#each resourceModifierEntries}}
-                <article class="mtrol-resource-admin-entry" data-entry-id="{{id}}">
-                  <button type="button" class="mtrol-resource-modifier-delete"
-                          data-entry-id="{{id}}" aria-label="Eliminar modificador" title="Eliminar modificador">
-                    <i class="fas fa-times" aria-hidden="true"></i>
-                  </button>
-
-                  <div class="mtrol-resource-admin-card mtrol-resource-admin-card--hp">
-                    <label for="mtrol-hp-modifier-{{../actor.id}}-{{id}}">HP adicional</label>
-                    <input id="mtrol-hp-modifier-{{../actor.id}}-{{id}}"
-                           class="mtrol-resource-modifier-input mtrol-resource-modifier-entry-control"
-                           type="number" step="1" value="{{hp.value}}"
-                           data-entry-id="{{id}}" data-resource="hp" data-field="value">
-
-                    <label for="mtrol-hp-modifier-label-{{../actor.id}}-{{id}}">Motivo de HP</label>
-                    <input id="mtrol-hp-modifier-label-{{../actor.id}}-{{id}}"
-                           class="mtrol-resource-modifier-input mtrol-resource-modifier-entry-control"
-                           type="text" value="{{hp.label}}"
-                           data-entry-id="{{id}}" data-resource="hp" data-field="label">
-                  </div>
-
-                  <div class="mtrol-resource-admin-card mtrol-resource-admin-card--mp">
-                    <label for="mtrol-mp-modifier-{{../actor.id}}-{{id}}">MP adicional</label>
-                    <input id="mtrol-mp-modifier-{{../actor.id}}-{{id}}"
-                           class="mtrol-resource-modifier-input mtrol-resource-modifier-entry-control"
-                           type="number" step="1" value="{{mp.value}}"
-                           data-entry-id="{{id}}" data-resource="mp" data-field="value">
-
-                    <label for="mtrol-mp-modifier-label-{{../actor.id}}-{{id}}">Motivo de MP</label>
-                    <input id="mtrol-mp-modifier-label-{{../actor.id}}-{{id}}"
-                           class="mtrol-resource-modifier-input mtrol-resource-modifier-entry-control"
-                           type="text" value="{{mp.label}}"
-                           data-entry-id="{{id}}" data-resource="mp" data-field="label">
-                  </div>
-                </article>
-              {{/each}}
-            </div>
-
-            <footer class="mtrol-resource-admin-footer">
-              <button type="button" class="mtrol-resource-modifier-add" aria-label="Agregar modificador" title="Agregar modificador">
-                <i class="fas fa-plus" aria-hidden="true"></i>
-              </button>
-            </footer>
-          </section>
-          </details>
-        {{/if}}
-      </section>
-          </div>
-          <section class="mtrol-personaje-summary" aria-label="Resumen de progresión">
-            <div class="mtrol-section-frame mtrol-section-frame--progression" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-<h2 class="mtrol-workspace-heading"><span>Progresión</span></h2>
-<dl class="mtrol-summary-level"><div><dt>Nivel</dt><dd>{{system.recursos.nivel}}</dd></div></dl>
-<div class="mtrol-summary-experience">
-  <span>Experiencia</span>
-  {{#unless progressionEvaluation.maximumLevel}}
-    <small>{{progressionEvaluation.expProgress.text}}</small>
-    <progress max="100" value="{{progressionEvaluation.expProgress.percent}}" aria-label="Experiencia para el siguiente nivel"></progress>
-  {{else}}
-    <strong>{{system.recursos.exp}} EXP</strong>
-  {{/unless}}
-</div>
-<div class="mtrol-section-separator" aria-hidden="true"></div>
-<dl class="mtrol-summary-secondary">
-<div><dt>Misiones completadas</dt><dd>{{system.progression.missionsCompleted}}</dd></div>
-<div><dt>MVP</dt><dd>{{system.recursos.mvp}}</dd></div>
-<div><dt>Doblones</dt><dd>{{system.recursos.doblones}}</dd></div></dl>
-</section>
-        </aside>
-        <main class="mtrol-personaje-attributes-column">
-          <section class="mtrol-preparation-status" aria-label="Preparación acumulada">
-        <span>En preparación: <strong>+{{mtrolPreparation.value}}</strong></span>
-        {{#if esGM}}
-          <div class="mtrol-preparation-controls" aria-label="Modificar Preparación">
-            <button type="button" class="mtrol-preparation-adjust" data-delta="-1" title="Reducir Preparación" {{#if mtrolPreparation.atMinimum}}disabled{{/if}}>−</button>
-            <button type="button" class="mtrol-preparation-adjust" data-delta="1" title="Aumentar Preparación" {{#if mtrolPreparation.atMaximum}}disabled{{/if}}>+</button>
-          </div>
-        {{/if}}
-      </section>
-          <section class="mtrol-panel atributos">
-        <div class="mtrol-section-frame mtrol-section-frame--attributes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <h2 class="mtrol-workspace-heading"><span>Atributos</span></h2>
-        <div class="atributos-grid mtrol-atributos-premium">
-
-          <section class="mtrol-attribute-group mtrol-attribute-group-physical" aria-label="Atributos Físicos">
-            <header class="mtrol-attribute-group-header">
-              <span>Físicos</span>
-            </header>
-
-            <div class="mtrol-attribute-group-grid">
-
-              <div class="atributo mtrol-attribute-card" data-attr="resistencia" data-atributo="resistencia">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Resistencia</label>
-                  <input type="number" name="system.atributos.resistencia" value="{{system.atributos.resistencia}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.resistencia}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:resistencia" data-mtrol-formula="1d10 + {{system.atributos.resistencia}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="resistencia">Ejecutar</button>
-                </div>
-              </div>
-
-              <div class="atributo mtrol-attribute-card" data-attr="fuerza" data-atributo="fuerza">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Fuerza</label>
-                  <input type="number" name="system.atributos.fuerza" value="{{system.atributos.fuerza}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.fuerza}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:fuerza" data-mtrol-formula="1d10 + {{system.atributos.fuerza}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="fuerza">Ejecutar</button>
-                </div>
-              </div>
-
-              <div class="atributo mtrol-attribute-card" data-attr="destreza" data-atributo="destreza">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Destreza</label>
-                  <input type="number" name="system.atributos.destreza" value="{{system.atributos.destreza}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.destreza}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:destreza" data-mtrol-formula="1d10 + {{system.atributos.destreza}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="destreza">Ejecutar</button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="mtrol-attribute-group mtrol-attribute-group-mental" aria-label="Atributos Mentales">
-            <header class="mtrol-attribute-group-header">
-              <span>Mentales</span>
-            </header>
-
-            <div class="mtrol-attribute-group-grid">
-
-              <div class="atributo mtrol-attribute-card" data-attr="inteligencia" data-atributo="inteligencia">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Inteligencia</label>
-                  <input type="number" name="system.atributos.inteligencia" value="{{system.atributos.inteligencia}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.inteligencia}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:inteligencia" data-mtrol-formula="1d10 + {{system.atributos.inteligencia}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="inteligencia">Ejecutar</button>
-                </div>
-              </div>
-
-              <div class="atributo mtrol-attribute-card" data-attr="voluntad" data-atributo="voluntad">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Voluntad</label>
-                  <input type="number" name="system.atributos.voluntad" value="{{system.atributos.voluntad}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.voluntad}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:voluntad" data-mtrol-formula="1d10 + {{system.atributos.voluntad}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="voluntad">Ejecutar</button>
-                </div>
-              </div>
-
-              <div class="atributo mtrol-attribute-card" data-attr="percepcion" data-atributo="percepcion">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Percepción</label>
-                  <input type="number" name="system.atributos.percepcion" value="{{system.atributos.percepcion}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.percepcion}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:percepcion" data-mtrol-formula="1d10 + {{system.atributos.percepcion}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="percepcion">Ejecutar</button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section class="mtrol-attribute-group mtrol-attribute-group-spiritual" aria-label="Atributos Sociales y Espirituales">
-            <header class="mtrol-attribute-group-header">
-              <span>Sociales y Espirituales</span>
-            </header>
-
-            <div class="mtrol-attribute-group-grid">
-
-              <div class="atributo mtrol-attribute-card" data-attr="carisma" data-atributo="carisma">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Carisma</label>
-                  <input type="number" name="system.atributos.carisma" value="{{system.atributos.carisma}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.carisma}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:carisma" data-mtrol-formula="1d10 + {{system.atributos.carisma}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="carisma">Ejecutar</button>
-                </div>
-              </div>
-
-              <div class="atributo mtrol-attribute-card" data-attr="aura" data-atributo="aura">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Aura</label>
-                  <input type="number" name="system.atributos.aura" value="{{system.atributos.aura}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.aura}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:aura" data-mtrol-formula="1d10 + {{system.atributos.aura}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="aura">Ejecutar</button>
-                </div>
-              </div>
-
-              <div class="atributo mtrol-attribute-card" data-attr="suerte" data-atributo="suerte">
-                <div class="mtrol-attribute-icon" aria-hidden="true"><img src="systems/mtrol/assets/ui/attributes/attribute-symbols-clean-v2.png" alt=""></div>
-                <div class="mtrol-attribute-main">
-                  <label>Suerte</label>
-                  <input type="number" name="system.atributos.suerte" value="{{system.atributos.suerte}}" {{#unless esGM}}disabled{{/unless}}>
-                  <span class="mtrol-action-formula">1D10 + {{system.atributos.suerte}}</span>
-                </div>
-                <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:suerte" data-mtrol-formula="1d10 + {{system.atributos.suerte}}" data-mtrol-dharma-eligible="true">
-                  <button type="button" class="mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><i class="fas fa-fire" aria-hidden="true"></i><span class="mtrol-dharma-label">Gastar Dharma</span></button>
-                  <button type="button" class="mtrol-action-execute mtrol-roll-atributo" data-atributo="suerte">Ejecutar</button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-        </div>
-      </section>
-        </main>
-        <aside class="mtrol-personaje-resources-column" aria-label="Recursos">
-          <div class="mtrol-section-frame mtrol-section-frame--resources" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <h2 class="mtrol-workspace-heading"><span>Recursos</span></h2>
-          <section class="mtrol-hero-vitals">
-
-      <div class="mtrol-hero-vital hp">
-
-        <div class="mtrol-vital-icon" aria-hidden="true">
-          <img class="mtrol-vital-icon-image"
-               src="systems/mtrol/assets/ui/personaje-polish/mt-icon-vida.png"
-               alt="">
-        </div>
-
-        <div class="mtrol-vital-content">
-          <div class="mtrol-vital-top">
-            <label>Vida</label>
-            <span class="mtrol-vital-current">
-              <input class="mtrol-vital-field"
-                     type="number"
-                     name="system.vitales.hp.value"
-                     value="{{system.vitales.hp.value}}"
-                     min="0"
-                     data-vital="hp"
-                     data-field="value"
-                     {{#unless puedeEditarVitales}}disabled{{/unless}} />
-              <span>/</span>
-              <input class="mtrol-vital-field"
-                     type="number"
-                     name="system.vitales.hp.max"
-                     value="{{system.vitales.hp.max}}"
-                     min="0"
-                     data-vital="hp"
-                     data-field="max"
-                     {{#unless puedeEditarVitalesMax}}disabled{{/unless}} />
-            </span>
-          </div>
-
-          <div class="mtrol-vital-bar resource-bar">
-            <div class="mtrol-vital-track resource-bar__track">
-              <div class="mtrol-vital-fill resource-bar__fill hp-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje.hp}}%;"></div>
-            </div>
-            <img class="mtrol-vital-frame resource-bar__frame"
-                 src="systems/mtrol/assets/ui/personaje-premium/resources/mp-frame.png"
-                 alt=""
-                 aria-hidden="true">
-          </div>
-        </div>
-
-      </div>
-
-      <div class="mtrol-hero-vital mp">
-
-        <div class="mtrol-vital-icon" aria-hidden="true">
-          <img class="mtrol-vital-icon-image"
-               src="systems/mtrol/assets/ui/personaje-polish/mt-icon-mana.png"
-               alt="">
-        </div>
-
-        <div class="mtrol-vital-content">
-          <div class="mtrol-vital-top">
-            <label>Maná</label>
-            <span class="mtrol-vital-current">
-              <input class="mtrol-vital-field"
-                     type="number"
-                     name="system.vitales.mp.value"
-                     value="{{system.vitales.mp.value}}"
-                     min="0"
-                     data-vital="mp"
-                     data-field="value"
-                     {{#unless puedeEditarVitales}}disabled{{/unless}} />
-              <span>/</span>
-              <input class="mtrol-vital-field"
-                     type="number"
-                     name="system.vitales.mp.max"
-                     value="{{system.vitales.mp.max}}"
-                     min="0"
-                     data-vital="mp"
-                     data-field="max"
-                     {{#unless puedeEditarVitalesMax}}disabled{{/unless}} />
-            </span>
-          </div>
-
-          <div class="mtrol-vital-bar resource-bar">
-            <div class="mtrol-vital-track resource-bar__track">
-              <div class="mtrol-vital-fill resource-bar__fill mp-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje.mp}}%;"></div>
-            </div>
-            <img class="mtrol-vital-frame resource-bar__frame"
-                 src="systems/mtrol/assets/ui/personaje-premium/resources/mp-frame.png"
-                 alt=""
-                 aria-hidden="true">
-          </div>
-        </div>
-
-      </div>
-
-    </section>
-          <div class="mtrol-section-separator" aria-hidden="true"></div>
-          <div class="mtrol-hero-stat mtrol-destiny-stat mtrol-particle-anchor dharma"
-               data-mtrol-particle-target="dharma"
-               data-mtrol-particle-trigger="critical-counter-change"
-               aria-label="Dharma: {{mtrolDharmaDisplay.value}} de 5">
-            <div class="mtrol-destiny-heading">
-              <label>Dharma</label>
-              <strong>{{mtrolDharmaDisplay.value}} / 5</strong>
-            </div>
-            <div class="mtrol-destiny-segments" aria-hidden="true">
-              {{#each mtrolDharmaDisplay.segments}}
-                <span class="mtrol-destiny-segment {{#if active}}is-active{{/if}} {{#if editable}}is-editable{{/if}}"
-                      data-segment="{{position}}" data-resource="{{resource}}" data-value="{{value}}"></span>
-              {{/each}}
-            </div>
-          </div>
-          <div class="mtrol-hero-stat mtrol-destiny-stat mtrol-particle-anchor karma"
-               data-mtrol-particle-target="karma"
-               data-mtrol-particle-trigger="fumble-counter-change"
-               aria-label="Karma: {{mtrolKarmaDisplay.value}} de 5">
-            <div class="mtrol-destiny-heading">
-              <label>Karma</label>
-              <strong>{{mtrolKarmaDisplay.value}} / 5</strong>
-            </div>
-            <div class="mtrol-destiny-segments" aria-hidden="true">
-              {{#each mtrolKarmaDisplay.segments}}
-                <span class="mtrol-destiny-segment {{#if active}}is-active{{/if}} {{#if editable}}is-editable{{/if}}"
-                      data-segment="{{position}}" data-resource="{{resource}}" data-value="{{value}}"></span>
-              {{/each}}
-            </div>
-          </div>
-          <div class="mtrol-section-separator" aria-hidden="true"></div>
-          <div class="mtrol-hero-conditions" aria-label="Corrupción y Estrés">
-          {{#each mtrolProgressionConditions}}
-            <div class="mtrol-hero-condition {{key}}" aria-label="{{label}}: {{value}} de 10">
-              <div class="mtrol-hero-condition-heading">
-                <span>{{label}}</span>
-                <strong>{{value}} / 10</strong>
-              </div>
-              <div class="mtrol-hero-condition-segments" aria-hidden="true">
-                {{#each segments}}<span class="mtrol-hero-condition-segment mtrol-destiny-segment {{#if active}}is-active{{/if}} {{#if @root.esGM}}is-editable{{/if}}" data-resource="{{../key}}" data-value="{{position}}"></span>{{/each}}
-              </div>
-            </div>
-          {{/each}}
-        </div>
-          <img class="mtrol-institutional-signature"
-               src="systems/mtrol/mt%20emblem%20signature.png"
-               alt="" aria-hidden="true" draggable="false">
-        </aside>
-      </div>
-
-    </div>
-
-    <!-- =============================== -->
-    <!-- TAB COMBATE -->
-    <!-- =============================== -->
-
-    <div class="tab mtrol-tab-combate" data-group="primary" data-tab="combate">
-      <section class="mtrol-preparation-status mtrol-preparation-status--combat" aria-label="Preparación de combate">
-        <span>En preparación: <strong>+{{mtrolPreparation.value}}</strong></span>
-        <button type="button"
-                class="mtrol-prepare-turn"
-                title="{{mtrolPreparation.reason}}"
-                {{#unless mtrolPreparation.canPrepare}}disabled{{/unless}}>Prepararse</button>
-        {{#if esGM}}
-          <div class="mtrol-preparation-controls" aria-label="Modificar Preparación">
-            <button type="button" class="mtrol-preparation-adjust" data-delta="-1" title="Reducir Preparación" {{#if mtrolPreparation.atMinimum}}disabled{{/if}}>−</button>
-            <button type="button" class="mtrol-preparation-adjust" data-delta="1" title="Aumentar Preparación" {{#if mtrolPreparation.atMaximum}}disabled{{/if}}>+</button>
-          </div>
-        {{/if}}
-      </section>
-      <section class="mtrol-combat-library" aria-label="Biblioteca de acciones de combate">
-        <div class="mtrol-combat-grid">
-        {{#each combatLibrary.actions}}
-          <article class="mtrol-combat-card mtrol-item"
-                   data-item-id="{{this.id}}"
-                   data-combat-nature="{{this.mtrolCombatNature}}"
-                   data-cooldown-available="{{this.mtrolCooldownAvailable}}">
-            <div class="mtrol-combat-card-artwork">
-              <img class="mtrol-combat-card-artwork-image"
-                   src="{{this.mtrolBanner}}"
-                   data-fallback="icons/svg/item-bag.svg"
-                   alt="{{this.name}}">
-              <span class="mtrol-combat-card-artwork-gradient" aria-hidden="true"></span>
-            </div>
-
-            <div class="mtrol-combat-card-content">
-              <h3 class="mtrol-combat-card-name">{{this.name}}</h3>
-
-              <div class="mtrol-dharma-action mtrol-combat-card-actions"
-                   data-mtrol-section="combate"
-                   data-mtrol-action-key="item:{{this.id}}"
-                   data-mtrol-formula="{{this.mtrolRollFormula}}"
-                   data-mtrol-dharma-eligible="{{this.mtrolDharmaEligible}}"
-                   data-mtrol-dharma-prepared="false">
-                <button type="button"
-                        class="mtrol-action-execute mtrol-combat-use competencia-roll"
-                        data-item-id="{{this.id}}"
-                        {{#unless this.mtrolActionAvailable}}disabled title="{{this.mtrolActionUnavailableReason}}"{{/unless}}>Ejecutar</button>
-                <button type="button"
-                        class="mtrol-dharma-prepare"
-                        aria-pressed="false"
-                        title="{{this.mtrolDharmaTitle}}"
-                        {{#unless this.mtrolDharmaEnabled}}disabled{{/unless}}>
-                  <span class="mtrol-dharma-label">Quemar Dharma</span>
-                </button>
-              </div>
-
-              {{#if this.mtrolShowMeta}}
-                <div class="mtrol-combat-card-meta" aria-label="Datos mecánicos de {{this.name}}">
-                  {{#if this.mtrolShowMp}}<span class="mtrol-combat-card-stat">MP {{this.mtrolMpCost}}</span>{{/if}}
-                  {{#if this.mtrolShowCooldown}}<span class="mtrol-combat-card-stat {{#unless this.mtrolCooldownAvailable}}is-cooldown{{/unless}}">{{#if this.mtrolCooldownAvailable}}CD {{this.mtrolCooldown}}{{else}}En enfriamiento{{/if}}</span>{{/if}}
-                  {{#if this.mtrolShowStack}}<span class="mtrol-combat-card-stat">STACK {{this.mtrolStack}}</span>{{/if}}
-                </div>
+                <span {{#if selectedClassInvalid}}class="mt-invalido"{{/if}}>{{#if selectedClassId}}{{selectedClassLabel}}{{else}}{{#if selectedClassInvalid}}Clase inválida{{else}}Sin clase{{/if}}{{/if}}</span>
               {{/if}}
             </div>
+            <div class="mt-fila"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-raza.svg" width="34" height="34" alt=""><span>Raza</span>
+              {{#if canManageRace}}
+                <select class="mt-llano mtrol-race-select" aria-label="Raza del personaje">
+                  <option value="" disabled {{#unless selectedRaceId}}selected{{/unless}}>{{#if selectedRaceInvalid}}Raza inválida{{else}}Sin raza{{/if}}</option>
+                  {{#each raceOptions}}
+                    <option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+                  {{/each}}
+                </select>
+              {{else}}
+                <span {{#if selectedRaceInvalid}}class="mt-invalido"{{/if}}>{{#if selectedRaceId}}{{selectedRaceLabel}}{{else}}{{#if selectedRaceInvalid}}Raza inválida{{else}}Sin raza{{/if}}{{/if}}</span>
+              {{/if}}
+            </div>
+            <div class="mt-fila"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-titulo.svg" width="34" height="34" alt=""><span>Título</span>
+              <input class="mt-valor mt-texto" type="text" name="system.identidad.titulo" value="{{system.identidad.titulo}}" placeholder="—" aria-label="Título">
+            </div>
+          </section>
 
-            <img class="mtrol-combat-card-frame"
-                 src="systems/mtrol/assets/ui/combat/combat-card-frame.png"
-                 alt=""
-                 aria-hidden="true">
-          </article>
-        {{/each}}
+          <section class="mt-marco mt-progreso-pj" aria-label="Resumen de progresión">
+            <header><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-encabezado.svg" width="46" height="46" alt=""><h2 class="mt-titulo">PROGRESIÓN</h2></header><div class="mt-divisor"></div>
+            <div class="mt-fila mt-nivel"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-nivel.svg" width="36" height="36" alt=""><span>Nivel</span><div class="mt-hexagono mt-oro"><span>{{system.recursos.nivel}}</span></div></div>
+            <div class="mt-exp"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-experiencia.svg" width="36" height="36" alt=""><span>Experiencia</span>
+              {{#if progressionEvaluation.maximumLevel}}
+                <span>{{mtrolProgressionFigures.exp.text}} EXP</span>
+                <div class="mt-avance mt-borde-oro"><div class="mt-oro" style="--v: 100%;"></div></div>
+              {{else}}
+                <span>{{progressionEvaluation.expProgress.text}}</span>
+                <div class="mt-avance mt-borde-oro" role="progressbar" aria-label="Experiencia para el siguiente nivel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{progressionEvaluation.expProgress.percent}}"><div {{#if progressionEvaluation.expProgress.percent}}class="mt-oro"{{/if}} style="--v: {{progressionEvaluation.expProgress.percent}}%;"></div></div>
+              {{/if}}
+            </div>
+            <div class="mt-fila"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-misiones.svg" width="36" height="36" alt=""><span>Misiones completadas</span><span>{{mtrolProgressionFigures.missions.text}}</span></div>
+            <div class="mt-fila"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-mvp-corona.svg" width="36" height="36" alt=""><span>MVP</span><span>{{mtrolProgressionFigures.mvp.text}}</span></div>
+            <div class="mt-fila"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-doblones.svg" width="36" height="36" alt=""><span>Doblones</span><span>{{mtrolProgressionFigures.doblones.text}}</span></div>
+          </section>
         </div>
 
-        {{#if combatLibrary.empty}}
-          <p class="mtrol-combat-empty">No hay acciones equipadas en combate.</p>
+        <div>
+          <section class="mt-marco mt-estado mt-preparacion" aria-label="Preparación acumulada"><span>Estado:</span><span>En preparación: <b>+{{mtrolPreparation.value}}</b></span></section>
+          <section class="mt-marco mt-atributos">
+            <h2><i class="mt-divisor"></i>ATRIBUTOS<i class="mt-divisor"></i></h2><div class="mt-divisor"></div>
+            <div class="mt-grilla">
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-resistencia.svg" width="80" height="80" alt="">
+              <h3>Resistencia</h3>
+              <input class="mt-valor" type="number" name="system.atributos.resistencia" value="{{system.atributos.resistencia}}" aria-label="Resistencia" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.resistencia}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:resistencia" data-mtrol-formula="1d10 + {{system.atributos.resistencia}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="resistencia"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-fuerza.svg" width="80" height="80" alt="">
+              <h3>Fuerza</h3>
+              <input class="mt-valor" type="number" name="system.atributos.fuerza" value="{{system.atributos.fuerza}}" aria-label="Fuerza" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.fuerza}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:fuerza" data-mtrol-formula="1d10 + {{system.atributos.fuerza}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="fuerza"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-destreza.svg" width="80" height="80" alt="">
+              <h3>Destreza</h3>
+              <input class="mt-valor" type="number" name="system.atributos.destreza" value="{{system.atributos.destreza}}" aria-label="Destreza" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.destreza}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:destreza" data-mtrol-formula="1d10 + {{system.atributos.destreza}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="destreza"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-inteligencia.svg" width="80" height="80" alt="">
+              <h3>Inteligencia</h3>
+              <input class="mt-valor" type="number" name="system.atributos.inteligencia" value="{{system.atributos.inteligencia}}" aria-label="Inteligencia" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.inteligencia}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:inteligencia" data-mtrol-formula="1d10 + {{system.atributos.inteligencia}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="inteligencia"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-voluntad.svg" width="80" height="80" alt="">
+              <h3>Voluntad</h3>
+              <input class="mt-valor" type="number" name="system.atributos.voluntad" value="{{system.atributos.voluntad}}" aria-label="Voluntad" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.voluntad}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:voluntad" data-mtrol-formula="1d10 + {{system.atributos.voluntad}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="voluntad"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-percepcion.svg" width="80" height="80" alt="">
+              <h3>Percepción</h3>
+              <input class="mt-valor" type="number" name="system.atributos.percepcion" value="{{system.atributos.percepcion}}" aria-label="Percepción" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.percepcion}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:percepcion" data-mtrol-formula="1d10 + {{system.atributos.percepcion}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="percepcion"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-carisma.svg" width="80" height="80" alt="">
+              <h3>Carisma</h3>
+              <input class="mt-valor" type="number" name="system.atributos.carisma" value="{{system.atributos.carisma}}" aria-label="Carisma" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.carisma}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:carisma" data-mtrol-formula="1d10 + {{system.atributos.carisma}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="carisma"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-aura.svg" width="80" height="80" alt="">
+              <h3>Aura</h3>
+              <input class="mt-valor" type="number" name="system.atributos.aura" value="{{system.atributos.aura}}" aria-label="Aura" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.aura}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:aura" data-mtrol-formula="1d10 + {{system.atributos.aura}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="aura"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            <article class="mt-marco mt-atributo mt-atrib">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/atributos/mt-attr-suerte.svg" width="80" height="80" alt="">
+              <h3>Suerte</h3>
+              <input class="mt-valor" type="number" name="system.atributos.suerte" value="{{system.atributos.suerte}}" aria-label="Suerte" {{#unless esGM}}disabled{{/unless}}>
+              <small>(1d10 + {{system.atributos.suerte}})</small>
+              <div class="mtrol-dharma-action" data-mtrol-section="atributos" data-mtrol-action-key="attribute:suerte" data-mtrol-formula="1d10 + {{system.atributos.suerte}}" data-mtrol-dharma-eligible="true">
+                <button type="button" class="mt-btn mtrol-action-execute mtrol-roll-atributo" data-atributo="suerte"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado.svg" width="28" height="28" alt=""><span>Tirar</span></button>
+                <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" title="{{mtrolDharmaTitle}}" {{#unless mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+            </article>
+            </div>
+          </section>
+        </div>
+
+        <div>
+          <section class="mt-marco mt-recursos" aria-label="Recursos">
+            <span class="mt-rombo mt-arriba"></span><h2 class="mt-titulo">RECURSOS</h2><div class="mt-divisor"></div>
+          <div class="mt-recurso mt-vital mtrol-hero-vital">
+            <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-vida.svg" width="48" height="48" alt=""><span>Vida</span>
+            <span class="mt-cuenta">
+              <input class="mt-valor mtrol-vital-field" type="number" min="0" name="system.vitales.hp.value" value="{{system.vitales.hp.value}}" data-vital="hp" data-field="value" aria-label="Vida actual" {{#unless puedeEditarVitales}}disabled{{/unless}}> /
+              <input class="mt-valor mtrol-vital-field" type="number" min="0" name="system.vitales.hp.max" value="{{system.vitales.hp.max}}" data-vital="hp" data-field="max" aria-label="Vida máxima" {{#unless puedeEditarVitalesMax}}disabled{{/unless}}>
+            </span>
+            <div class="mt-barra mt-oro"><div><div class="mt-vida mtrol-vital-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje.hp}}%;"></div></div></div>
+          </div>
+          <div class="mt-recurso mt-vital mtrol-hero-vital">
+            <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-mana.svg" width="48" height="48" alt=""><span>Maná</span>
+            <span class="mt-cuenta">
+              <input class="mt-valor mtrol-vital-field" type="number" min="0" name="system.vitales.mp.value" value="{{system.vitales.mp.value}}" data-vital="mp" data-field="value" aria-label="Maná actual" {{#unless puedeEditarVitales}}disabled{{/unless}}> /
+              <input class="mt-valor mtrol-vital-field" type="number" min="0" name="system.vitales.mp.max" value="{{system.vitales.mp.max}}" data-vital="mp" data-field="max" aria-label="Maná máximo" {{#unless puedeEditarVitalesMax}}disabled{{/unless}}>
+            </span>
+            <div class="mt-barra mt-oro"><div><div class="mt-mana mtrol-vital-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje.mp}}%;"></div></div></div>
+          </div>
+            <hr class="mt-linea">
+          <div class="mt-recurso" aria-label="Dharma: {{mtrolDharmaDisplay.value}} de 5">
+            <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-dharma.svg" width="48" height="48" alt=""><span>Dharma</span><span>{{mtrolDharmaDisplay.value}} / 5</span>
+            <div class="mt-casilleros">
+              {{#each mtrolDharmaDisplay.segments}}
+                {{#if editable}}<button type="button" class="mtrol-destiny-segment is-editable mt-dharma {{#if active}}is-active{{/if}}" data-resource="{{resource}}" data-value="{{value}}" aria-label="Dharma: {{position}} de 5"></button>{{else}}<i class="mtrol-destiny-segment mt-dharma {{#if active}}is-active{{/if}}"></i>{{/if}}
+              {{/each}}
+            </div>
+          </div>
+          <div class="mt-recurso" aria-label="Karma: {{mtrolKarmaDisplay.value}} de 5">
+            <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-karma.svg" width="48" height="48" alt=""><span>Karma</span><span>{{mtrolKarmaDisplay.value}} / 5</span>
+            <div class="mt-casilleros">
+              {{#each mtrolKarmaDisplay.segments}}
+                {{#if editable}}<button type="button" class="mtrol-destiny-segment is-editable mt-karma {{#if active}}is-active{{/if}}" data-resource="{{resource}}" data-value="{{value}}" aria-label="Karma: {{position}} de 5"></button>{{else}}<i class="mtrol-destiny-segment mt-karma {{#if active}}is-active{{/if}}"></i>{{/if}}
+              {{/each}}
+            </div>
+          </div>
+            {{#each mtrolProgressionConditions}}
+              <div class="mt-recurso" aria-label="{{label}}: {{value}} de 10">
+                <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-{{key}}.svg" width="48" height="48" alt=""><span>{{label}}</span><span>{{value}} / 10</span>
+                <div class="mt-casilleros">{{#each segments}}
+                {{#if @root.esGM}}<button type="button" class="mtrol-destiny-segment is-editable mt-{{../key}} {{#if active}}is-active{{/if}}" data-resource="{{../key}}" data-value="{{position}}" aria-label="{{../label}}: {{position}} de 10"></button>{{else}}<i class="mtrol-destiny-segment mt-{{../key}} {{#if active}}is-active{{/if}}"></i>{{/if}}
+              {{/each}}</div>
+              </div>
+            {{/each}}
+          </section>
+
+          <section class="mt-marco mt-diario" aria-label="Diario del personaje">
+            <span class="mt-rombo mt-arriba"></span><span class="mt-rombo mt-abajo"></span>
+            <div class="mt-divisor"></div><p class="mt-titulo">DIARIO DEL</p><p class="mt-titulo">PERSONAJE</p><div class="mt-divisor"></div>
+            <img src="systems/mtrol/assets/ui/hoja/diario/mt-diario.webp" alt="">
+            <button type="button" class="mt-btn" data-mtrol-open-journal title="Diario del personaje"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-libro.svg" width="42" height="42" alt=""><span>Abrir diario</span></button>
+          </section>
+        </div>
+      </div>
+
+      {{#if canManageResourceModifiers}}
+      <details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-personaje">
+        <summary><i class="fas fa-caret-right mt-fa" aria-hidden="true"></i>Administración GM: ajustes de recursos</summary>
+        <div class="mt-cont">
+          <section class="mt-todo">
+            <h4>Modificadores permanentes de HP y MP</h4>
+            {{#each resourceModifierEntries}}
+              <div class="mt-linea-gm" data-entry-id="{{id}}">
+                <label>HP <input class="mt-campo mtrol-resource-modifier-entry-control" type="number" step="1" value="{{hp.value}}" data-entry-id="{{id}}" data-resource="hp" data-field="value"></label>
+                <input class="mt-campo mt-crece mtrol-resource-modifier-entry-control" type="text" value="{{hp.label}}" placeholder="Motivo de HP" aria-label="Motivo de HP" data-entry-id="{{id}}" data-resource="hp" data-field="label">
+                <label>MP <input class="mt-campo mtrol-resource-modifier-entry-control" type="number" step="1" value="{{mp.value}}" data-entry-id="{{id}}" data-resource="mp" data-field="value"></label>
+                <input class="mt-campo mt-crece mtrol-resource-modifier-entry-control" type="text" value="{{mp.label}}" placeholder="Motivo de MP" aria-label="Motivo de MP" data-entry-id="{{id}}" data-resource="mp" data-field="label">
+                <button type="button" class="mt-btn mt-icono mtrol-resource-modifier-delete" data-entry-id="{{id}}" title="Eliminar modificador" aria-label="Eliminar modificador"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-borrar.svg" width="24" height="24" alt=""></button>
+              </div>
+            {{else}}
+              <p>No hay modificadores.</p>
+            {{/each}}
+            <div class="mt-linea-gm mt-pie-gm">
+              <button type="button" class="mt-btn mtrol-resource-modifier-add"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="20" height="20" alt=""><span>Agregar modificador</span></button>
+              {{#if raceCreationGrant.applied}}
+                <span class="mt-nota">Beneficios de creación aplicados: {{raceCreationGrant.sourceLabel}}</span>
+              {{else}}
+                <button type="button" class="mt-btn mtrol-race-creation-grant" {{#unless raceCreationGrant.canApply}}disabled title="Elegí una raza primero."{{/unless}}><span>Aplicar beneficios de creación</span></button>
+              {{/if}}
+            </div>
+          </section>
+        </div>
+      </details>
+      {{/if}}
+    </div>
+    <!-- COMBATE -->
+    <div class="tab mtrol-tab-combate mt-combate" data-group="primary" data-tab="combate">
+      <section class="mt-marco mt-estado-combate mt-preparacion" aria-label="Preparación de combate">
+        <span>En preparación: <b>+{{mtrolPreparation.value}}</b></span>
+        <button type="button" class="mt-btn mt-prep mtrol-prepare-turn" title="{{mtrolPreparation.reason}}" {{#unless mtrolPreparation.canPrepare}}disabled{{/unless}}><span>Prepararse</span></button>
+        {{#if esGM}}
+          <span class="mt-ajuste" role="group" aria-label="Modificar Preparación">
+            <button type="button" class="mt-btn mt-icono mtrol-preparation-adjust" data-delta="-1" title="Reducir Preparación" aria-label="Reducir Preparación" {{#if mtrolPreparation.atMinimum}}disabled{{/if}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-menos.svg" width="20" height="20" alt=""></button>
+            <button type="button" class="mt-btn mt-icono mtrol-preparation-adjust" data-delta="1" title="Aumentar Preparación" aria-label="Aumentar Preparación" {{#if mtrolPreparation.atMaximum}}disabled{{/if}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="20" height="20" alt=""></button>
+          </span>
         {{/if}}
       </section>
 
-      {{#if esGM}}
-        <section class="sheet-section combate-section mtrol-combat-admin" aria-labelledby="mtrol-combat-admin-title-{{actor.id}}">
-          <h2 id="mtrol-combat-admin-title-{{actor.id}}">
-            Barra de Combate
-            <a class="add-habilidad-combate" title="Agregar habilidad de combate" aria-label="Agregar habilidad de combate">
-              <i class="fas fa-plus" aria-hidden="true"></i>
-            </a>
-          </h2>
-
-          <div class="combat-skills-bar">
-            {{#if habilidadesCombate.length}}
-              {{#each habilidadesCombate}}
-                <article class="combat-skill-card mtrol-item" data-item-id="{{this.id}}">
-                  <header class="combat-skill-header">
-                    <div class="combat-skill-title">
-                      {{#if this.imgSeguro}}
-                        <img class="combat-skill-icon"
-                             src="{{this.imgSeguro}}"
-                             data-fallback="icons/svg/item-bag.svg"
-                             alt="{{this.name}}">
-                      {{else}}
-                        <span class="combat-skill-icon combat-skill-icon-fallback" aria-hidden="true">
-                          <i class="fas fa-bolt"></i>
-                        </span>
-                      {{/if}}
-                      <span class="combat-skill-name">{{this.name}}</span>
-                    </div>
-
-                    <div class="combat-skill-state">
-                      <span class="combat-skill-level">Nv. {{this.system.nivel}}</span>
-                      {{#if this.system.equipadaCombate}}
-                        <span class="combat-skill-status is-equipped">Equipada</span>
-                      {{else}}
-                        <span class="combat-skill-status is-unequipped">Reserva</span>
-                      {{/if}}
-                    </div>
-                  </header>
-
-                  <span class="mtrol-action-formula">{{this.mtrolRollFormula}}</span>
-
-                  <div class="combat-skill-actions">
-                    {{#if this.mtrolIsProgressionCompetence}}
-                      <a class="competencia-down" data-item-id="{{this.id}}" title="Bajar nivel"><i class="fas fa-minus"></i></a>
-                      <a class="competencia-up" data-item-id="{{this.id}}" title="Subir nivel"><i class="fas fa-plus"></i></a>
-                    {{/if}}
-
-                    <div class="mtrol-dharma-action mtrol-dharma-action--compact"
-                         data-mtrol-section="combate"
-                         data-mtrol-action-key="item:{{this.id}}"
-                         data-mtrol-formula="{{this.mtrolRollFormula}}"
-                         data-mtrol-dharma-eligible="{{this.mtrolDharmaEligible}}"
-                         data-mtrol-dharma-prepared="false">
-                       <button type="button"
-                               class="mtrol-action-execute competencia-roll"
-                               data-item-id="{{this.id}}"
-                               {{#unless this.mtrolActionAvailable}}disabled title="{{this.mtrolActionUnavailableReason}}"{{/unless}}>Ejecutar</button>
-                      <button type="button"
-                              class="mtrol-dharma-prepare"
-                              aria-pressed="false"
-                              title="{{this.mtrolDharmaTitle}}"
-                              {{#unless this.mtrolDharmaEnabled}}disabled{{/unless}}>
-                        <i class="fas fa-fire" aria-hidden="true"></i>
-                        <span class="mtrol-dharma-label">Quemar Dharma</span>
-                      </button>
-                    </div>
-
-                    {{#if this.system.equipadaCombate}}
-                      <a class="habilidad-combate-unequip" data-item-id="{{this.id}}" title="Desequipar de Combate">
-                        <i class="fas fa-times-circle"></i>
-                      </a>
-                    {{else}}
-                      <a class="habilidad-combate-equip" data-item-id="{{this.id}}" title="Equipar en Combate">
-                        <i class="fas fa-check-circle"></i>
-                      </a>
-                    {{/if}}
-
-                    <a class="item-edit" data-item-id="{{this.id}}" title="Editar"><i class="fas fa-edit"></i></a>
-                    <a class="item-delete" data-item-id="{{this.id}}" title="Eliminar"><i class="fas fa-trash"></i></a>
-                  </div>
-                </article>
-              {{/each}}
-            {{else}}
-              <p class="hint">No hay habilidades de combate creadas.</p>
-            {{/if}}
-          </div>
+      {{#if combatLibrary.empty}}
+        <p class="mt-vacio mt-sin-cartas">No hay acciones equipadas en combate.</p>
+      {{else}}
+        <section class="mt-cartas" aria-label="Biblioteca de acciones de combate">
+          {{#each combatLibrary.actions}}
+            <article class="mt-carta mtrol-item" data-item-id="{{this.id}}" data-combat-nature="{{this.mtrolCombatNature}}" data-cooldown-available="{{this.mtrolCooldownAvailable}}">
+              <img {{#if this.mtrolBannerContained}}class="mt-contenida"{{/if}} src="{{this.mtrolBanner}}" data-fallback="icons/svg/item-bag.svg" alt="">
+              <h3>{{this.name}}</h3>
+              <div class="mtrol-dharma-action" data-mtrol-section="combate" data-mtrol-action-key="item:{{this.id}}" data-mtrol-formula="{{this.mtrolRollFormula}}" data-mtrol-dharma-eligible="{{this.mtrolDharmaEligible}}" data-mtrol-dharma-prepared="false">
+                <button type="button" class="mt-principal mtrol-action-execute competencia-roll" data-item-id="{{this.id}}" {{#unless this.mtrolActionAvailable}}disabled title="{{this.mtrolActionUnavailableReason}}"{{/unless}}><i></i><span>EJECUTAR</span></button>
+                <button type="button" class="mt-btn mt-dharma mt-combate mtrol-dharma-prepare" aria-pressed="false" title="{{this.mtrolDharmaTitle}}" {{#unless this.mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama-combate.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+              </div>
+              <div class="mt-datos" aria-label="Datos mecánicos de {{this.name}}">
+                {{#if this.mtrolShowMp}}<span class="mt-dato">MP {{this.mtrolMpCost}}</span>{{/if}}
+                {{#if this.mtrolShowCooldown}}<span class="mt-dato {{#unless this.mtrolCooldownAvailable}}is-cooldown{{/unless}}">{{#if this.mtrolCooldownAvailable}}CD {{this.mtrolCooldown}}{{else}}En enfriamiento{{/if}}</span>{{/if}}
+                {{#if this.mtrolShowStack}}<span class="mt-dato">STACK {{this.mtrolStack}}</span>{{/if}}
+              </div>
+            </article>
+          {{/each}}
         </section>
       {{/if}}
 
-    </div>
-
-    <!-- =============================== -->
-    <!-- TAB COMPETENCIAS -->
-    <!-- =============================== -->
-
-    <div class="tab mtrol-tab-competencias" data-group="primary" data-tab="competencias">
-
-      <section class="mtrol-preparation-status" aria-label="Preparación acumulada">
-        <span>En preparación: <strong>+{{mtrolPreparation.value}}</strong></span>
-        {{#if esGM}}
-          <div class="mtrol-preparation-controls" aria-label="Modificar Preparación">
-            <button type="button" class="mtrol-preparation-adjust" data-delta="-1" title="Reducir Preparación" {{#if mtrolPreparation.atMinimum}}disabled{{/if}}>−</button>
-            <button type="button" class="mtrol-preparation-adjust" data-delta="1" title="Aumentar Preparación" {{#if mtrolPreparation.atMaximum}}disabled{{/if}}>+</button>
-          </div>
-        {{/if}}
-      </section>
-
-      <section class="mtrol-competencias-section" aria-label="Competencias">
-
-        <header class="mtrol-competencias-header">
-          {{#if esGM}}
-            <button type="button" class="add-competencia" title="Crear una competencia nueva">
-              <i class="fas fa-plus" aria-hidden="true"></i>
-              <span>Nueva</span>
-            </button>
-          {{/if}}
-        </header>
-
-        <div class="competencias-list">
-
-          {{#if competenciasGenerales.length}}
-
-            {{#each competenciasGenerales}}
-
-              <article class="competencia-row mtrol-item" data-item-id="{{this.id}}">
-
-                {{#if ../esGM}}
-                  <button type="button"
-                          class="competencia-medallion competencia-image-edit"
-                          title="Cambiar imagen de {{this.name}}"
-                          aria-label="Cambiar imagen de {{this.name}}">
-                    <img class="competencia-medallion-image" src="{{this.imgSeguro}}" data-fallback="icons/svg/item-bag.svg" alt="">
-                    <img class="competencia-medallion-frame" src="systems/mtrol/assets/ui/competencias/competencia-frame.png" alt="" aria-hidden="true">
-                    <span class="competencia-image-edit-indicator" aria-hidden="true"><i class="fas fa-image"></i></span>
-                  </button>
-                {{else}}
-                  <div class="competencia-medallion" aria-hidden="true">
-                    <img class="competencia-medallion-image" src="{{this.imgSeguro}}" data-fallback="icons/svg/item-bag.svg" alt="">
-                    <img class="competencia-medallion-frame" src="systems/mtrol/assets/ui/competencias/competencia-frame.png" alt="">
-                  </div>
-                {{/if}}
-
-                <div class="competencia-info">
-                  <span class="competencia-nombre">{{this.name}}</span>
-                  <span class="competencia-subtitle">
-                    {{#if this.mtrolRoleLabel}}{{this.mtrolRoleLabel}}{{else}}Competencia{{/if}}
-                  </span>
-                  <span class="mtrol-action-formula">{{this.mtrolRollFormula}}</span>
-                  <span class="competencia-mp-cost" aria-label="Próximo costo de MP: {{this.mtrolMpCost}}">
-                    MP {{this.mtrolMpCost}}
-                  </span>
-
-                  {{#if ../esGM}}
-                    <div class="competencia-admin-controls" aria-label="Administrar {{this.name}}">
-                      <button type="button" class="item-edit" data-item-id="{{this.id}}" title="Editar competencia" aria-label="Editar {{this.name}}"><i class="fas fa-edit" aria-hidden="true"></i></button>
-                      <button type="button" class="item-delete" data-item-id="{{this.id}}" title="Eliminar competencia" aria-label="Eliminar {{this.name}}"><i class="fas fa-trash" aria-hidden="true"></i></button>
-                    </div>
+      {{#if esGM}}
+      <details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-combate">
+        <summary><i class="fas fa-caret-right mt-fa" aria-hidden="true"></i>Administración GM: barra de combate</summary>
+        <div class="mt-cont">
+          <section class="mt-todo">
+            {{#each habilidadesCombate}}
+              <div class="mt-hab mtrol-item" data-item-id="{{this.id}}">
+                <img src="{{this.imgSeguro}}" data-fallback="icons/svg/item-bag.svg" alt="">
+                <div>{{this.name}}<br><small>Nv. {{this.system.nivel}} · {{#if this.system.equipadaCombate}}Equipada{{else}}Reserva{{/if}}{{#if this.mtrolRollFormula}} · {{this.mtrolRollFormula}}{{/if}}</small></div>
+                <div class="mt-botones">
+                  {{#if this.mtrolIsProgressionCompetence}}
+                    <button type="button" class="mt-btn mt-icono competencia-down" data-item-id="{{this.id}}" title="Bajar nivel" aria-label="Bajar nivel de {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-menos.svg" width="18" height="18" alt=""></button>
+                    <button type="button" class="mt-btn mt-icono competencia-up" data-item-id="{{this.id}}" title="Subir nivel" aria-label="Subir nivel de {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="18" height="18" alt=""></button>
                   {{/if}}
                 </div>
-
-                <div class="competencia-level" aria-label="{{this.mtrolLevelLabel}}">
-                  <span class="competencia-level-label">Nivel {{this.mtrolLevel}}/5</span>
-                  <div class="competencia-level-controls">
-                    {{#if ../esGM}}
-                      {{#if this.mtrolIsProgressionCompetence}}
-                        <button type="button" class="competencia-down" data-item-id="{{this.id}}" title="Bajar nivel" aria-label="Bajar nivel de {{this.name}}"><i class="fas fa-minus" aria-hidden="true"></i></button>
-                      {{/if}}
-                    {{/if}}
-
-                    <span class="competencia-level-markers" aria-hidden="true">
-                      {{#each this.mtrolLevelMarkers}}
-                        <i class="competencia-level-marker {{#if this.active}}is-active{{/if}}" data-level="{{this.position}}"></i>
-                      {{/each}}
-                    </span>
-
-                    {{#if ../esGM}}
-                      {{#if this.mtrolIsProgressionCompetence}}
-                        <button type="button" class="competencia-up" data-item-id="{{this.id}}" title="Subir nivel" aria-label="Subir nivel de {{this.name}}"><i class="fas fa-plus" aria-hidden="true"></i></button>
-                      {{/if}}
-                    {{/if}}
-                  </div>
+                <div class="mt-botones mtrol-dharma-action" data-mtrol-section="combate" data-mtrol-action-key="item:{{this.id}}" data-mtrol-formula="{{this.mtrolRollFormula}}" data-mtrol-dharma-eligible="{{this.mtrolDharmaEligible}}" data-mtrol-dharma-prepared="false">
+                  <button type="button" class="mt-btn mt-borgona mtrol-action-execute competencia-roll" data-item-id="{{this.id}}" {{#unless this.mtrolActionAvailable}}disabled title="{{this.mtrolActionUnavailableReason}}"{{/unless}}><span>Ejecutar</span></button>
+                  <button type="button" class="mt-btn mt-dharma mtrol-dharma-prepare" aria-pressed="false" title="{{this.mtrolDharmaTitle}}" {{#unless this.mtrolDharmaEnabled}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama.svg" width="24" height="24" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
                 </div>
-
-                <div class="mtrol-dharma-action mtrol-competencia-actions"
-                     data-mtrol-section="competencias"
-                     data-mtrol-action-key="item:{{this.id}}"
-                     data-mtrol-formula="{{this.mtrolRollFormula}}"
-                     data-mtrol-dharma-eligible="{{this.mtrolDharmaEligible}}"
-                     data-mtrol-dharma-prepared="false">
-                  <button type="button"
-                          class="mtrol-dharma-prepare"
-                          aria-pressed="false"
-                          title="{{this.mtrolDharmaTitle}}"
-                          {{#unless this.mtrolDharmaEnabled}}disabled{{/unless}}>
-                    <i class="fas fa-fire" aria-hidden="true"></i>
-                    <span class="mtrol-dharma-label">Gastar Dharma</span>
-                  </button>
-                  <button type="button"
-                          class="mtrol-action-execute competencia-roll"
-                          data-item-id="{{this.id}}"
-                          {{#unless this.mtrolActionAvailable}}disabled title="{{this.mtrolActionUnavailableReason}}"{{/unless}}>Ejecutar</button>
+                <div class="mt-botones mt-gestion">
+                  {{#if this.system.equipadaCombate}}
+                    <button type="button" class="mt-btn mt-equipar habilidad-combate-unequip" data-item-id="{{this.id}}" title="Desequipar de Combate"><span>Desequipar</span></button>
+                  {{else}}
+                    <button type="button" class="mt-btn mt-equipar habilidad-combate-equip" data-item-id="{{this.id}}" title="Equipar en Combate"><span>Equipar</span></button>
+                  {{/if}}
+                  <button type="button" class="mt-btn mt-icono item-edit" data-item-id="{{this.id}}" title="Editar" aria-label="Editar {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-editar.svg" width="24" height="24" alt=""></button>
+                  <button type="button" class="mt-btn mt-icono item-delete" data-item-id="{{this.id}}" title="Eliminar" aria-label="Eliminar {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-borrar.svg" width="24" height="24" alt=""></button>
                 </div>
-
-              </article>
-
+              </div>
+            {{else}}
+              <p>No hay habilidades de combate creadas.</p>
             {{/each}}
+            <div class="mt-linea-gm mt-pie-gm"><button type="button" class="mt-btn add-habilidad-combate"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="20" height="20" alt=""><span>Agregar habilidad de combate</span></button></div>
+          </section>
+        </div>
+      </details>
+      {{/if}}
+    </div>
+    <!-- COMPETENCIAS -->
+    <div class="tab mtrol-tab-competencias" data-group="primary" data-tab="competencias">
+      <div class="mt-cab-comp">
+        <section class="mt-marco mt-estado-competencias">
+          <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-competencias.svg" width="88" height="88" alt="">
+          <div class="mt-nombre"><h2 class="mt-titulo">Competencias</h2><p>Habilidades complementarias del personaje.</p></div><div class="mt-sep"></div>
+          <div class="mt-preparacion">
+            <span>En preparación: <b>+{{mtrolPreparation.value}}</b></span>
+            <button type="button" class="mt-btn mt-prep mtrol-prepare-turn" title="{{mtrolPreparation.reason}}" {{#unless mtrolPreparation.canPrepare}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-prepararse.svg" width="30" height="30" alt=""><span>Prepararse</span></button>
+            {{#if esGM}}
+              <span class="mt-ajuste" role="group" aria-label="Modificar Preparación">
+                <button type="button" class="mt-btn mt-icono mtrol-preparation-adjust" data-delta="-1" title="Reducir Preparación" aria-label="Reducir Preparación" {{#if mtrolPreparation.atMinimum}}disabled{{/if}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-menos.svg" width="18" height="18" alt=""></button>
+                <button type="button" class="mt-btn mt-icono mtrol-preparation-adjust" data-delta="1" title="Aumentar Preparación" aria-label="Aumentar Preparación" {{#if mtrolPreparation.atMaximum}}disabled{{/if}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="18" height="18" alt=""></button>
+              </span>
+            {{/if}}
+          </div>
+        </section>
+        {{#if esGM}}
+          <button type="button" class="mt-btn mt-borgona add-competencia" title="Crear una competencia nueva"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="26" height="26" alt=""><span>Nueva competencia</span></button>
+        {{/if}}
+      </div>
 
-          {{else}}
-
-            <p class="hint">No tienes competencias generales a&uacute;n.</p>
-
+      {{#each competenciasGenerales}}
+        <article class="mt-marco mt-competencia mt-comp mtrol-item" data-item-id="{{this.id}}">
+          <div class="mt-medallon">
+            <img src="{{this.imgSeguro}}" data-fallback="icons/svg/item-bag.svg" alt="">
+            <img src="systems/mtrol/assets/ui/hoja/marcos/mt-frame-icon-circle.svg" alt="">
+            {{#if ../esGM}}
+              <button type="button" class="mt-btn mt-icono competencia-image-edit" title="Cambiar imagen de {{this.name}}" aria-label="Cambiar imagen de {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-imagen.svg" width="24" height="24" alt=""></button>
+            {{/if}}
+          </div><div class="mt-sep"></div>
+          <div class="mt-info">
+            <h3 title="{{this.name}}">{{this.name}}</h3>
+            <span class="mt-etiqueta mt-borde-oro">{{#if this.mtrolRoleLabel}}{{this.mtrolRoleLabel}}{{else}}Competencia{{/if}}</span>
+            <div class="mt-renglon"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-dado-linea.svg" width="26" height="26" alt="">{{this.mtrolRollFormula}}</div>
+            <div class="mt-renglon" aria-label="Próximo costo de MP: {{this.mtrolMpCost}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-gota.svg" width="26" height="26" alt="">MP {{this.mtrolMpCost}}</div>
+            {{#if ../esGM}}
+              <div class="mt-admin">
+                <button type="button" class="mt-btn mt-icono item-edit" data-item-id="{{this.id}}" title="Editar competencia" aria-label="Editar {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-editar.svg" width="26" height="26" alt=""></button>
+                <button type="button" class="mt-btn mt-icono item-delete" data-item-id="{{this.id}}" title="Eliminar competencia" aria-label="Eliminar {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-borrar.svg" width="26" height="26" alt=""></button>
+              </div>
+            {{/if}}
+          </div><div class="mt-sep"></div>
+          <div class="mt-nivel-comp" aria-label="{{this.mtrolLevelLabel}}">
+            <p>NIVEL {{this.mtrolLevel}} / 5</p>
+            <div>
+              {{#if ../esGM}}{{#if this.mtrolIsProgressionCompetence}}
+                <button type="button" class="mt-btn mt-icono competencia-down" data-item-id="{{this.id}}" title="Bajar nivel" aria-label="Bajar nivel de {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-menos.svg" width="18" height="18" alt=""></button>
+              {{/if}}{{/if}}
+              <span class="mt-niveles" aria-hidden="true">{{#each this.mtrolLevelMarkers}}<i {{#if this.active}}class="is-filled"{{/if}}></i>{{/each}}</span>
+              {{#if ../esGM}}{{#if this.mtrolIsProgressionCompetence}}
+                <button type="button" class="mt-btn mt-icono competencia-up" data-item-id="{{this.id}}" title="Subir nivel" aria-label="Subir nivel de {{this.name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="18" height="18" alt=""></button>
+              {{/if}}{{/if}}
+            </div>
+          </div><div class="mt-sep"></div>
+          <div class="mt-acciones mtrol-dharma-action" data-mtrol-section="competencias" data-mtrol-action-key="item:{{this.id}}" data-mtrol-formula="{{this.mtrolRollFormula}}" data-mtrol-dharma-eligible="{{this.mtrolDharmaEligible}}" data-mtrol-dharma-prepared="false">
+            <button type="button" class="mt-principal mt-plata mtrol-dharma-prepare" aria-pressed="false" title="{{this.mtrolDharmaTitle}}" {{#unless this.mtrolDharmaEnabled}}disabled{{/unless}}><i></i><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-llama-plata.svg" width="30" height="30" alt=""><span class="mtrol-dharma-label">Quemar Dharma</span></button>
+            <button type="button" class="mt-principal mtrol-action-execute competencia-roll" data-item-id="{{this.id}}" {{#unless this.mtrolActionAvailable}}disabled title="{{this.mtrolActionUnavailableReason}}"{{/unless}}><i></i><span>EJECUTAR</span></button>
+          </div>
+        </article>
+      {{else}}
+        <p class="mt-vacio mt-sin-cartas">No tienes competencias generales aún.</p>
+      {{/each}}
+    </div>
+    <!-- INVENTARIO -->
+    <div class="tab mtrol-tab-inventario" data-group="primary" data-tab="inventario">
+      <section class="mt-inventario mtrol-inventory-workspace" aria-label="Inventario y equipamiento">
+        <div class="mt-superior">
+          {{#if esGM}}
+            <button type="button" class="mt-btn item-create-objeto" title="Crear objeto"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="26" height="26" alt=""><span>Nuevo objeto</span></button>
           {{/if}}
-
+          <button type="button" class="mt-btn mtrol-trade-request" title="Solicitud de comercio"><i class="fas fa-handshake mt-fa mt-fa-grande" aria-hidden="true"></i><span>Solicitud de comercio</span></button>
         </div>
 
-      </section>
-
-    </div>
-
-    <!-- =============================== -->
-    <!-- TAB INVENTARIO UNIFICADO -->
-    <!-- =============================== -->
-
-    <div class="tab mtrol-tab-inventario" data-group="primary" data-tab="inventario">
-      <section class="mtrol-inventory-workspace" aria-label="Inventario y equipamiento">
-        <header class="mtrol-inventory-header">
-          <div class="mtrol-inventory-header-actions">
+        <div class="mt-dos">
+          <section class="mt-marco mt-equipo" aria-label="Equipamiento del personaje">
+            <span class="mt-rombo mt-arriba"></span><span class="mt-rombo mt-abajo"></span>
             {{#if esGM}}
-              <button type="button" class="item-create-objeto" title="Crear objeto">
-                <i class="fas fa-plus"></i> Nuevo objeto
-              </button>
+              <div class="mt-admin">
+                <button type="button" class="mt-btn mt-icono mtrol-equipment-character-change" title="Cambiar imagen de equipamiento" aria-label="Cambiar imagen de equipamiento"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-imagen.svg" width="26" height="26" alt=""></button>
+                {{#if equipmentCharacterImage.custom}}
+                  <button type="button" class="mt-btn mt-icono mtrol-equipment-character-remove" title="Quitar imagen corporal" aria-label="Quitar imagen corporal"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-borrar.svg" width="26" height="26" alt=""></button>
+                {{/if}}
+              </div>
             {{/if}}
-
-            <button type="button" class="mtrol-trade-request" title="Solicitud de comercio">
-              <i class="fas fa-handshake"></i> Solicitud de comercio
-            </button>
-          </div>
-        </header>
-
-        <div class="mtrol-inventory-main">
-          <section class="mtrol-inventory-equipment" aria-label="Equipamiento del personaje">
-            <header class="mtrol-equipment-header">
-              {{#if esGM}}
-                <div class="mtrol-equipment-character-controls" aria-label="Controles de imagen corporal">
-                  <button type="button" class="mtrol-equipment-character-change" title="Cambiar imagen de equipamiento" aria-label="Cambiar imagen de equipamiento">
-                    <i class="fas fa-image" aria-hidden="true"></i>
-                  </button>
-                  {{#if equipmentCharacterImage.custom}}
-                    <button type="button" class="mtrol-equipment-character-remove" title="Quitar imagen corporal" aria-label="Quitar imagen corporal">
-                      <i class="fas fa-trash" aria-hidden="true"></i>
-                    </button>
+            <div class="mt-lado">
+              {{#each inventoryView.slotsLeft as |slot|}}
+                <article class="mt-marco mt-ranura mtrol-inventory-equipment-slot mtrol-inventory-selectable {{#if slot.item}}is-equipped mtrol-draggable-objeto {{#if (eq slot.item.id @root.selectedInventoryItemId)}}is-selected{{/if}}{{else}}is-empty{{/if}} {{#if slot.broken}}is-broken{{/if}}"
+                         data-slot="{{slot.id}}" title="{{slot.tooltip}}{{#if slot.broken}}: referencia rota, el objeto ya no existe{{/if}}" {{#if slot.item}}data-item-id="{{slot.item.id}}"{{/if}}>
+                  {{#if slot.item}}
+                    <img src="{{slot.item.img}}" data-fallback="icons/svg/item-bag.svg" alt="{{slot.item.name}}" draggable="false">
+                  {{else}}
+                    <img src="systems/mtrol/assets/ui/hoja/inventario/mt-inv-{{slot.drawing}}.svg" alt="" draggable="false">
                   {{/if}}
-                </div>
-              {{/if}}
-            </header>
-
-            <div class="mtrol-equipment-stage">
-              <div class="mtrol-equipment-slots mtrol-equipment-slots-left" aria-label="Slots de equipamiento izquierdos">
-                {{#each inventoryView.slotsLeft as |slot|}}
-                  <article class="mtrol-inventory-equipment-slot mtrol-inventory-selectable mtrol-equipment-slot--{{slot.id}} {{#if slot.item}}is-equipped mtrol-draggable-objeto {{#if (eq slot.item.id @root.selectedInventoryItemId)}}is-selected{{/if}}{{else}}is-empty{{/if}} {{#if slot.broken}}is-broken{{/if}}"
-                           data-slot="{{slot.id}}"
-                           title="{{slot.tooltip}}"
-                           {{#if slot.item}}data-item-id="{{slot.item.id}}"{{/if}}>
-                    {{#if slot.item}}
-                      <img src="{{slot.item.img}}" data-fallback="icons/svg/item-bag.svg" alt="{{slot.item.name}}">
-                      <strong title="{{slot.item.name}}">{{slot.item.name}}</strong>
-                    {{else}}
-                      <span class="mtrol-equipment-slot-placeholder" aria-hidden="true"><i class="fas {{slot.icon}}"></i></span>
-                      {{#if slot.broken}}<strong>Referencia no disponible</strong>{{/if}}
-                    {{/if}}
-                    <span class="mtrol-equipment-slot-label">{{slot.label}}</span>
-                    {{#if slot.broken}}<small class="mtrol-equipment-slot-diagnostic">Referencia rota</small>{{/if}}
-                  </article>
-                {{/each}}
-              </div>
-
-              <figure class="mtrol-equipment-character" title="Imagen recomendada: cuerpo completo, vertical, PNG o WebP con fondo transparente.">
-                <div class="mtrol-equipment-character-image-frame">
-                  <img class="mtrol-equipment-character-image"
-                       src="{{equipmentCharacterImage.src}}"
-                       data-fallback="icons/svg/mystery-man.svg"
-                       alt="Imagen corporal de {{actor.name}}">
-                </div>
-
-              </figure>
-
-              <div class="mtrol-equipment-slots mtrol-equipment-slots-right" aria-label="Slots de equipamiento derechos">
-                {{#each inventoryView.slotsRight as |slot|}}
-                  <article class="mtrol-inventory-equipment-slot mtrol-inventory-selectable mtrol-equipment-slot--{{slot.id}} {{#if slot.item}}is-equipped mtrol-draggable-objeto {{#if (eq slot.item.id @root.selectedInventoryItemId)}}is-selected{{/if}}{{else}}is-empty{{/if}} {{#if slot.broken}}is-broken{{/if}}"
-                           data-slot="{{slot.id}}"
-                           title="{{slot.tooltip}}"
-                           {{#if slot.item}}data-item-id="{{slot.item.id}}"{{/if}}>
-                    {{#if slot.item}}
-                      <img src="{{slot.item.img}}" data-fallback="icons/svg/item-bag.svg" alt="{{slot.item.name}}">
-                      <strong title="{{slot.item.name}}">{{slot.item.name}}</strong>
-                    {{else}}
-                      <span class="mtrol-equipment-slot-placeholder" aria-hidden="true"><i class="fas {{slot.icon}}"></i></span>
-                      {{#if slot.broken}}<strong>Referencia no disponible</strong>{{/if}}
-                    {{/if}}
-                    <span class="mtrol-equipment-slot-label">{{slot.label}}</span>
-                    {{#if slot.broken}}<small class="mtrol-equipment-slot-diagnostic">Referencia rota</small>{{/if}}
-                  </article>
-                {{/each}}
-              </div>
+                  <span>{{slot.label}}</span>
+                </article>
+              {{/each}}
+            </div>
+            <figure title="Imagen recomendada: cuerpo completo, vertical, PNG o WebP con fondo transparente.">
+              <img src="{{equipmentCharacterImage.src}}" data-fallback="icons/svg/mystery-man.svg" alt="Imagen corporal de {{actor.name}}" draggable="false">
+            </figure>
+            <div class="mt-lado">
+              {{#each inventoryView.slotsRight as |slot|}}
+                <article class="mt-marco mt-ranura mtrol-inventory-equipment-slot mtrol-inventory-selectable {{#if slot.item}}is-equipped mtrol-draggable-objeto {{#if (eq slot.item.id @root.selectedInventoryItemId)}}is-selected{{/if}}{{else}}is-empty{{/if}} {{#if slot.broken}}is-broken{{/if}}"
+                         data-slot="{{slot.id}}" title="{{slot.tooltip}}{{#if slot.broken}}: referencia rota, el objeto ya no existe{{/if}}" {{#if slot.item}}data-item-id="{{slot.item.id}}"{{/if}}>
+                  {{#if slot.item}}
+                    <img src="{{slot.item.img}}" data-fallback="icons/svg/item-bag.svg" alt="{{slot.item.name}}" draggable="false">
+                  {{else}}
+                    <img src="systems/mtrol/assets/ui/hoja/inventario/mt-inv-{{slot.drawing}}.svg" alt="" draggable="false">
+                  {{/if}}
+                  <span>{{slot.label}}</span>
+                </article>
+              {{/each}}
             </div>
           </section>
 
-          <section class="mtrol-inventory-browser" aria-label="Inventario de objetos">
-            <div class="mtrol-inventory-browser-header">
-              <input type="search"
-                     class="mtrol-inventory-search"
-                     placeholder="Buscar objeto..."
-                     aria-label="Buscar objeto por nombre"
-                     value="{{inventorySearchTerm}}">
-              <select class="mtrol-inventory-filter" aria-label="Filtrar inventario por tipo">
+          <section class="mt-marco mt-explorador" aria-label="Inventario de objetos">
+            <span class="mt-rombo mt-arriba"></span>
+            <div class="mt-filtros">
+              <div class="mt-buscar"><i class="fas fa-search mt-fa" aria-hidden="true"></i><input type="search" class="mt-campo mtrol-inventory-search" placeholder="Buscar objeto..." aria-label="Buscar objeto por nombre" value="{{inventorySearchTerm}}"></div>
+              <select class="mt-campo mtrol-inventory-filter" aria-label="Filtrar inventario por tipo">
                 {{#each inventoryView.filterDefinitions as |filter|}}
                   <option value="{{filter.id}}" {{#if (eq filter.id @root.inventoryFilter)}}selected{{/if}}>{{filter.label}}</option>
                 {{/each}}
               </select>
-            </div>
+            </div><div class="mt-divisor"></div>
 
-            <div class="mtrol-inventory-list-region">
-              <span class="mtrol-inventory-drop-hint" aria-hidden="true">
-                <i class="fas fa-box-open"></i> Soltar aqu&iacute; para desequipar
-              </span>
+            <div class="mt-lista mtrol-inventory-list-region">
+              <span class="mtrol-inventory-drop-hint" aria-hidden="true"><i class="fas fa-box-open mt-fa"></i>Soltar aquí para desequipar</span>
               {{#if inventoryView.items.length}}
-                <table class="mtrol-inventory-table">
-                  <thead>
-                    <tr>
-                      <th>Nombre</th>
-                      <th>Cantidad</th>
-                      <th>Peso</th>
-                      <th>Total</th>
-                    </tr>
-                  </thead>
+                <table>
+                  <thead><tr><th>Nombre</th><th>Cantidad</th><th>Peso</th><th>Total</th></tr></thead>
                   <tbody>
                     {{#each inventoryView.items as |inventoryItem|}}
                       {{#with (lookup @root.inventoryView.itemMetrics inventoryItem.id) as |metrics|}}
-                        <tr class="item mtrol-inventory-item-row mtrol-inventory-selectable mtrol-draggable-objeto {{#if (eq inventoryItem.id @root.selectedInventoryItemId)}}is-selected{{/if}}"
-                            data-item-id="{{inventoryItem.id}}">
-                          <td>
-                            <span class="mtrol-inventory-item-name">
-                              <img src="{{inventoryItem.img}}" data-fallback="icons/svg/item-bag.svg" alt="">
-                              <span>{{inventoryItem.name}}</span>
-                            </span>
-                          </td>
+                        <tr class="mtrol-inventory-item-row mtrol-inventory-selectable mtrol-draggable-objeto {{#if (eq inventoryItem.id @root.selectedInventoryItemId)}}is-selected{{/if}}" data-item-id="{{inventoryItem.id}}">
+                          <td><span class="mt-obj"><img src="{{inventoryItem.img}}" data-fallback="icons/svg/item-bag.svg" alt="" draggable="false"><span>{{inventoryItem.name}}</span></span></td>
                           <td>{{metrics.quantity}}</td>
                           <td>{{metrics.unitWeight}}</td>
                           <td>{{metrics.totalWeight}}</td>
@@ -953,506 +471,262 @@
                 </table>
                 <p class="mtrol-inventory-no-results">No se encontraron objetos.</p>
               {{else}}
-                <p class="mtrol-inventory-empty">No hay objetos en el inventario.</p>
+                <div class="mt-vacio"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/inventario/mt-inv-mochila.svg" width="132" height="132" alt=""><p class="mt-titulo">Inventario vacío</p><p>Aún no hay objetos en el inventario.</p></div>
               {{/if}}
             </div>
-            <aside class="mtrol-inventory-detail-panel" data-inspector-state="{{#if inventoryInspector.selected}}open{{else}}empty{{/if}}" aria-label="Detalle del objeto" {{#if inventoryInspector.selected}}data-item-id="{{inventoryInspector.itemId}}"{{/if}}>
-              {{#if inventoryInspector.selected}}
-                <div class="mtrol-inventory-inspector">
-                  <button type="button" class="mtrol-inventory-inspector-close" title="Cerrar inspector" aria-label="Cerrar inspector">
-                    <i class="fas fa-times" aria-hidden="true"></i>
-                  </button>
-                  <header class="mtrol-inventory-inspector-header">
-                    <img src="{{inventoryInspector.img}}"
-                         data-fallback="icons/svg/item-bag.svg"
-                         alt="{{inventoryInspector.name}}">
-                    <div>
-                      <h4>{{inventoryInspector.name}}</h4>
-                      <span>{{inventoryInspector.tipoLabel}}</span>
-                    </div>
-                  </header>
 
-                  <dl class="mtrol-inventory-inspector-stats">
-                    {{#each inventoryInspector.stats as |stat|}}
-                      <div>
-                        <dt>{{stat.label}}</dt>
-                        <dd>{{stat.value}}</dd>
-                      </div>
-                    {{/each}}
-                    {{#each inventoryInspector.typeStats as |stat|}}
-                      <div>
-                        <dt>{{stat.label}}</dt>
-                        <dd>{{stat.value}}</dd>
-                      </div>
-                    {{/each}}
-                    {{#if inventoryInspector.declaredSlotLabel}}
-                      <div>
-                        <dt>Slot declarado</dt>
-                        <dd>{{inventoryInspector.declaredSlotLabel}}</dd>
-                      </div>
-                    {{/if}}
-                    {{#if inventoryInspector.effectiveSlotLabel}}
-                      <div>
-                        <dt>Slot equipado</dt>
-                        <dd>{{inventoryInspector.effectiveSlotLabel}}</dd>
-                      </div>
-                    {{/if}}
-                  </dl>
-
-                  <section class="mtrol-inventory-inspector-description" aria-label="Descripci&oacute;n">
-                    <h5>Descripci&oacute;n</h5>
-                    {{#if inventoryInspector.description}}
-                      <p>{{inventoryInspector.description}}</p>
-                    {{else}}
-                      <p class="mtrol-inventory-inspector-empty-description">Sin descripci&oacute;n.</p>
-                    {{/if}}
-                  </section>
-
+            {{#if inventoryInspector.selected}}
+              <aside class="mt-marco mt-estado mt-detalle" data-item-id="{{inventoryInspector.itemId}}" aria-label="Detalle del objeto">
+                <header>
+                  <img src="{{inventoryInspector.img}}" data-fallback="icons/svg/item-bag.svg" alt="">
+                  <div><h3>{{inventoryInspector.name}}</h3><span>{{inventoryInspector.tipoLabel}}</span></div>
+                  <button type="button" class="mt-btn mt-icono mtrol-inventory-inspector-close" title="Cerrar detalle" aria-label="Cerrar detalle"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-cerrar.svg" width="22" height="22" alt=""></button>
+                </header>
+                <dl>
+                  {{#each inventoryInspector.stats as |stat|}}<div><dt>{{stat.label}}</dt><dd>{{stat.value}}</dd></div>{{/each}}
+                  {{#each inventoryInspector.typeStats as |stat|}}<div><dt>{{stat.label}}</dt><dd>{{stat.value}}</dd></div>{{/each}}
+                  {{#if inventoryInspector.declaredSlotLabel}}<div><dt>Ranura</dt><dd>{{inventoryInspector.declaredSlotLabel}}</dd></div>{{/if}}
+                  {{#if inventoryInspector.effectiveSlotLabel}}<div><dt>Equipado en</dt><dd>{{inventoryInspector.effectiveSlotLabel}}</dd></div>{{/if}}
+                </dl>
+                <p class="mt-descripcion">{{#if inventoryInspector.description}}{{inventoryInspector.description}}{{else}}Sin descripción.{{/if}}</p>
+                <div class="mt-pie">
                   {{#if inventoryInspector.consumable.canUse}}
-                    <div class="mtrol-inventory-inspector-consumable" aria-label="Usar consumible">
-                      <button type="button"
-                              class="mtrol-consumable-use mtrol-inventory-asset-button"
-                              data-item-id="{{inventoryInspector.itemId}}"
-                              title="Usar {{inventoryInspector.name}}">
-                        <i class="fas fa-flask" aria-hidden="true"></i>
-                        USAR +{{inventoryInspector.consumable.effect.amount}} {{inventoryInspector.consumable.resourceLabel}}
-                      </button>
-                    </div>
+                    <button type="button" class="mt-btn mt-borgona mtrol-consumable-use" data-item-id="{{inventoryInspector.itemId}}" title="Usar {{inventoryInspector.name}}"><i class="fas fa-flask mt-fa" aria-hidden="true"></i><span>Usar +{{inventoryInspector.consumable.effect.amount}} {{inventoryInspector.consumable.resourceLabel}}</span></button>
                   {{/if}}
-
                   {{#if @root.esGM}}
-                    <div class="mtrol-inventory-inspector-admin" aria-label="Acciones administrativas del objeto">
-                      <button type="button" class="item-edit mtrol-inventory-asset-button" title="Editar objeto">
-                        <i class="fas fa-edit" aria-hidden="true"></i> Editar
-                      </button>
-                      <button type="button" class="item-delete mtrol-inventory-asset-button" data-confirm-delete="true" title="Eliminar objeto">
-                        <i class="fas fa-trash" aria-hidden="true"></i> Eliminar
-                      </button>
-                    </div>
+                    <button type="button" class="mt-btn item-edit" title="Editar objeto"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-editar.svg" width="22" height="22" alt=""><span>Editar</span></button>
+                    <button type="button" class="mt-btn item-delete" data-confirm-delete="true" title="Eliminar objeto"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-borrar.svg" width="22" height="22" alt=""><span>Eliminar</span></button>
                   {{/if}}
                 </div>
-              {{else}}
-                <p class="mtrol-inventory-inspector-empty">Seleccion&aacute; un objeto para ver sus detalles.</p>
-              {{/if}}
-            </aside>
+              </aside>
+            {{/if}}
           </section>
         </div>
 
-        <footer class="mtrol-inventory-weight mtrol-inventory-weight--{{inventoryView.weight.state}}">
-          <div class="mtrol-inventory-weight-summary">
-            <span><strong>Carga</strong> {{inventoryView.weight.current}} / {{inventoryView.weight.capacity}}</span>
-            <span><strong>Disponible</strong> {{inventoryView.weight.remaining}}</span>
-            <span><strong>Estado</strong>
-              {{#if (eq inventoryView.weight.state 'overloaded')}}Sobrecargado{{/if}}
-              {{#if (eq inventoryView.weight.state 'heavy')}}Pesado{{/if}}
-              {{#if (eq inventoryView.weight.state 'normal')}}Normal{{/if}}
-            </span>
-          </div>
-          <div class="mtrol-carry-segments" aria-label="Carga: {{inventoryCarry.filled}} de 10 segmentos">
-            {{#each inventoryCarry.segments as |segment|}}
-              <span class="mtrol-carry-segment {{#if segment.filled}}is-filled{{/if}}" aria-hidden="true"></span>
-            {{/each}}
-          </div>
+        <footer class="mt-marco mt-estado mt-pie-carga">
+          <div><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/inventario/mt-inv-carga.svg" width="34" height="34" alt=""><span>Carga: {{inventoryView.weight.current}} / {{inventoryView.weight.capacity}}</span></div><div class="mt-sep"></div>
+          <div><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-doblones-inventario.svg" width="42" height="42" alt=""><span>Disponible: {{inventoryView.weight.remaining}}</span></div><div class="mt-sep"></div>
+          <div><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/inventario/mt-inv-estado.svg" width="40" height="40" alt=""><span>Estado: {{#if (eq inventoryView.weight.state 'overloaded')}}<span class="mt-sobrecargado">Sobrecargado</span>{{/if}}{{#if (eq inventoryView.weight.state 'heavy')}}<span class="mt-pesado">Pesado</span>{{/if}}{{#if (eq inventoryView.weight.state 'normal')}}Normal{{/if}}</span></div><div class="mt-sep"></div>
+          <div class="mt-carga" role="img" aria-label="Carga: {{inventoryCarry.filled}} de 10 casilleros">{{#each inventoryCarry.segments as |segment|}}<i {{#if segment.filled}}class="is-filled"{{/if}}></i>{{/each}}</div>
         </footer>
       </section>
     </div>
-
-    <!-- =============================== -->
-    <!-- TAB PROGRESION -->
-    <!-- =============================== -->
-
+    <!-- PROGRESIÓN -->
     <div class="tab mtrol-tab-progresion" data-group="primary" data-tab="progresion">
+      <div class="mt-progresion">
+        <section class="mt-marco mt-estado mt-resumen" aria-label="Resumen de progresión">
+          <div class="mt-dato-pro"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-barras.svg" width="36" height="36" alt=""><span>Nivel actual</span><b>{{progressionEvaluation.level}}</b></div><div class="mt-sep"></div>
+          <div class="mt-dato-pro"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-objetivo.svg" width="36" height="36" alt=""><span>Objetivo</span><b>{{#if progressionEvaluation.maximumLevel}}Máx.{{else}}{{progressionEvaluation.nextLevel}}{{/if}}</b></div><div class="mt-sep"></div>
+          <div class="mt-dato-pro"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-estrella.svg" width="36" height="36" alt=""><span>EXP</span><b {{#if mtrolProgressionFigures.exp.long}}class="mt-largo"{{/if}}>{{mtrolProgressionFigures.exp.text}}</b></div><div class="mt-sep"></div>
+          <div class="mt-dato-pro"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-trofeo.svg" width="36" height="36" alt=""><span>MVP</span><b {{#if mtrolProgressionFigures.mvp.long}}class="mt-largo"{{/if}}>{{mtrolProgressionFigures.mvp.text}}</b></div><div class="mt-sep"></div>
+          <div class="mt-dato-pro"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-doblones-mate.svg" width="40" height="40" alt=""><span>Doblones</span><b {{#if mtrolProgressionFigures.doblones.long}}class="mt-largo"{{/if}}>{{mtrolProgressionFigures.doblones.text}}</b></div><div class="mt-sep"></div>
+          <div class="mt-global">
+            <h2 class="mt-titulo">Progreso global</h2>
+            <div class="mt-avance mt-borde-oro" role="progressbar" aria-label="Progreso global" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{progressionEvaluation.globalProgress.percent}}"><div {{#if progressionEvaluation.globalProgress.percent}}class="mt-oro"{{/if}} style="--v: {{progressionEvaluation.globalProgress.percent}}%;"></div></div>
+            <b>{{progressionEvaluation.globalProgress.percent}}%</b>
+            <small>{{#if progressionEvaluation.maximumLevel}}Nivel máximo{{else}}{{progressionEvaluation.globalProgress.text}} requisitos &nbsp;•&nbsp; {{#if progressionEvaluation.eligible}}Preparado, ascenso por GM{{else}}Ascenso pendiente{{/if}}{{/if}}</small>
+          </div>
+        </section>
 
-      <section class="sheet-section">
-
-        <div class="progresion-header mtrol-tab-header">
-
-
-
-
+        <div class="mt-condiciones">
+          {{#each mtrolProgressionConditions}}
+            <section class="mt-marco mt-estado mt-condicion" aria-label="{{label}}: {{value}} de 10">
+              <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-{{key}}.svg" width="48" height="48" alt=""><h2 class="mt-titulo">{{label}}</h2><span>{{value}} / 10</span>
+              <div class="mt-casilleros">{{#each segments}}
+                {{#if @root.esGM}}<button type="button" class="mtrol-destiny-segment is-editable mt-{{../key}} {{#if active}}is-active{{/if}}" data-resource="{{../key}}" data-value="{{position}}" aria-label="{{../label}}: {{position}} de 10"></button>{{else}}<i class="mtrol-destiny-segment mt-{{../key}} {{#if active}}is-active{{/if}}"></i>{{/if}}
+              {{/each}}</div>
+            </section>
+          {{/each}}
         </div>
 
-        <div class="progresion-panel">
-
-          <section class="progresion-summary" aria-label="Resumen de progresión">
-            <div class="progresion-summary-stat">
-              <span>Nivel actual</span>
-              <strong>{{progressionEvaluation.level}}</strong>
-            </div>
-            <div class="progresion-summary-stat">
-              <span>Objetivo</span>
-              <strong>{{#if progressionEvaluation.maximumLevel}}M&aacute;ximo{{else}}{{progressionEvaluation.nextLevel}}{{/if}}</strong>
-            </div>
-<div class="progresion-summary-stat"><span>EXP</span><strong>{{system.recursos.exp}}</strong></div>
-<div class="progresion-summary-stat"><span>MVP</span><strong>{{system.recursos.mvp}}</strong></div>
-<div class="progresion-summary-stat"><span>Doblones</span><strong>{{system.recursos.doblones}}</strong></div>
-            <div class="progresion-summary-progress">
-              <span>Progreso global</span>
-              <div class="progresion-global-progress-row">
-                <div class="progresion-global-progress" role="progressbar" aria-label="Progreso global" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{progressionEvaluation.globalProgress.percent}}">
-                  <span style="--progresion-global-progress: {{progressionEvaluation.globalProgress.percent}}%;"></span>
-                </div>
-                <strong>{{progressionEvaluation.globalProgress.percent}}%</strong>
-              </div>
-              <small>{{progressionEvaluation.globalProgress.text}} requisitos</small>
-              <small>{{#if progressionEvaluation.maximumLevel}}Nivel máximo{{else}}{{#if progressionEvaluation.eligible}}Preparado · ascenso por GM{{else}}Ascenso pendiente{{/if}}{{/if}}</small>
-            </div>
-          </section>
-
-
-<section class="progresion-conditions">{{#each mtrolProgressionConditions}}<article class="progresion-section progresion-condition {{key}}"><div><h3>{{label}}</h3><strong>{{value}} / 10</strong></div><div class="mtrol-destiny-segments" aria-hidden="true">{{#each segments}}<span class="mtrol-destiny-segment {{#if active}}is-active{{/if}}"></span>{{/each}}</div></article>{{/each}}</section>
-          <section class="progresion-ascension-workspace">
-          <div class="progresion-section progresion-section--requirements">
-            <div class="progresion-section-header progresion-section-header--status">
-              <div class="progresion-requirements-title-wrap">
-                {{#if progressionEvaluation.maximumLevel}}
-                  <div class="progresion-requirements-heading">
-                    <span aria-hidden="true"></span>
-                    <h3>NIVEL M&Aacute;XIMO ALCANZADO</h3>
-                    <span aria-hidden="true"></span>
-                  </div>
-                {{else}}
-                  <div class="progresion-requirements-heading">
-                    <span aria-hidden="true"></span>
-                    <h3>REQUISITOS PARA SUBIR DE NIVEL</h3>
-                    <span aria-hidden="true"></span>
-                  </div>
-                {{/if}}
-              </div>
-            </div>
-
-            {{#unless progressionEvaluation.maximumLevel}}
+        <div class="mt-trabajo">
+          <section class="mt-marco mt-estado mt-panel-pro mt-requisitos">
+            <header><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-laurel.svg" width="44" height="44" alt=""><h2 class="mt-titulo">{{#if progressionEvaluation.maximumLevel}}NIVEL MÁXIMO ALCANZADO{{else}}REQUISITOS PARA SUBIR DE NIVEL{{/if}}</h2></header>
+            {{#if progressionEvaluation.maximumLevel}}
+              <p class="mt-vacio">Este personaje completó su recorrido de progresión.</p>
+            {{else}}
               <ul class="progresion-requirements">
                 {{#each progressionEvaluation.requirements}}
-                  <li class="{{#if met}}is-complete{{else}}is-pending{{/if}} {{#if selected}}is-selected{{/if}}"
-                      data-requirement-key="{{key}}" tabindex="0" role="button" title="{{description}}">
-                    <span class="progresion-requirement-identity">
-                      <span class="progresion-requirement-icon" aria-hidden="true"><i class="fas {{icon}}"></i></span>
-                      <span class="progresion-requirement-label">{{label}}</span>
-                    </span>
-                    <span class="progresion-requirement-value">{{valueText}}</span>
-                    <span class="progresion-requirement-state">
-                      <i class="fas {{#if met}}fa-check{{else}}fa-circle{{/if}}" aria-hidden="true"></i>
-                      <span>{{stateLabel}}</span>
-                    </span>
+                  <li class="{{#if met}}is-complete{{else}}is-pending{{/if}} {{#if selected}}is-selected{{/if}}" data-requirement-key="{{key}}" tabindex="0" role="button" title="{{description}}">
+                    {{#if img}}<img class="mt-ico" src="{{img}}" width="{{imgSize}}" height="{{imgSize}}" alt="">{{else}}<i class="fas {{icon}} mt-fa mt-fa-media" aria-hidden="true"></i>{{/if}}
+                    <span>{{label}}</span><span>{{valueText}}</span>
+                    <span class="mt-etiqueta mt-borde-oro {{#if met}}mt-hecho{{/if}}">{{#if met}}<i class="fas fa-check mt-fa" aria-hidden="true"></i>{{else}}<i class="mt-oro"></i>{{/if}}{{stateLabel}}</span>
                   </li>
                 {{/each}}
               </ul>
-            {{/unless}}
-
-
-          <details class="progresion-section progresion-requirement-detail" aria-label="Detalle del requisito seleccionado">
-<summary>Detalle del requisito: {{progressionEvaluation.selectedRequirement.label}}</summary>
-            {{#if progressionEvaluation.selectedRequirement}}
-              <h3>{{progressionEvaluation.selectedRequirement.label}}</h3>
-              <p>{{progressionEvaluation.selectedRequirement.description}}</p>
-              <div class="progresion-detail-metrics">
-                <div class="progresion-detail-progress">
-                  <span>Progreso</span>
-                  <strong>{{progressionEvaluation.selectedRequirement.valueText}}</strong>
-                </div>
-                <div class="progresion-detail-state {{#if progressionEvaluation.selectedRequirement.met}}is-complete{{else}}is-pending{{/if}}">
-                  <span>Estado</span>
-                  <strong>{{progressionEvaluation.selectedRequirement.stateLabel}}</strong>
-                </div>
-              </div>
-            {{else}}
-              <h3>Nivel m&aacute;ximo alcanzado</h3>
-              <p>Este personaje complet&oacute; su recorrido de progresi&oacute;n.</p>
+              {{#with progressionEvaluation.selectedRequirement}}
+                <details class="mt-detalle-req mt-borde-oro" data-mtrol-disclosure="requisito">
+                  <summary><i class="fas fa-caret-right mt-fa" aria-hidden="true"></i>Detalle del requisito: {{label}}</summary>
+                  <div class="mt-cont">{{description}}<br>Progreso: <b>{{valueText}}</b> &nbsp;•&nbsp; Estado: <b>{{stateLabel}}</b></div>
+                </details>
+              {{/with}}
             {{/if}}
-
-
-          </details>
             {{#if mtrolPendingAdvancement.hasAny}}
-              <div class="progresion-pending">
-                <h4>Mejoras pendientes</h4>
-
+              <div class="mt-pendientes">
+                <h3>Mejoras pendientes</h3>
                 {{#if mtrolPendingAdvancement.attributePoints}}
                   <div class="progresion-pending-row">
                     <label for="mtrol-pending-attribute-{{actor.id}}">Atributo +1 ({{mtrolPendingAdvancement.attributePoints}})</label>
-                    <select id="mtrol-pending-attribute-{{actor.id}}" class="mtrol-pending-attribute-select" {{#unless mtrolPendingAdvancement.attributeOptions.length}}disabled{{/unless}}>
+                    <select id="mtrol-pending-attribute-{{actor.id}}" class="mt-campo mtrol-pending-attribute-select" {{#unless mtrolPendingAdvancement.attributeOptions.length}}disabled{{/unless}}>
                       {{#each mtrolPendingAdvancement.attributeOptions}}
                         <option value="{{key}}">{{label}} ({{value}})</option>
                       {{else}}
-                        <option value="">Todos los atributos alcanzaron su m&aacute;ximo</option>
+                        <option value="">Todos los atributos alcanzaron su máximo</option>
                       {{/each}}
                     </select>
-                    <button type="button" class="mtrol-spend-pending-attribute" {{#unless mtrolPendingAdvancement.attributeOptions.length}}disabled{{/unless}}>Asignar</button>
+                    <button type="button" class="mt-btn mtrol-spend-pending-attribute" {{#unless mtrolPendingAdvancement.attributeOptions.length}}disabled{{/unless}}><span>Asignar</span></button>
                   </div>
                 {{/if}}
-
                 {{#if mtrolPendingAdvancement.competencePoints}}
                   <div class="progresion-pending-row">
                     <label for="mtrol-pending-competence-{{actor.id}}">Competencia +1 ({{mtrolPendingAdvancement.competencePoints}})</label>
-                    <select id="mtrol-pending-competence-{{actor.id}}" class="mtrol-pending-competence-select" {{#unless mtrolPendingAdvancement.competenceOptions.length}}disabled{{/unless}}>
+                    <select id="mtrol-pending-competence-{{actor.id}}" class="mt-campo mtrol-pending-competence-select" {{#unless mtrolPendingAdvancement.competenceOptions.length}}disabled{{/unless}}>
                       {{#each mtrolPendingAdvancement.competenceOptions}}
                         <option value="{{id}}">{{name}} (nivel {{value}})</option>
                       {{else}}
-                        <option value="">Todas las competencias alcanzaron su m&aacute;ximo</option>
+                        <option value="">Todas las competencias alcanzaron su máximo</option>
                       {{/each}}
                     </select>
-                    <button type="button" class="mtrol-spend-pending-competence" {{#unless mtrolPendingAdvancement.competenceOptions.length}}disabled{{/unless}}>Asignar</button>
+                    <button type="button" class="mt-btn mtrol-spend-pending-competence" {{#unless mtrolPendingAdvancement.competenceOptions.length}}disabled{{/unless}}><span>Asignar</span></button>
                   </div>
                 {{/if}}
               </div>
             {{/if}}
-          </div>
+          </section>
 
-
-          <section class="progresion-section progresion-section--talents">
-            <div class="progresion-section-header">
-              <h3>Desarrollo del personaje</h3>
-            </div>
-
-            <div class="progresion-grid">
-              <div class="progresion-card progresion-card--talent">
-                <label>Pasiva</label>
-                <div class="mtrol-special-ability-summary"><img src="{{mtrolCanonicalDevelopment.passive.img}}" alt=""><div><strong>{{mtrolCanonicalDevelopment.passive.name}}</strong><span>{{mtrolCanonicalDevelopment.passive.status}}</span></div></div>
-              </div>
-
-              <div class="progresion-card progresion-card--talent">
-                <label>Despertar</label>
-                <div class="mtrol-special-ability-summary"><img src="{{mtrolCanonicalDevelopment.awakening.img}}" alt=""><div><strong>{{mtrolCanonicalDevelopment.awakening.name}}</strong><span>{{mtrolCanonicalDevelopment.awakening.status}}</span></div></div>
-              </div>
-
+          <section class="mt-marco mt-estado mt-panel-pro mt-desarrollo">
+            <header><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-desarrollo.svg" width="38" height="38" alt=""><h2 class="mt-titulo">DESARROLLO DEL PERSONAJE</h2></header>
+            <div class="mt-grilla">
+              <article class="mt-marco mt-estado mt-tarjeta"><header><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-pasiva.svg" width="28" height="28" alt=""><h3>Pasiva</h3></header>
+                <div class="mt-cuerpo-t" title="{{mtrolCanonicalDevelopment.passive.description}}"><img class="mt-entera" src="{{mtrolCanonicalDevelopment.passive.img}}" data-fallback="icons/svg/item-bag.svg" alt=""><div><b>{{mtrolCanonicalDevelopment.passive.name}}</b><small>{{mtrolCanonicalDevelopment.passive.status}}</small></div></div>
+              </article>
+              <article class="mt-marco mt-estado mt-tarjeta"><header><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-despertar.svg" width="30" height="30" alt=""><h3>Despertar</h3></header>
+                <div class="mt-cuerpo-t" title="{{mtrolCanonicalDevelopment.awakening.description}}"><img class="mt-entera" src="{{mtrolCanonicalDevelopment.awakening.img}}" data-fallback="icons/svg/item-bag.svg" alt=""><div><b>{{mtrolCanonicalDevelopment.awakening.name}}</b><small>{{mtrolCanonicalDevelopment.awakening.status}}</small></div></div>
+              </article>
               {{#each specialAbilitySlots}}
-              <div class="progresion-card progresion-card--talent mtrol-special-ability {{#if locked}}is-locked{{/if}} {{#if invalidReference}}is-invalid{{/if}}">
-                <label>{{label}}</label>
-                <div class="mtrol-special-ability-summary">
-                  <img src="{{img}}" alt="{{name}}">
-                  <div>
-                    <strong>{{name}}</strong>
-                    <span>{{status}}</span>
-                    {{#if item}}{{#if cooldown}}<small>CD {{cooldown}}</small>{{/if}}{{/if}}
-                  </div>
-                </div>
-                <button type="button"
-                        class="competencia-roll mtrol-special-ability-use mtrol-action-execute"
-                        data-item-id="{{itemId}}"
-                        data-special-slot="{{slot}}"
-                        {{#unless canUse}}disabled{{/unless}}>Usar</button>
-
-              </div>
-              {{/each}}
-            </div>
-          </section>
-
-          </section>
-
-          {{#unless progressionEvaluation.maximumLevel}}
-          <section class="progresion-section progresion-benefits">
-            <div class="progresion-section-header"><h3>Beneficios del siguiente nivel</h3></div>
-            <div class="progresion-benefits-grid">
-              <span class="progresion-benefit progresion-benefit--attribute"><i class="fas fa-fist-raised" aria-hidden="true"></i><strong>{{mtrolProgressionBenefits.attribute}}</strong><small>Atributo</small></span>
-              <span class="progresion-benefit progresion-benefit--competence"><i class="fas fa-book-open" aria-hidden="true"></i><strong>{{mtrolProgressionBenefits.competence}}</strong><small>Competencia</small></span>
-              <span class="progresion-benefit progresion-benefit--hp"><i class="fas fa-heart" aria-hidden="true"></i><strong>{{mtrolProgressionBenefits.hp}}</strong><small>HP m&aacute;x.</small></span>
-              <span class="progresion-benefit progresion-benefit--mp"><i class="fas fa-tint" aria-hidden="true"></i><strong>{{mtrolProgressionBenefits.mp}}</strong><small>MP m&aacute;x.</small></span>
-            </div>
-          </section>
-
-          {{/unless}}
-          <div class="progresion-lower-grid">
-          <section class="progresion-section progresion-orbs">
-            <div class="progresion-section-header">
-              <h3>Orbes otorgados</h3>
-            </div>
-
-            <div class="progresion-orb-list">
-              {{#each mtrolOrbs}}
-                <article class="progresion-orb-row" data-orb-id="{{id}}">
-                  <div class="progresion-orb-card-header">
-                  <span class="progresion-orb-row-icon {{#if img}}progresion-orb-row-icon--asset{{/if}}" aria-hidden="true">
-                    {{#if img}}<img src="{{img}}" alt="" loading="lazy">{{else}}<i class="fas fa-gem"></i>{{/if}}
-                  </span>
-                  <div class="progresion-orb-identity">
-                    <strong class="progresion-orb-name">{{name}}</strong>
-                    <span class="progresion-orb-level-copy">Nivel {{level}} — {{levelName}}</span>
-                  </div>
-                  </div>
-                  <div class="progresion-orb-detail">
-                    <div class="progresion-orb-passive">
-                      <span class="progresion-orb-detail-label">Pasiva:</span>
-                      <strong class="progresion-orb-passive-name">{{passiveName}}</strong>
-                      <small class="progresion-orb-description">{{passiveDescription}}</small>
-                    </div>
-                    <div class="progresion-orb-bonus">
-                      <span class="progresion-orb-detail-label">Bonus de tirada:</span>
-                      <strong class="progresion-orb-bonus-value">+{{rollBonus}}</strong>
-                    </div>
-                  </div>
+                <article class="mt-marco mt-estado mt-tarjeta mt-especial {{#if locked}}is-locked{{/if}} {{#if invalidReference}}is-invalid{{/if}}">
+                  <header><h3>{{label}}</h3></header>
+                  <div class="mt-cuerpo-t"><img src="{{img}}" data-fallback="icons/svg/item-bag.svg" alt=""><div><b>{{name}}</b><small>{{status}}{{#if item}}{{#if cooldown}} · CD {{cooldown}}{{/if}}{{/if}}</small></div></div>
+                  <button type="button" class="mt-principal mt-usar competencia-roll mtrol-special-ability-use" data-item-id="{{itemId}}" data-special-slot="{{slot}}" {{#unless canUse}}disabled{{/unless}}><i></i><span>Usar</span></button>
                 </article>
-              {{else}}
-                <p class="progresion-orb-empty">Este Actor no posee Orbes otorgados.</p>
               {{/each}}
             </div>
-
-
           </section>
-
-
-          </div>
-
-          <details class="progresion-section mtrol-personaje-identity-details mtrol-progression-identity">
-            <summary>Otros datos de identidad</summary>
-          {{#if narrativeCapabilities.length}}
-          <section class="mtrol-field mtrol-narrative-capabilities" aria-label="Capacidades narrativas">
-            <h3>Capacidades narrativas</h3>
-            <small>Declaraciones al GM · sin tiradas ni consumo automático.</small>
-            {{#each narrativeCapabilities}}
-            <div class="mtrol-narrative-capability">
-              <strong>{{displayName}}</strong>
-              <p>{{description}}</p>
-              <button type="button" class="mtrol-narrative-capability-declare"
-                      data-capability-id="{{technicalId}}"
-                      {{#unless ../canDeclareNarrativeCapability}}disabled{{/unless}}>
-                Declarar {{displayName}}
-              </button>
-            </div>
-            {{/each}}
-          </section>
-          {{/if}}
-
-          <div class="mtrol-field">
-            <label>Profesi&oacute;n</label>
-            <input type="text" name="system.identidad.profesion" value="{{system.identidad.profesion}}">
-          </div>
-
-          <div class="mtrol-field">
-            <label>Maestr&iacute;a</label>
-            <input type="text" name="system.identidad.maestria" value="{{system.identidad.maestria}}">
-          </div>
-
-          <div class="mtrol-field">
-            <label>Edad</label>
-            <input type="number" name="system.identidad.edad" value="{{system.identidad.edad}}" min="0">
-          </div>
-          </details>
-
-{{#if esGM}}<details class="progresion-section progresion-administration"><summary><span>Administración GM</span></summary>
-
-          <div class="progresion-admin-content">
-            <section class="progresion-admin-group" aria-labelledby="progresion-admin-progression">
-              <h4 id="progresion-admin-progression">Progresión</h4>
-              <div class="progresion-admin-resources">
-              <label>Nivel <input type="number" name="system.recursos.nivel" value="{{system.recursos.nivel}}"></label>
-              <label>EXP <input type="number" name="system.recursos.exp" value="{{system.recursos.exp}}"></label>
-              <label>MVP <input type="number" name="system.recursos.mvp" value="{{system.recursos.mvp}}"></label>
-              <label>Doblones <input type="number" name="system.recursos.doblones" value="{{system.recursos.doblones}}"></label>
-              </div>
-            </section>
-
-            <section class="progresion-admin-group" aria-labelledby="progresion-admin-states">
-              <h4 id="progresion-admin-states">Estados</h4>
-              <div class="progresion-admin-resources progresion-admin-resources--states">
-                <label>Estrés <input type="number" min="0" max="10" name="system.recursos.estres" value="{{system.recursos.estres}}"></label>
-                <label>Corrupción <input type="number" min="0" max="10" name="system.recursos.corrupcion" value="{{system.recursos.corrupcion}}"></label>
-              </div>
-            </section>
-
-            <section class="progresion-admin-group" aria-labelledby="progresion-admin-milestones">
-              <h4 id="progresion-admin-milestones">Hitos</h4>
-              <div class="progresion-admin-grid">
-                <label>
-                  <span>Misiones completadas</span>
-                  <input type="number" min="0" step="1" name="system.progression.missionsCompleted" value="{{system.progression.missionsCompleted}}">
-                </label>
-                <label>
-                  <span>Dungeons completados</span>
-                  <input type="number" min="0" step="1" name="system.progression.dungeonsCompleted" value="{{system.progression.dungeonsCompleted}}">
-                </label>
-                <label>
-                  <span>Cr&eacute;ditos de m&eacute;rito</span>
-                  <input type="number" min="0" step="1" name="system.progression.meritCredits" value="{{system.progression.meritCredits}}">
-                </label>
-                <label class="progresion-admin-toggle">
-                  <input type="checkbox" name="system.progression.defeatedLevel5Enemy" {{checked system.progression.defeatedLevel5Enemy}}>
-                  <span>Enemigo nivel 5 derrotado</span>
-                </label>
-                <label class="progresion-admin-toggle">
-                  <input type="checkbox" name="system.progression.dmApproval" {{checked system.progression.dmApproval}}>
-                  <span>Aprobaci&oacute;n DM</span>
-                </label>
-              </div>
-            </section>
-
-            <section class="progresion-admin-group" aria-labelledby="progresion-admin-development">
-              <h4 id="progresion-admin-development">Desarrollo</h4>
-              <div class="progresion-admin-legacy">
-                <label>Pasiva <input type="text" name="system.recursos.pasiva" value="{{system.recursos.pasiva}}" placeholder="Dato legacy"></label>
-                <label>Despertar <input type="text" name="system.recursos.despertar" value="{{system.recursos.despertar}}" placeholder="Dato legacy"></label>
-              </div>
-              <div class="progresion-admin-specials">{{#each specialAbilitySlots}}<section><h5>{{label}}</h5>
-                <div class="mtrol-special-ability-gm-controls">
-                  <button type="button" class="mtrol-special-ability-lock" data-special-slot="{{slot}}">
-                    {{#if unlocked}}Bloquear{{else}}Desbloquear{{/if}}
-                  </button>
-                  <select class="mtrol-special-ability-override" data-special-slot="{{slot}}" aria-label="Override de {{label}}">
-                    <option value="">Usar habilidad de Clase</option>
-                    {{#each candidates}}
-                    <option value="{{uuid}}" {{#if selected}}selected{{/if}}>{{name}}</option>
-                    {{/each}}
-                  </select>
-                  {{#if overrideItemUuid}}
-                  <button type="button" class="mtrol-special-ability-clear" data-special-slot="{{slot}}">Limpiar override</button>
-                  {{/if}}
-                </div>
-                </section>{{/each}}</div>
-            </section>
-
-<section class="progresion-admin-group progresion-orbs"><h4>Orbes</h4>{{#each mtrolOrbs}}<div class="progresion-orb-row" data-orb-id="{{id}}"><strong>{{name}}</strong><div class="progresion-orb-main">                      <label><span>Tipo</span><select class="mtrol-orb-type" aria-label="Tipo de Orbe">
-                        {{#each typeOptions}}
-                          <option value="{{value}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>
-                        {{/each}}
-                      </select></label>
-                      <label><span>Estado</span><select class="mtrol-orb-level" aria-label="Nivel de Orbe">
-                        {{#each levelOptions}}
-                          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-                        {{/each}}
-                      </select></label>
-                      <button type="button" class="mtrol-orb-delete mtrol-button--danger" aria-label="Eliminar Orbe">Eliminar</button>
-</div></div>{{/each}}            {{#if esGM}}
-              <div class="progresion-orb-add">
-                <select class="mtrol-orb-add-type" aria-label="Tipo del nuevo Orbe" {{#unless mtrolOrbAddOptions.length}}disabled{{/unless}}>
-                  {{#each mtrolOrbAddOptions}}
-                    <option value="{{value}}">{{label}}</option>
-                  {{else}}
-                    <option value="">Todos los tipos ya fueron otorgados</option>
-                  {{/each}}
-                </select>
-                <select class="mtrol-orb-add-level" aria-label="Nivel inicial del nuevo Orbe">
-                  {{#each mtrolOrbLevelOptions}}
-                    <option value="{{value}}">{{label}}</option>
-                  {{/each}}
-                </select>
-                <button type="button" class="mtrol-orb-add add-competencia" {{#unless mtrolOrbAddOptions.length}}disabled{{/unless}}>+ AGREGAR ORBE</button>
-              </div>
-            {{/if}}</section>
-<section class="progresion-admin-group progresion-admin-utilities"><h4>Utilidades</h4><div class="progresion-admin-actions">            {{#unless progressionEvaluation.maximumLevel}}
-              {{#if esGM}}
-                <button type="button" class="mtrol-level-up progresion-ascension-orb {{#if progressionEvaluation.eligible}}is-ready{{else}}is-locked{{/if}}"
-                        title="{{#if progressionEvaluation.eligible}}Ascender a Nivel {{progressionEvaluation.nextLevel}}{{else}}Completa todos los requisitos para subir de nivel{{/if}}"
-                        {{#unless progressionEvaluation.eligible}}disabled{{/unless}}>
-                  <img src="systems/mtrol/assets/ui/progression/orb-arcane/mtrol-orb-arcane-256.png" alt="Ascender a Nivel {{progressionEvaluation.nextLevel}}">
-                </button>
-              {{/if}}
-            {{/unless}}          {{#if esGM}}
-            <button type="button" class="mtrol-restaurar-dia">
-              <span class="restaurar-dia-icon"><i class="fas fa-redo-alt" aria-hidden="true"></i></span>
-              <span class="restaurar-dia-text">
-                <strong>Restaurar D&iacute;a</strong>
-                <small>Reinicia acumuladores diarios</small>
-              </span>
-            </button>
-          {{/if}}
-</div></section>
-</div>
-</details>{{/if}}
         </div>
 
-      </section>
+        {{#unless progressionEvaluation.maximumLevel}}
+        <section class="mt-marco mt-estado mt-beneficios">
+          <img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-beneficios.svg" width="46" height="46" alt=""><h2 class="mt-titulo">Beneficios del siguiente nivel</h2>
+          <div class="mt-sep"></div><div class="mt-b"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-puno.svg" width="32" height="32" alt=""><b>{{mtrolProgressionBenefits.attribute}}</b><small>Atributo</small></div>
+          <div class="mt-sep"></div><div class="mt-b"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-libro.svg" width="36" height="36" alt=""><b>{{mtrolProgressionBenefits.competence}}</b><small>Competencia</small></div>
+          <div class="mt-sep"></div><div class="mt-b"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-hp-dorado.svg" width="36" height="36" alt=""><b>{{mtrolProgressionBenefits.hp}}</b><small>HP máx.</small></div>
+          <div class="mt-sep"></div><div class="mt-b"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/recursos/mt-res-mp-dorado.svg" width="36" height="36" alt=""><b>{{mtrolProgressionBenefits.mp}}</b><small>MP máx.</small></div>
+        </section>
+        {{/unless}}
 
+        <section class="mt-marco mt-estado mt-panel-pro mt-orbes">
+          <header><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/progresion/mt-pro-orbes.svg" width="36" height="36" alt=""><h2 class="mt-titulo">Orbes otorgados</h2></header>
+          {{#if mtrolOrbs.length}}
+            <div class="mt-grilla">
+              {{#each mtrolOrbs}}
+                <article class="mt-marco mt-estado mt-orbe">
+                  {{#if img}}<img src="{{img}}" data-fallback="icons/svg/item-bag.svg" alt="" loading="lazy">{{else}}<i class="fas fa-gem mt-fa mt-fa-orbe" aria-hidden="true"></i>{{/if}}
+                  <div><h3>{{name}}</h3>Nivel {{level}} – {{levelName}}<hr class="mt-linea">Pasiva: {{passiveName}}<br>{{passiveDescription}}<br>Bonus de tirada: +{{rollBonus}}</div>
+                </article>
+              {{/each}}
+            </div>
+          {{else}}
+            <p class="mt-vacio mt-sin-orbes">Este personaje no posee Orbes otorgados.</p>
+          {{/if}}
+        </section>
+
+      <details class="mt-gm mt-borde-oro" data-mtrol-disclosure="otros">
+        <summary><i class="fas fa-caret-right mt-fa" aria-hidden="true"></i>Otros datos de identidad</summary>
+        <div class="mt-cont">
+          {{#if narrativeCapabilities.length}}
+            <section class="mt-todo" aria-label="Capacidades narrativas">
+              <h4>Capacidades narrativas</h4>
+              <p class="mt-nota">Declaraciones al GM · sin tiradas ni consumo automático.</p>
+              {{#each narrativeCapabilities}}
+                <div class="mt-capacidad">
+                  <b>{{displayName}}</b>
+                  <p>{{description}}</p>
+                  <button type="button" class="mt-btn mtrol-narrative-capability-declare" data-capability-id="{{technicalId}}" {{#unless ../canDeclareNarrativeCapability}}disabled{{/unless}}><span>Declarar {{displayName}}</span></button>
+                </div>
+              {{/each}}
+            </section>
+          {{/if}}
+          <section class="mt-todo"><div class="mt-campos">
+            <label class="mt-ancho">Profesión <input class="mt-campo" type="text" name="system.identidad.profesion" value="{{system.identidad.profesion}}"></label>
+            <label class="mt-ancho">Maestría <input class="mt-campo" type="text" name="system.identidad.maestria" value="{{system.identidad.maestria}}"></label>
+            <label class="mt-ancho">Edad <input class="mt-campo" type="number" min="0" name="system.identidad.edad" value="{{system.identidad.edad}}"></label>
+          </div></section>
+        </div>
+      </details>
+
+      {{#if esGM}}
+      <details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-progresion">
+        <summary><i class="fas fa-caret-right mt-fa" aria-hidden="true"></i>Administración GM</summary>
+        <div class="mt-cont">
+          <section><h4>Progresión</h4><div class="mt-campos">
+            <label>Nivel <input class="mt-campo" type="number" name="system.recursos.nivel" value="{{system.recursos.nivel}}"></label>
+            <label>EXP <input class="mt-campo" type="number" name="system.recursos.exp" value="{{system.recursos.exp}}"></label>
+            <label>MVP <input class="mt-campo" type="number" name="system.recursos.mvp" value="{{system.recursos.mvp}}"></label>
+            <label>Doblones <input class="mt-campo" type="number" name="system.recursos.doblones" value="{{system.recursos.doblones}}"></label>
+          </div></section>
+          <section><h4>Estados</h4><div class="mt-campos">
+            <label>Estrés <input class="mt-campo" type="number" name="system.recursos.estres" value="{{system.recursos.estres}}" min="0" max="10"></label>
+            <label>Corrupción <input class="mt-campo" type="number" name="system.recursos.corrupcion" value="{{system.recursos.corrupcion}}" min="0" max="10"></label>
+          </div></section>
+          <section><h4>Hitos</h4><div class="mt-campos">
+            <label>Misiones <input class="mt-campo" type="number" name="system.progression.missionsCompleted" value="{{system.progression.missionsCompleted}}" min="0" step="1"></label>
+            <label>Dungeons <input class="mt-campo" type="number" name="system.progression.dungeonsCompleted" value="{{system.progression.dungeonsCompleted}}" min="0" step="1"></label>
+            <label>Méritos <input class="mt-campo" type="number" name="system.progression.meritCredits" value="{{system.progression.meritCredits}}" min="0" step="1"></label>
+            <label class="mt-ancho">Enemigo nivel 5 derrotado <input type="checkbox" name="system.progression.defeatedLevel5Enemy" {{checked system.progression.defeatedLevel5Enemy}}></label>
+            <label class="mt-ancho">Aprobación DM <input type="checkbox" name="system.progression.dmApproval" {{checked system.progression.dmApproval}}></label>
+          </div></section>
+          <section><h4>Desarrollo</h4><div class="mt-campos">
+            <label class="mt-ancho">Pasiva <input class="mt-campo" type="text" name="system.recursos.pasiva" value="{{system.recursos.pasiva}}" placeholder="Dato legacy"></label>
+            <label class="mt-ancho">Despertar <input class="mt-campo" type="text" name="system.recursos.despertar" value="{{system.recursos.despertar}}" placeholder="Dato legacy"></label>
+          </div>
+            {{#each specialAbilitySlots}}
+              <div class="mt-linea-gm mt-especial-gm">
+                <span class="mt-crece">{{label}}</span>
+                <select class="mt-campo mtrol-special-ability-override" data-special-slot="{{slot}}" aria-label="Override de {{label}}">
+                  <option value="">Usar habilidad de Clase</option>
+                  {{#each candidates}}<option value="{{uuid}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}
+                </select>
+                {{#if overrideItemUuid}}<button type="button" class="mt-btn mtrol-special-ability-clear" data-special-slot="{{slot}}"><span>Limpiar override</span></button>{{/if}}
+                <button type="button" class="mt-btn mtrol-special-ability-lock" data-special-slot="{{slot}}"><span>{{#if unlocked}}Bloquear{{else}}Desbloquear{{/if}}</span></button>
+              </div>
+            {{/each}}
+          </section>
+          <section class="progresion-orbs"><h4>Orbes</h4>
+            {{#each mtrolOrbs}}
+              <div class="mt-linea-gm progresion-orb-row" data-orb-id="{{id}}">
+                <select class="mt-campo mt-crece mtrol-orb-type" aria-label="Tipo de Orbe">{{#each typeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>{{/each}}</select>
+                <select class="mt-campo mtrol-orb-level" aria-label="Nivel de Orbe">{{#each levelOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+                <button type="button" class="mt-btn mt-icono mtrol-orb-delete" title="Eliminar Orbe" aria-label="Eliminar Orbe {{name}}"><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-borrar.svg" width="22" height="22" alt=""></button>
+              </div>
+            {{/each}}
+            <div class="mt-linea-gm">
+              <select class="mt-campo mt-crece mtrol-orb-add-type" aria-label="Tipo del nuevo Orbe" {{#unless mtrolOrbAddOptions.length}}disabled{{/unless}}>{{#each mtrolOrbAddOptions}}<option value="{{value}}">{{label}}</option>{{else}}<option value="">Todos otorgados</option>{{/each}}</select>
+              <select class="mt-campo mtrol-orb-add-level" aria-label="Nivel inicial del nuevo Orbe">{{#each mtrolOrbLevelOptions}}<option value="{{value}}">{{label}}</option>{{/each}}</select>
+              <button type="button" class="mt-btn mtrol-orb-add" {{#unless mtrolOrbAddOptions.length}}disabled{{/unless}}><img class="mt-ico" src="systems/mtrol/assets/ui/hoja/iconos/mt-ico-mas.svg" width="18" height="18" alt=""><span>Agregar Orbe</span></button>
+            </div>
+          </section>
+          <section><h4>Utilidades</h4><div class="mt-linea-gm">
+            {{#if progressionEvaluation.maximumLevel}}
+              <button type="button" class="mt-btn mt-borgona" disabled><span>Nivel máximo</span></button>
+            {{else}}
+              <button type="button" class="mt-btn mt-borgona mtrol-level-up" title="{{#if progressionEvaluation.eligible}}Ascender a Nivel {{progressionEvaluation.nextLevel}}{{else}}Completa todos los requisitos para subir de nivel{{/if}}" {{#unless progressionEvaluation.eligible}}disabled{{/unless}}><span>Ascender a nivel {{progressionEvaluation.nextLevel}}</span></button>
+            {{/if}}
+            <button type="button" class="mt-btn mtrol-restaurar-dia" title="Reinicia acumuladores diarios"><i class="fas fa-redo-alt mt-fa" aria-hidden="true"></i><span>Restaurar día</span></button>
+          </div></section>
+        </div>
+      </details>
+      {{/if}}
+      </div>
     </div>
-
   </section>
-
 </form>

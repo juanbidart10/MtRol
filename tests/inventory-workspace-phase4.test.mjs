@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 const templatePath = new URL("../templates/actors/personaje-sheet.html", import.meta.url);
 const sheetPath = new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url);
-const stylePath = new URL("../styles/sheets/inventory-workspace.css", import.meta.url);
 
 class MockActorSheet {
   constructor(actor) {
@@ -182,7 +182,7 @@ test("la plantilla contiene una sola ruta, slots iterados y categorias alimentad
 
   assert.equal((template.match(/data-tab="inventario"/g) ?? []).length, 2);
   assert.doesNotMatch(template, /data-tab="equipamiento"/);
-  assert.equal((template.match(/class="mtrol-inventory-workspace"/g) ?? []).length, 1);
+  assert.equal((template.match(/class="[^"]*\bmtrol-inventory-workspace\b/g) ?? []).length, 1);
   assert.match(template, /#each inventoryView\.slotsLeft as \|slot\|/);
   assert.match(template, /#each inventoryView\.slotsRight as \|slot\|/);
   assert.match(template, /#each inventoryView\.items as \|inventoryItem\|/);
@@ -193,31 +193,30 @@ test("la plantilla contiene una sola ruta, slots iterados y categorias alimentad
   assert.match(template, /inventoryView\.weight\.current/);
   assert.match(template, /inventoryView\.weight\.capacity/);
   assert.match(template, /inventoryView\.weight\.state/);
-  assert.match(template, /class="mtrol-inventory-search"[\s\S]*?placeholder="Buscar objeto\.\.\."/);
-  assert.doesNotMatch(template, /class="mtrol-inventory-search"[^>]*disabled/);
-  assert.match(template, /Seleccion&aacute; un objeto para ver sus detalles\./);
+  assert.match(template, /class="[^"]*\bmtrol-inventory-search\b[^>]*placeholder="Buscar objeto\.\.\."/);
+  assert.doesNotMatch(template, /class="[^"]*\bmtrol-inventory-search\b[^>]*disabled/);
+  assert.match(template, /{{#if inventoryInspector\.selected}}\s*<aside/);
   assert.doesNotMatch(template, /class="mtrol-equip-slot/);
 });
 
 test("los controles mutantes respetan los bloques de permisos de Fase 3", async () => {
   const template = await readFile(templatePath, "utf8");
 
-  assert.match(template, /{{#if esGM}}[\s\S]*?class="item-create-objeto"/);
+  assert.match(template, /{{#if esGM}}[\s\S]*?class="[^"]*\bitem-create-objeto\b/);
   assert.match(template, /{{#if @root\.esGM}}[\s\S]*?class="[^"]*\bitem-edit\b[^"]*"/);
   assert.match(template, /{{#if @root\.esGM}}[\s\S]*?class="[^"]*\bitem-delete\b[^"]*"/);
-  assert.doesNotMatch(template, /class="item-(?:un)?equip"/);
+  assert.doesNotMatch(template, /\bitem-(?:un)?equip\b/);
   assert.match(template, /mtrol-draggable-objeto/);
 });
 
-test("el CSS define 40/60, breakpoint apilado y scroll interno sin escalado", async () => {
-  const style = await readFile(stylePath, "utf8");
+test("el CSS define 40/60, breakpoint apilado y scroll interno", async () => {
+  const css = await readHojaCss();
   const sheet = await readFile(sheetPath, "utf8");
 
-  assert.match(style, /grid-template-columns:\s*minmax\(230px, 2fr\) minmax\(300px, 3fr\)/);
-  assert.match(style, /@container mtrol-inventory \(max-width: 720px\)/);
-  assert.match(style, /\.mtrol-inventory-main\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/);
-  assert.match(style, /\.mtrol-inventory-list-region\s*\{[\s\S]*?overflow-y:\s*auto/);
-  assert.doesNotMatch(style, /transform:\s*scale/);
+  assert.match(hojaRule(css, ".mt-inventario .mt-dos"), /minmax\(0,529fr\) minmax\(0,762fr\)/);
+  assert.match(hojaRule(css, ".mt-inventario .mt-dos", "max-width:940px"), /grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(hojaRule(css, ".mt-lista"), /flex:1;min-height:0;overflow:auto/);
+  assert.doesNotMatch(css, /transform:\s*scale/);
   assert.match(sheet, /context\.inventoryView = buildInventoryViewModel\(this\.actor\)/);
   assert.match(sheet, /\.mtrol-inventory-filter/);
   assert.doesNotMatch(sheet, /\.mtrol-inventory-category/);

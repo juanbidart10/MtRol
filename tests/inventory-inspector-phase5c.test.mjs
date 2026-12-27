@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 import {
   MTROL_BODY_SLOTS
@@ -60,7 +61,6 @@ function statsByLabel(stats) {
 }
 
 const templatePath = new URL("../templates/actors/personaje-sheet.html", import.meta.url);
-const stylePath = new URL("../styles/sheets/inventory-workspace.css", import.meta.url);
 const sheetPath = new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url);
 
 test("sin seleccion prepara un Inspector vacio y no persiste estado", () => {
@@ -215,11 +215,9 @@ test("Inspector no prepara acciones legacy de equipar ni desequipar", () => {
 
 test("template contiene Inspector data-driven, texto seguro y acciones administrativas GM", async () => {
   const template = await readFile(templatePath, "utf8");
-  const inspector = template.match(
-    /<aside class="mtrol-inventory-detail-panel"[\s\S]*?<\/aside>/
-  )?.[0] ?? "";
+  const inspector = template.match(/<aside class="[^"]*\bmt-detalle\b[\s\S]*?<\/aside>/)?.[0] ?? "";
 
-  assert.match(inspector, /inventoryInspector\.selected/);
+  assert.match(template, /{{#if inventoryInspector\.selected}}\s*<aside/);
   assert.match(inspector, /inventoryInspector\.img/);
   assert.match(inspector, /inventoryInspector\.name/);
   assert.match(inspector, /inventoryInspector\.tipoLabel/);
@@ -227,9 +225,9 @@ test("template contiene Inspector data-driven, texto seguro y acciones administr
   assert.match(inspector, /#each inventoryInspector\.typeStats/);
   assert.match(inspector, /\{\{inventoryInspector\.description\}\}/);
   assert.doesNotMatch(inspector, /\{\{\{inventoryInspector\.description\}\}\}/);
-  assert.match(inspector, /#if inventoryInspector\.consumable\.canUse[\s\S]*?mtrol-consumable-use[\s\S]*?USAR/);
+  assert.match(inspector, /#if inventoryInspector\.consumable\.canUse[\s\S]*?mtrol-consumable-use[\s\S]*?Usar \+/);
   assert.match(inspector, /{{#if @root\.esGM}}[\s\S]*?item-edit[\s\S]*?item-delete/);
-  assert.equal((inspector.match(/mtrol-inventory-asset-button/g) ?? []).length, 3);
+  assert.equal((inspector.match(/<button/g) ?? []).length, 4);
   assert.doesNotMatch(inspector, /item-equip|item-unequip|Enviar al chat/i);
 });
 
@@ -246,14 +244,13 @@ test("Sheet limpia IDs invalidos, conserva filtro efimero y retira handlers lega
 });
 
 test("CSS limita el Inspector, permite nombres largos y preserva descripcion", async () => {
-  const style = await readFile(stylePath, "utf8");
+  const css = await readHojaCss();
 
-  assert.match(style, /\.mtrol-inventory-detail-panel\s*\{[\s\S]*?max-height:[\s\S]*?overflow-y:\s*auto/);
-  assert.match(style, /\.mtrol-inventory-inspector-header h4\s*\{[\s\S]*?overflow-wrap:\s*anywhere/);
-  assert.match(style, /\.mtrol-inventory-inspector-description p\s*\{[\s\S]*?white-space:\s*pre-wrap/);
-  assert.match(style, /\.mtrol-inventory-inspector-admin\s*\{[\s\S]*?flex-wrap:\s*wrap/);
-  assert.match(style, /\.mtrol-inventory-inspector-stats dt,[\s\S]*?\.mtrol-inventory-inspector-stats dd\s*\{[\s\S]*?color:\s*var\(--mtrol-text/);
-  assert.match(style, /\.mtrol-inventory-inspector-admin \.mtrol-inventory-asset-button\s*\{[\s\S]*?combat-execute-normal\.png/);
-  assert.match(style, /\.mtrol-inventory-asset-button:hover\s*\{[\s\S]*?combat-execute-hover\.png/);
-  assert.match(style, /\.mtrol-inventory-asset-button:active\s*\{[\s\S]*?combat-execute-active\.png/);
+  assert.match(hojaRule(css, ".mt-detalle"), /flex:none/);
+  assert.match(hojaRule(css, ".mt-descripcion"), /max-height:94px;overflow-y:auto;white-space:pre-wrap;overflow-wrap:anywhere/);
+  assert.match(hojaRule(css, ".mt-detalle header h3"), /overflow-wrap:anywhere/);
+  assert.match(hojaRule(css, ".mt-detalle .mt-pie"), /display:flex/);
+  assert.match(hojaRule(css, ".mt-detalle dl"), /grid-template-columns:repeat\(auto-fill/);
+  assert.match(hojaRule(css, ".mt-btn"), /mt-button\.svg/);
+  for (const state of [":hover", ":active", ":disabled"]) assert.ok(hojaRule(css, `.mt-btn${state}`), state);
 });

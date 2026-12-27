@@ -1,100 +1,75 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
+import {
+  MTROL_EQUIPMENT_LEFT_SLOTS,
+  MTROL_EQUIPMENT_RIGHT_SLOTS
+} from "../scripts/items/inventory-view-model.js";
 
 const templatePath = new URL("../templates/actors/personaje-sheet.html", import.meta.url);
-const stylePath = new URL("../styles/sheets/inventory-workspace.css", import.meta.url);
 const sheetPath = new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url);
-
-function cssBlock(style, selector) {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return style.match(new RegExp(`${escaped}\\s*\\{[\\s\\S]*?\\n\\}`))?.[0] ?? "";
-}
 
 test("personaje conserva la fuente 5A y una imagen completa sin crop", async () => {
   const template = await readFile(templatePath, "utf8");
-  const style = await readFile(stylePath, "utf8");
-  const image = cssBlock(style, ".mtrol-personaje-sheet .mtrol-equipment-character-image");
+  const image = hojaRule(await readHojaCss(), ".mt-equipo figure img");
 
   assert.match(template, /src="{{equipmentCharacterImage\.src}}"/);
-  assert.match(image, /object-fit:\s*contain/);
-  assert.match(image, /object-position:\s*center/);
-  assert.doesNotMatch(image, /object-fit:\s*cover/);
+  assert.match(image, /object-fit:contain/);
+  assert.doesNotMatch(image, /object-fit:cover/);
 });
 
-test("frame e imagen neutralizan borde, fondo, outline y sombra rigidos", async () => {
-  const style = await readFile(stylePath, "utf8");
-  const frame = cssBlock(style, ".mtrol-personaje-sheet .mtrol-equipment-character-image-frame");
-  const image = cssBlock(style, ".mtrol-personaje-sheet .mtrol-equipment-character-image");
+test("figura e imagen no agregan borde, fondo, outline ni sombra", async () => {
+  const css = await readHojaCss();
 
-  for (const block of [frame, image]) {
-    assert.match(block, /border:\s*0/);
-    assert.match(block, /outline:\s*0/);
-    assert.match(block, /background:\s*transparent/);
-    assert.match(block, /box-shadow:\s*none/);
-    assert.doesNotMatch(block, /black|rgba\(0,\s*0,\s*0/);
+  assert.match(hojaRule(css, ".mt-escala :where(img)"), /border:0;border-radius:0;background:none/);
+  for (const selector of [".mt-equipo figure", ".mt-equipo figure img"]) {
+    const rule = hojaRule(css, selector);
+    assert.ok(rule, selector);
+    assert.doesNotMatch(rule, /border|outline|background|box-shadow/);
   }
 });
 
 test("grid usa cinco slots por lateral y conserva la perspectiva de manos", async () => {
-  const [style, template] = await Promise.all([
-    readFile(stylePath, "utf8"),
-    readFile(templatePath, "utf8")
-  ]);
+  const template = await readFile(templatePath, "utf8");
 
-  assert.match(style, /grid-template-areas:\s*"slots-left character slots-right"/);
-  assert.match(style, /grid-template-rows:\s*repeat\(5,/);
-  assert.match(template, /slotsLeft/);
-  assert.match(template, /slotsRight/);
-  assert.match(template, /mtrol-equipment-slots-left[\s\S]*?slotsLeft/);
-  assert.match(template, /mtrol-equipment-slots-right[\s\S]*?slotsRight/);
+  assert.equal(MTROL_EQUIPMENT_LEFT_SLOTS.length, 5);
+  assert.equal(MTROL_EQUIPMENT_RIGHT_SLOTS.length, 5);
+  assert.ok(MTROL_EQUIPMENT_LEFT_SLOTS.includes("manoDer"));
+  assert.ok(MTROL_EQUIPMENT_RIGHT_SLOTS.includes("manoIzq"));
+  assert.match(template, /mt-lado[\s\S]*?slotsLeft[\s\S]*?<figure[\s\S]*?mt-lado[\s\S]*?slotsRight/);
 });
 
-test("safe area central domina el ancho y aumenta todavia mas al apilar", async () => {
-  const style = await readFile(stylePath, "utf8");
-  const stage = cssBlock(style, ".mtrol-personaje-sheet .mtrol-equipment-stage");
-  const stacked = style.match(
-    /@container mtrol-inventory \(max-width: 720px\)\s*\{[\s\S]*?\.mtrol-personaje-sheet \.mtrol-equipment-stage\s*\{[\s\S]*?\n  \}/
-  )?.[0] ?? "";
+test("safe area central ocupa todo el ancho libre entre laterales", async () => {
+  const css = await readHojaCss();
 
-  assert.match(stage, /minmax\(52px, \.72fr\)[\s\S]*?2\.35fr[\s\S]*?minmax\(52px, \.72fr\)/);
-  assert.match(stacked, /minmax\(54px, \.68fr\)[\s\S]*?2\.5fr[\s\S]*?minmax\(54px, \.68fr\)/);
-  const frame = cssBlock(style, ".mtrol-personaje-sheet .mtrol-equipment-character-image-frame");
-  assert.match(frame, /width:\s*100%/);
-  assert.match(frame, /height:\s*100%/);
+  assert.match(hojaRule(css, ".mt-equipo"), /grid-template-columns:90px minmax\(0,1fr\) 90px/);
+  assert.match(hojaRule(css, ".mt-equipo figure"), /margin:0 -22px/);
+  assert.match(hojaRule(css, ".mt-equipo figure img"), /width:100%;height:100%/);
 });
 
-test("slots reducen presencia pero mantienen hitbox y delimitacion funcional", async () => {
-  const style = await readFile(stylePath, "utf8");
-  const slot = cssBlock(style, ".mtrol-personaje-sheet .mtrol-inventory-equipment-slot");
+test("slots usan el marco aprobado y mantienen hitbox y delimitacion funcional", async () => {
+  const css = await readHojaCss();
 
-  assert.match(slot, /max-width:\s*clamp\(48px, 9cqi, 58px\)/);
-  assert.match(slot, /min-width:\s*48px/);
-  assert.match(slot, /min-height:\s*54px/);
-  assert.match(slot, /padding:\s*clamp\(2px, \.35cqi, 3px\)/);
-  assert.match(slot, /border:\s*1px solid rgba\(190, 160, 102, \.2\)/);
-  assert.match(slot, /background:\s*rgba\(0, 0, 0, \.12\)/);
+  assert.match(hojaRule(css, ".mt-equipo .mt-lado"), /grid-auto-rows:117px/);
+  assert.match(hojaRule(css, ".mt-ranura>img"), /width:62px;height:62px;object-fit:contain/);
+  assert.match(hojaRule(css, ".mt-marco.mt-ranura"), /mt-frame-equipment\.svg/);
 });
 
-test("slots orbitan hacia el centro sin solaparse ni escalar el stage", async () => {
-  const style = await readFile(stylePath, "utf8");
-  const stage = cssBlock(style, ".mtrol-personaje-sheet .mtrol-equipment-stage");
+test("slots no se solapan ni escalan el stage", async () => {
+  const css = await readHojaCss();
 
-  assert.match(style, /\.mtrol-equipment-slots-left \.mtrol-inventory-equipment-slot\s*\{[\s\S]*?justify-self:\s*end/);
-  assert.match(style, /\.mtrol-equipment-slots-right \.mtrol-inventory-equipment-slot\s*\{[\s\S]*?justify-self:\s*start/);
-  assert.match(stage, /overflow:\s*hidden/);
-  assert.doesNotMatch(stage, /transform:\s*scale/);
-  assert.doesNotMatch(style, /transform:\s*scale\(/);
+  assert.match(hojaRule(css, ".mt-equipo .mt-lado"), /row-gap:25px/);
+  assert.match(hojaRule(css, ".mt-ranura"), /min-width:0/);
+  assert.doesNotMatch(css, /transform:\s*scale\(/);
 });
 
-test("controles GM quedan en la cabecera y ligados a los handlers 5A", async () => {
+test("controles GM quedan fuera del cuerpo y ligados a los handlers 5A", async () => {
   const template = await readFile(templatePath, "utf8");
   const sheet = await readFile(sheetPath, "utf8");
-  const character = template.match(
-    /<figure class="mtrol-equipment-character"[\s\S]*?<\/figure>/
-  )?.[0] ?? "";
+  const character = template.match(/<figure title="Imagen recomendada[\s\S]*?<\/figure>/)?.[0] ?? "";
 
-  const header = template.match(/<header class="mtrol-equipment-header">[\s\S]*?<\/header>/)?.[0] ?? "";
+  const header = template.match(/{{#if esGM}}\s*<div class="mt-admin">[\s\S]*?mtrol-equipment-character-change[\s\S]*?<\/div>/)?.[0] ?? "";
   assert.doesNotMatch(character, /button|mtrol-equipment-character-controls/);
   assert.match(header, /{{#if esGM}}[\s\S]*?mtrol-equipment-character-change/);
   assert.match(header, /{{#if equipmentCharacterImage\.custom}}[\s\S]*?mtrol-equipment-character-remove/);
@@ -109,11 +84,9 @@ test("controles GM quedan en la cabecera y ligados a los handlers 5A", async () 
 
 test("Inspector conserva selección y traslada allí las acciones GM", async () => {
   const template = await readFile(templatePath, "utf8");
-  const inspector = template.match(
-    /<aside class="mtrol-inventory-detail-panel"[\s\S]*?<\/aside>/
-  )?.[0] ?? "";
+  const inspector = template.match(/<aside class="[^"]*\bmt-detalle\b[\s\S]*?<\/aside>/)?.[0] ?? "";
 
-  assert.match(inspector, /inventoryInspector\.selected/);
+  assert.match(template, /{{#if inventoryInspector\.selected}}\s*<aside/);
   assert.match(inspector, /{{#if @root\.esGM}}[\s\S]*?item-edit[\s\S]*?item-delete/);
   assert.doesNotMatch(inspector, /item-equip|item-unequip|inventoryInspector\.action/);
   assert.match(inspector, /inventoryInspector\.description/);
