@@ -53,7 +53,8 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | GM-PANEL-VIS-01 | Con el panel del GM abierto y 4 combatientes, la lista de turnos desaparece y no se alcanzan los controles de abajo | Visto en Foundry, parece previo a #68, sin comparar con develop |
 
 ## v1.4.6 — Renovación de interfaz (no iniciada; v1.4.5 publicada el 2026-12-26)
-- HUD reajustable del 50 % al 130 %, con control manual de tamaño, vista previa y restablecimiento. **En curso** (HUD-SIZE-01, adelantado por pedido de Dirección): control en el panel de ajustes del HUD, guardado por usuario y personaje.
+- HUD reajustable del 50 % al 130 %, con control manual de tamaño, vista previa y restablecimiento. **Integrado en `develop`** (HUD-SIZE-01, #74, adelantado por pedido de Dirección): control en el panel de ajustes del HUD, guardado por usuario y personaje.
+- **JOURNAL-01**, Diario del Personaje: abre desde la ficha el JournalEntry nativo vinculado al Actor (`flags.mtrol.characterJournalId`), con tema de papiro sólo en esa ventana. **En curso** (PR en borrador, sin integrar). Pendiente de la ficha nueva: mover `data-mtrol-open-journal` a su libro y quitar el botón provisorio.
 - Rediseño integral de la interfaz interna.
 - Traducción completa al español.
 - Unificación de la identidad visual MT.

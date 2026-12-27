@@ -116,6 +116,10 @@ import {
 } from "../mtrol-resize-handle.js";
 
 import {
+  bindCharacterJournalTrigger
+} from "../../ui/character-journal.js";
+
+import {
   selectDharmaSpendForRoll
 } from "../../ui/dharma-selector.js";
 
@@ -904,6 +908,8 @@ export class PersonajeSheet extends ActorSheet {
     super.activateListeners(html);
 
     installMtrolCustomResizeHandle(this, html);
+
+    bindCharacterJournalTrigger(html, this.actor);
 
     this._installImageFallbacks(html);
 
