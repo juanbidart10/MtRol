@@ -5,6 +5,7 @@ import { createActionHudService } from "./hud/action-hud-actions.js";
 import { createNativeActionHudEngine } from "./hud/action-hud-engine.js";
 import { createActionHudKeyHandlers, registerActionHudKeybindings } from "./hud/action-hud-keybindings.js";
 import { registerActionHudSettingsKeybinding } from "./hud/action-hud-settings-keybinding.js";
+import { isMtrolActor } from "../actors/actor-identity.js";
 import { logger } from "../utils/logger.js";
 import { classifyActionHudKeybindingConflicts } from "./hud/action-hud-effective-keys.js";
 import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action-hud-storage.js";
@@ -12,12 +13,13 @@ import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action
 let controller = null;
 let engine = null;
 
-// Personaje del HUD: token controlado propio o, si no hay, el personaje asignado al usuario.
+// Personaje del HUD (R07). Sin tokens: el asignado al usuario. Con uno: sólo el Actor de ese token.
+// Con varios: ninguno. El asignado nunca reemplaza a una selección que no sirve.
 export function resolveActionHudActor() {
   const controlled = globalThis.canvas?.tokens?.controlled ?? [];
-  const tokenActor = controlled.length === 1 ? controlled[0]?.actor ?? null : null;
-  const candidate = tokenActor ?? globalThis.game?.user?.character ?? null;
-  return candidate?.type === "personaje" && candidate.isOwner === true ? candidate : null;
+  if (controlled.length > 1) return null;
+  const candidate = controlled.length === 1 ? controlled[0]?.actor : globalThis.game?.user?.character;
+  return isMtrolActor(candidate) && candidate.isOwner === true ? candidate : null;
 }
 
 function getEngine() {

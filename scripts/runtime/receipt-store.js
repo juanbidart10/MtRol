@@ -1,3 +1,5 @@
+import { sha256 } from "./sha256.js";
+
 function clone(value) {
   if (globalThis.foundry?.utils?.deepClone) return foundry.utils.deepClone(value);
   return value === undefined ? undefined : structuredClone(value);
@@ -31,10 +33,8 @@ export function canonicalizeReceiptPayload(payload) {
 }
 
 export async function createReceiptFingerprint(payload) {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle?.digest) throw new Error("SHA-256 no está disponible para identificar el receipt.");
   const bytes = new TextEncoder().encode(canonicalizeReceiptPayload(payload));
-  const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
+  const digest = await sha256(bytes);
   return `sha256:${Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 

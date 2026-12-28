@@ -34,6 +34,7 @@ const MANUAL_SPIRITUAL_RESOURCES = new Set(["karma", "dharma", "corrupcion", "es
 const completedTransactions = new Map();
 const actorResourceQueues = new Map();
 
+import { getActorByUuidSync } from "./actor-identity.js";
 import {
   actorRuntimeRepository,
   transactionCoordinator
@@ -174,8 +175,7 @@ export async function runActorResourceTransaction(
 export function getActorResourceTransaction(actorUuid, transactionId) {
   const cached = completedTransactions.get(`${actorUuid}:${transactionId}`);
   if (cached) return cached;
-  const actorId = String(actorUuid ?? "").split(".").at(-1);
-  const actor = game.actors?.get?.(actorId) ?? null;
+  const actor = getActorByUuidSync(actorUuid);
   if (!actor) return null;
   const scope = game.combat ? { combat: game.combat } : { actor };
   return transactionCoordinator.get(scope, transactionId)?.result ?? null;

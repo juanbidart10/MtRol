@@ -1,3 +1,4 @@
+import { isPendingActionTarget } from "../actors/actor-identity.js";
 import {
   getCounterattackPolicyForClass
 } from "../actors/class-registry.js";
@@ -238,10 +239,7 @@ export function evaluateOppositionResponseEligibility({
   if (pendingAction.status !== "waiting-defense") {
     return invalid(selected, "OPPOSITION_NOT_WAITING", "La oposición ya no admite respuestas.", metadata);
   }
-  if (!actor || (
-    pendingAction.targetActorId !== actor.id &&
-    pendingAction.targetActorUuid !== actor.uuid
-  )) {
+  if (!isPendingActionTarget(pendingAction, actor)) {
     return invalid(selected, "UNAUTHORIZED_TARGET", "El Actor no es el objetivo autorizado de esta oposición.", metadata);
   }
   if (!item || item.type !== "competencia") {

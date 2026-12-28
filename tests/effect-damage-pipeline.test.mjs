@@ -72,7 +72,10 @@ test("pipeline de fórmula usa dato efectivo contextual y conserva fórmula/dado
     damage: { combatId: combat.id }
   });
   assert.equal(prepared.context.formula, "1d10 + @atributos.fuerza");
-  assert.equal(prepared.formulaData.atributos.fuerza, 6);
+  // v1.4.8: el ×1.5 alcanza el resultado completo del atributo (dado + bonificador), no sólo el bonificador.
+  assert.equal(prepared.rollFormula, "(1d10[mtrol:attr:fuerza] + 4)");
+  assert.deepEqual(prepared.resolution.componentMultipliers, { fuerza: 1.5 });
+  assert.equal(prepared.formulaData.atributos.fuerza, 4);
   assert.equal(orc.system.atributos.fuerza, 4);
   assert.equal(mtrolPrepararRollData(orc).data.atributos.fuerza, 4, "roll general permanece intacto");
 

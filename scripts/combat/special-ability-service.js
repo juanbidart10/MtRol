@@ -1,3 +1,4 @@
+import { isSyntheticActor } from "../actors/actor-identity.js";
 import { getClassDefinition } from "../actors/class-registry.js";
 import { preUpdateActorDispatcher, updateActorDispatcher } from "../core/hook-dispatcher.js";
 
@@ -59,6 +60,10 @@ function resolveEmbeddedItem(actor, reference) {
   if (uuid) {
     const byUuid = items.find(item => item.uuid === uuid);
     if (byUuid) return byUuid;
+    // Un token no vinculado hereda la referencia guardada en su Actor base: mismo Item, otro uuid.
+    const inherited = isSyntheticActor(actor) && uuid.startsWith(`Actor.${actor.id}.Item.`)
+      ? items.find(item => item.id === uuid.split(".").at(-1)) : null;
+    if (inherited) return inherited;
   }
   const itemId = normalizeText(reference.itemId ?? reference.id);
   if (itemId) {

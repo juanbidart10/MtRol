@@ -1,3 +1,5 @@
+import { floorComponentProduct } from "../rolls/attribute-roll-formula.js";
+
 function formulaReferencesAttribute(formula, attribute, root = "atributos") {
   const escaped = attribute.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`@${root}\\.${escaped}(?![A-Za-z0-9_])`).test(String(formula ?? ""));
@@ -25,11 +27,14 @@ function scaleAttributeComponent(state, effect) {
   };
 }
 
-// `@atributos`: multiplica el valor dentro de los datos de la fórmula, sin redondeo.
+// `@atributos`: multiplica el valor dentro de los datos de la fórmula. Acumula los
+// multiplicadores y redondea una vez, hacia abajo, desde el valor original.
 function scaleAttributeValue(state, effect) {
   const before = Number(state.formulaData?.atributos?.[effect.attribute]);
   if (!Number.isFinite(before)) throw new TypeError(`El atributo ${effect.attribute} no posee un valor finito.`);
-  const after = before * Number(effect.multiplier);
+  const { original, multiplier } = state.flatMultipliers?.[effect.attribute] ?? { original: before, multiplier: 1 };
+  const accumulated = multiplier * Number(effect.multiplier);
+  const after = floorComponentProduct(original, accumulated);
   // En Foundry estos datos son el `system` del actor y `deepClone` no copia un
   // DataModel: se copia lo que cambia para no alterar al personaje en memoria.
   const formulaData = {
@@ -37,7 +42,11 @@ function scaleAttributeValue(state, effect) {
     atributos: { ...state.formulaData.atributos, [effect.attribute]: after }
   };
   return {
-    state: { ...state, formulaData },
+    state: {
+      ...state,
+      formulaData,
+      flatMultipliers: { ...state.flatMultipliers, [effect.attribute]: { original, multiplier: accumulated } }
+    },
     before,
     after,
     delta: after - before,

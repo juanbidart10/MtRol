@@ -63,6 +63,7 @@ import {
   runtimeRepository,
   transactionCoordinator
 } from "../runtime/runtime-foundation.js";
+import { isPendingActionTarget } from "../actors/actor-identity.js";
 import { resolverCompetencia } from "../combat/competencia-engine.js";
 import { hasConsolidatedActivation, hasConsolidatedOpposition } from "./action-lifecycle-evidence.js";
 import { getReceiptFromRuntime } from "../runtime/receipt-store.js";
@@ -1111,10 +1112,7 @@ function getAvailableActionsForActor(actor) {
     .filter(pendingAction =>
       pendingAction.status === "waiting-defense" &&
       hasConsolidatedActivation(pendingAction, runtimeRepository.read(getRuntimeCombat(pendingAction.combatId))) &&
-      (
-        pendingAction.targetActorId === actor.id ||
-        pendingAction.targetActorUuid === actor.uuid
-      )
+      isPendingActionTarget(pendingAction, actor)
     )
     .sort((a, b) => b.createdAt - a.createdAt);
 }
@@ -1128,10 +1126,7 @@ export function getReactionMovementForActor(actor) {
   const pendingAction = Array.from(pendingActions.values()).find(value =>
     value.status === "resolved" &&
     value.reactionMovement?.status === "available" &&
-    (
-      value.targetActorId === actor.id ||
-      value.targetActorUuid === actor.uuid
-    )
+    isPendingActionTarget(value, actor)
   );
   if (!pendingAction) return null;
   return {
@@ -1627,10 +1622,7 @@ async function applyDefenseRollAuthoritative({
     throw new Error("No se encontró el actor defensor.");
   }
 
-  if (
-    pendingAction.targetActorId !== actor.id &&
-    pendingAction.targetActorUuid !== actor.uuid
-  ) {
+  if (!isPendingActionTarget(pendingAction, actor)) {
     throw new Error("El defensor no coincide con la acción pendiente.");
   }
 

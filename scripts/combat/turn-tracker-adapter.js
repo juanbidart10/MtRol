@@ -3,6 +3,7 @@ import {
   resolveSpecialAbilitySlot,
   updateSpecialAbilitySlot
 } from "./special-ability-service.js";
+import { getActorByUuidSync } from "../actors/actor-identity.js";
 import { logger } from "../utils/logger.js";
 
 function collectionValues(collection) {
@@ -130,7 +131,7 @@ export function installCombatTracker(_app, html, api) {
     const targetActor = collectionValues(context.combat?.combatants ?? context.combat?.turns)
       .map(combatant => combatant.actor)
       .find(actor => api.sameActor(actor, grantedMovement.targetActorUuid)) ??
-      game.actors?.get?.(String(grantedMovement.targetActorUuid).replace(/^Actor\./, "")) ?? null;
+      getActorByUuidSync(grantedMovement.targetActorUuid);
     if (api.userCanControl(targetActor)) {
       const button = document.createElement("button");
       button.type = "button";

@@ -107,9 +107,10 @@ test("AC-13: en la confrontación entra un d10 real, sin multiplicador, y se mue
 
 // ------------------------------------------------------------ Multiplicador (E4b)
 for (const [id, formula, dice, expected] of [
-  ["M5-01", "2 * @atributos.fuerza", [], 15],
-  ["M5-02a", "@atributos.fuerza + @atributos.fuerza", [], 15],
-  ["M5-02b", "10 - @atributos.fuerza", [], 2.5],
+  // v1.4.8: el valor plano también se redondea hacia abajo (5 × 1.5 = 7).
+  ["M5-01", "2 * @atributos.fuerza", [], 14],
+  ["M5-02a", "@atributos.fuerza + @atributos.fuerza", [], 14],
+  ["M5-02b", "10 - @atributos.fuerza", [], 3],
   ["M5-03 (AC-14)", "@atributosTirada.fuerza", [4], 13],
   ["M5-04", "@atributosTirada.fuerza", [1, 6], 25],
   ["M5-05", "@atributosTirada.fuerza", [1, 1, 6], 34],
@@ -118,7 +119,7 @@ for (const [id, formula, dice, expected] of [
   ["M5-06 otro dado", "1d10 + @atributosTirada.fuerza", [2, 4], 0],
   // Tres críticos con extras 6, 7 y 5: 12; Fuerza 14 + 5 = 19 → 28; Aura 10 + 3 = 13.
   ["M5-07", "1d10 + @atributosTirada.fuerza + @atributosTirada.aura", [1, 1, 1, 6, 7, 5], 12 + 28 + 13],
-  ["M5-08", "@atributos.fuerza + @atributosTirada.fuerza", [4], 20.5]
+  ["M5-08", "@atributos.fuerza + @atributosTirada.fuerza", [4], 20]
 ]) {
   test(`${id}: ${formula} con [${dice}] = ${expected}`, async t => {
     const f = await launch(t, formula, dice);
@@ -142,7 +143,7 @@ test("dos pasivas sobre el mismo atributo se multiplican entre sí y se redondea
   const component = run("@atributosTirada.fuerza");
   assert.deepEqual([component.componentMultipliers, component.formulaData.atributos.fuerza, component.appliedEffects.length], [{ fuerza: 2.25 }, 5, 2]);
   const legacy = run("@atributos.fuerza");
-  assert.deepEqual([legacy.componentMultipliers, legacy.formulaData.atributos.fuerza], [{}, 11.25]);
+  assert.deepEqual([legacy.componentMultipliers, legacy.formulaData.atributos.fuerza], [{}, 11]);
 });
 
 test("M5-10: etiqueta perdida o repetida: daño completo sin multiplicar, y aviso al GM", async t => {
@@ -168,11 +169,12 @@ test("el modificador contextual queda fuera del componente", async t => {
 test("el ajuste queda en la evidencia y en la tarjeta", async t => {
   const f = await launch(t, "@atributosTirada.fuerza", [4]);
   assert.equal(f.dealt, 13);
-  assert.deepEqual(f.persisted().damage.execution.roll.breakdown.attributeAdjustments, [{ attribute: "fuerza", value: 9, adjusted: 13, adjustment: 4 }]);
+  const adjustment = { attribute: "fuerza", value: 9, adjusted: 13, adjustment: 4, die: 4, bonus: 5, multiplier: 1.5 };
+  assert.deepEqual(f.persisted().damage.execution.roll.breakdown.attributeAdjustments, [adjustment]);
   const message = state.messages.findLast(entry => entry.flags?.mtrol?.damageTransactionId);
   assert.match(message.content, /Fuerza[^<]*9[^<]*13/i);
   // La tarjeta visible se arma sólo con estos metadatos: el contenido se reemplaza.
-  assert.deepEqual(message.flags.mtrol.rollCard.attributeAdjustments, [{ attribute: "fuerza", value: 9, adjusted: 13, adjustment: 4 }]);
+  assert.deepEqual(message.flags.mtrol.rollCard.attributeAdjustments, [adjustment]);
   assert.equal(message.flags.mtrol.rollCard.formula, "(1D10 + 5)");
   const plain = await launch(t, "@atributos.fuerza", [], { raceId: "" });
   assert.equal(Object.hasOwn(plain.persisted().damage.execution.roll.breakdown, "attributeAdjustments"), false);
@@ -198,7 +200,7 @@ test("dos daños seguidos con @atributos dan lo mismo y la Fuerza en memoria no 
   for (let round = 0; round < 3; round++) {
     const { formulaData } = resolveEffects(createEffectContext({ phase: MTROL_EFFECT_PHASES.DAMAGE_FORMULA_BUILD, sourceActor: f.attacker,
       formula: "2 * @atributos.fuerza", formulaData: mtrolPrepararRollData(f.attacker).data, isCombat: true }));
-    assert.equal(formulaData.atributos.fuerza, 7.5);
+    assert.equal(formulaData.atributos.fuerza, 7);
     assert.equal(formulaData.vitales, f.attacker.system.vitales, "el resto de los datos sigue disponible");
   }
   assert.equal(f.attacker.system.atributos.fuerza, 5);

@@ -7,6 +7,7 @@ import {
   ACTION_HUD_UTILITIES,
   normalizeSlotDescriptor
 } from "./action-hud-model.js";
+import { representsActor } from "../../actors/actor-identity.js";
 import { FX_ATRIBUTOS } from "../../constants/attribute-fx.js";
 import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
 
@@ -313,8 +314,7 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
   }
 
   function isActorActiveTurn(actor, context) {
-    const current = context?.actor;
-    return Boolean(context?.combat && current && (current.uuid === actor.uuid || current.id === actor.id));
+    return Boolean(context?.combat) && representsActor(actor, context.actor);
   }
 
   async function runEngineCall(actor, resolved) {

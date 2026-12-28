@@ -1,8 +1,10 @@
 import {
   buildMtrolCardMetadata,
+  describeAttributeAdjustment,
   resolveMtrolCardAsset,
   resolveMtrolCardState
 } from "./chat-card-assets.js";
+import { getActorByUuidSync } from "../actors/actor-identity.js";
 import { isMtrolDestinyCardContent } from "./destiny-chat-card.js";
 
 let premiumRollCardHandlerRegistered = false;
@@ -87,6 +89,20 @@ function createCardHeader(documentRef, metadata) {
   return header;
 }
 
+/** Desglose del daño recibido. Revela armadura y pasiva: sólo para el GM y el dueño del objetivo. */
+function describeReceivedDamage(received) {
+  if (!received) return null;
+  const user = globalThis.game?.user;
+  if (user?.isGM !== true && getActorByUuidSync(received.targetActorUuid)?.isOwner !== true) return null;
+  const steps = [`Daño inicial ${received.initial}`];
+  if (received.absorbed) {
+    steps.push(`${received.armorName ?? "Armadura"} −${received.absorbed}`, `Daño restante ${received.initial - received.absorbed}`);
+  }
+  // Inquebrantable es la única pasiva que reduce HP después de la armadura.
+  if (received.passiveReduction) steps.push(`Inquebrantable −${received.passiveReduction}`);
+  return [...steps, `Daño recibido ${received.hpLoss}`].join(" · ");
+}
+
 function createCardResult(documentRef, metadata) {
   const value = String(metadata.total ?? "—");
   const result = documentRef.createElement("section");
@@ -100,6 +116,11 @@ function createCardResult(documentRef, metadata) {
     value
   );
   total.setAttribute("aria-label", `Resultado final: ${value}`);
+  const received = describeReceivedDamage(metadata.received);
+  if (received) {
+    total.setAttribute("title", received);
+    total.setAttribute("aria-label", `Resultado final: ${value}. ${received}`);
+  }
   result.append(total);
   return result;
 }
@@ -177,12 +198,12 @@ export function getMtrolRollModifiers(roll) {
 }
 
 function getAttributeAdjustmentModifiers(metadata) {
-  return (metadata.attributeAdjustments ?? []).map(({ attribute, value, adjusted, adjustment }) => ({
-    label: `Pasiva sobre ${attribute.toLocaleUpperCase("es")} (${value} pasa a ${adjusted})`,
+  return (metadata.attributeAdjustments ?? []).map(entry => ({
+    label: describeAttributeAdjustment(entry),
     operator: "+",
-    number: adjustment,
-    value: adjustment,
-    display: `${adjustment >= 0 ? "+" : ""}${adjustment}`
+    number: entry.adjustment,
+    value: entry.adjustment,
+    display: `${entry.adjustment >= 0 ? "+" : ""}${entry.adjustment}`
   }));
 }
 
