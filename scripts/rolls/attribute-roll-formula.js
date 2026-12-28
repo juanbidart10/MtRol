@@ -167,51 +167,65 @@ export function expandAttributeRollFormula(formula, attributes = {}) {
   return { formula: expanded + text.slice(cursor), components };
 }
 
-const BARE_D10 = /^1?d10$/i;
+const D10_POOL = /^(\d*)d10$/i;
 const FLAT_REFERENCE = /^@atributos\.([A-Za-z0-9_]+)$/;
-const FLAT_REFERENCES = /@atributos\.[A-Za-z0-9_]+/g;
 
 /**
  * Fórmulas anteriores a la Forja: el atributo se tira como `1d10 + @atributos.x`.
- * Convierte ese par en `@atributosTirada.x` para los atributos indicados, y así
- * su dado queda identificado. Un d10 se asigna sólo si no hay duda:
- * - hay un único d10 suelto y una única referencia a un atributo; o
- * - cada referencia tiene su propio d10 escrito justo antes.
- * En cualquier otro caso devuelve la fórmula sin cambios: no se adivina.
+ * Convierte el dado y el bonificador en `@atributosTirada.x` para los atributos
+ * indicados, y así ese dado queda identificado. A cada atributo le corresponde:
+ * 1. el d10 escrito justo antes; si no hay,
+ * 2. el primer d10 libre que no esté escrito justo antes de otro atributo; si no hay,
+ * 3. el primer d10 libre (decisión de Juan para fórmulas dudosas, v1.4.8).
+ * Un dado sirve a un solo atributo y de `2d10` se toma uno. No participan los d10
+ * con nombre ni las referencias restadas, multiplicadas o dentro de otra expresión.
  */
 export function bindLegacyAttributeDice(formula, attributes = []) {
   const text = String(formula ?? "");
-  const flat = text.match(FLAT_REFERENCES) ?? [];
-  if (!flat.length || !attributes.length || !isPlainSum(text)) return text;
+  if (!attributes.length || !text.includes("@atributos.") || !isPlainSum(text)) return text;
 
   // `(1d10 + @atributos.x)` equivale a los dos sumandos sueltos.
   const terms = splitTopLevelTerms(text)?.flatMap(term => {
     const inner = term.sign === 1 && /^\(([^()]*)\)$/.exec(term.text);
     const parts = inner && isPlainSum(inner[1]) ? splitTopLevelTerms(inner[1]) : null;
     return parts?.length === 2 && parts.every(part => part.sign === 1) &&
-      parts.some(part => BARE_D10.test(part.text)) && parts.some(part => FLAT_REFERENCE.test(part.text)) ? parts : [term];
+      parts.some(part => D10_POOL.test(part.text)) && parts.some(part => FLAT_REFERENCE.test(part.text)) ? parts : [term];
   });
   if (!terms) return text;
 
-  const attributeAt = index => terms[index]?.sign === 1 ? FLAT_REFERENCE.exec(terms[index].text)?.[1] ?? null : null;
-  const isDie = index => terms[index]?.sign === 1 && BARE_D10.test(terms[index].text);
-  const references = terms.map((_term, index) => index).filter(index => attributeAt(index));
-  const dice = terms.map((_term, index) => index).filter(isDie);
-  // Una referencia multiplicada, restada o dentro de otra expresión no es un sumando identificable.
-  if (references.length !== flat.length || new Set(flat).size !== flat.length) return text;
+  const pools = [];
+  const references = [];
+  terms.forEach((term, index) => {
+    if (term.sign !== 1) return;
+    const pool = D10_POOL.exec(term.text);
+    const attribute = FLAT_REFERENCE.exec(term.text)?.[1];
+    if (pool) pools.push({ index, free: Number(pool[1] || 1), bound: [] });
+    if (attribute) references.push({ index, attribute });
+  });
+  const ownPool = reference => pools.find(pool => pool.index === reference.index - 1);
+  const reserved = new Set(references.map(ownPool).filter(Boolean));
+  const targets = references.filter(({ attribute, index }) => attributes.includes(attribute) &&
+    !text.includes(`@${REFERENCE_ROOT}.${attribute}`) &&
+    references.find(reference => reference.attribute === attribute).index === index);
 
-  const pairs = dice.length === 1 && references.length === 1
-    ? [[dice[0], references[0]]]
-    : references.every(index => isDie(index - 1)) ? references.map(index => [index - 1, index]) : [];
-  for (const [die, reference] of pairs) {
-    const attribute = attributeAt(reference);
-    if (!attributes.includes(attribute) || text.includes(`@${REFERENCE_ROOT}.${attribute}`)) continue;
-    terms[die] = { sign: 1, text: `@${REFERENCE_ROOT}.${attribute}` };
-    terms[reference] = null;
+  const take = (target, pool) => {
+    if (!pool || target.bound || pool.free < 1) return;
+    pool.free -= 1;
+    pool.bound.push(`@${REFERENCE_ROOT}.${target.attribute}`);
+    target.bound = true;
+  };
+  for (const target of targets) take(target, ownPool(target));
+  for (const target of targets) {
+    take(target, pools.find(pool => pool.free > 0 && !reserved.has(pool)) ?? pools.find(pool => pool.free > 0));
   }
-  if (!terms.includes(null)) return text;
-  return terms.filter(Boolean)
-    .map(({ sign, text: value }, index) => `${index ? (sign < 0 ? " - " : " + ") : sign < 0 ? "-" : ""}${value}`).join("");
+  if (!targets.some(target => target.bound)) return text;
+
+  return terms.flatMap((term, index) => {
+    if (targets.some(target => target.bound && target.index === index)) return [];
+    const pool = pools.find(entry => entry.index === index);
+    if (!pool?.bound.length) return [term];
+    return [...pool.bound, ...(pool.free ? [`${pool.free}d10`] : [])].map(value => ({ sign: 1, text: value }));
+  }).map(({ sign, text: value }, index) => `${index ? (sign < 0 ? " - " : " + ") : sign < 0 ? "-" : ""}${value}`).join("");
 }
 
 /** Identidad de componente de un dado, o null si es un dado común. */

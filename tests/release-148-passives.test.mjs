@@ -67,9 +67,19 @@ test("varios d10 de distinto origen: sólo el que acompaña al atributo", async 
   assert.equal(reversed.total, 37);
 });
 
-test("fórmula ambigua: ningún dado se multiplica por adivinanza, sólo el bonificador y hacia abajo", async t => {
-  assert.equal((await attack(t, { formula: "2d10 + @atributos.aura", race: "gnomo", attributes: { aura: 5 } }, [9, 4])).total, 13 + 7);
-  assert.equal((await attack(t, { formula: "1d10 + @atributos.fuerza + @atributos.aura", race: "orco", attributes: { fuerza: 5, aura: 4 } }, [8])).total, 8 + 7 + 4);
+test("fórmula dudosa: la pasiva toma el primer d10 y el bonificador (decisión de Juan, 28/12/2026)", async t => {
+  const two = { formula: "2d10 + @atributos.aura", attributes: { aura: 5 } };
+  assert.equal((await attack(t, { ...two, race: "gnomo" }, [9, 4])).total, 21 + 4);
+  assert.equal((await attack(t, { ...two, race: "" }, [9, 4])).total, 18);
+  // Crítico en el segundo d10: 6 × 2 = 12, sin multiplicar. Pifia en cualquiera: 0.
+  assert.equal((await attack(t, { ...two, race: "gnomo" }, [9, 1], { chain: [6] })).total, 21 + 12);
+  assert.equal((await attack(t, { ...two, race: "gnomo" }, [9, 2])).total, 0);
+  // Un solo d10 para dos atributos: acompaña al que tiene la pasiva, y nunca a los dos.
+  const shared = { formula: "1d10 + @atributos.fuerza + @atributos.aura", attributes: { fuerza: 5, aura: 4 } };
+  assert.equal((await attack(t, { ...shared, race: "orco" }, [8])).total, 19 + 4);
+  assert.equal((await attack(t, { ...shared, race: "gnomo" }, [8])).total, 5 + 18);
+  assert.equal((await attack(t, { ...shared, race: "orco", awakening: "elemental" }, [8])).total, 19 + 6);
+  // Dentro de una multiplicación no hay un sumando que tomar: sólo el bonificador.
   assert.equal((await attack(t, { formula: "2 * (1d10 + @atributos.fuerza)", race: "orco", attributes: { fuerza: 5 } }, [8])).total, 2 * (8 + 7));
 });
 
@@ -148,10 +158,15 @@ test("reconocimiento del dado del atributo en fórmulas anteriores", () => {
     ["(1d10 + @atributos.fuerza) + @armas", "@atributosTirada.fuerza + @armas"], ["-2 + 1d10 + 1d6 + @atributos.fuerza", "-2 + @atributosTirada.fuerza + 1d6"],
     ["1d10 + @atributos.fuerza + 1d10 + @atributos.aura", "@atributosTirada.fuerza + 1d10 + @atributos.aura"],
     ["1d10 + @atributos.fuerza + 1d10 + @atributos.aura", "@atributosTirada.fuerza + @atributosTirada.aura", ["fuerza", "aura"]],
-    ["1d10 + @atributos.fuerza + @atributosTirada.aura", "@atributosTirada.fuerza + @atributosTirada.aura"]
+    ["1d10 + @atributos.fuerza + @atributosTirada.aura", "@atributosTirada.fuerza + @atributosTirada.aura"],
+    ["2d10 + @atributos.fuerza", "@atributosTirada.fuerza + 1d10"], ["3d10 + @atributos.fuerza + @atributos.aura", "@atributosTirada.fuerza + @atributosTirada.aura + 1d10", ["fuerza", "aura"]],
+    ["1d10 + @atributos.fuerza + @atributos.aura", "@atributosTirada.aura + @atributos.fuerza", ["aura"]],
+    ["1d10 + @atributos.fuerza + 3 + 2d10 + 1d6 + @atributos.aura", "1d10 + @atributos.fuerza + 3 + @atributosTirada.aura + 1d10 + 1d6", ["aura"]],
+    ["@atributos.fuerza + 1d10 + @atributos.aura", "@atributos.fuerza + @atributosTirada.aura", ["fuerza", "aura"]],
+    ["1d10 + @atributos.fuerza + @atributos.fuerza", "@atributosTirada.fuerza + @atributos.fuerza"]
   ]) assert.equal(bind(formula, attributes), expected, formula);
-  for (const formula of ["", "1d10", "2d10 + @atributos.fuerza", "1d10[Espada] + @atributos.fuerza", "1d10 - @atributos.fuerza", "-1d10 + @atributos.fuerza", "1d10 + 2 * @atributos.fuerza",
-    "1d10 + @atributos.fuerza + @atributos.aura", "1d10 + @atributos.fuerza + @atributos.fuerza", "1d10 + @atributos.fuerza + @atributosTirada.fuerza", "1d10 + 5 + max(@atributos.fuerza, 3)",
+  for (const formula of ["", "1d10", "1d10[Espada] + @atributos.fuerza", "1d10 - @atributos.fuerza", "-1d10 + @atributos.fuerza", "1d10 + 2 * @atributos.fuerza",
+    "1d10 + @atributos.fuerza + @atributosTirada.fuerza", "2d10[Espada] + @atributos.fuerza", "1d10 + 5 + max(@atributos.fuerza, 3)",
     "1d10 + @atributos.aura", "1d10 + @atributos.fuerza > 5", "1d10 + (@atributos.fuerza"]) assert.equal(bind(formula, ["fuerza"]), formula, formula);
   assert.equal(bind("1d10 + @atributos.fuerza", []), "1d10 + @atributos.fuerza");
 });

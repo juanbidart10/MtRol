@@ -13,7 +13,7 @@ Sistema MtRol para **Foundry VTT v14**. Corrige el HUD en personajes creados con
 - **Tarjeta de daño.** Al pasar el cursor se ve el cálculo del atributo. El GM y el dueño del objetivo ven además qué absorbió la armadura y qué redujo Inquebrantable.
 
 ## Para tener en cuenta
-- Una fórmula en la que no se sabe qué dado es el del atributo, como `2d10 + @atributos.aura`, multiplica sólo el bonificador.
+- Si en una fórmula no se sabe qué dado es el del atributo, como en `2d10 + @atributos.aura`, el ×1,5 toma el primer d10 y el bonificador. El otro d10 no se multiplica.
 - Orco e Inquebrantable siguen valiendo sólo en combate; para Inquebrantable, el objetivo tiene que estar en el rastreador de combate.
 - Un personaje sin raza reconocida no tiene pasiva racial hasta que el GM se la asigne.
 

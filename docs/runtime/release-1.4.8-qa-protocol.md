@@ -40,9 +40,9 @@ Sólo en un mundo de QA aislado, nunca en el de campaña. Este documento no cont
 | R23 | K en dos escenas | cambiar de escena y volver a seleccionar | HUD con el token correcto |
 | R24 | tras R03 y R09 | recargar todos los clientes | HP, MP, equipo y tarjetas se conservan |
 
-Adicionales: E golpeado mientras el GM mira **otro** combate (la reducción se aplica); un jugador que no es dueño de E no ve el texto con casco e Inquebrantable; `2d10 + @atributos.aura` con G multiplica sólo el bonificador.
+Adicionales: E golpeado mientras el GM mira **otro** combate (la reducción se aplica); un jugador que no es dueño de E no ve el texto con casco e Inquebrantable; `2d10 + @atributos.aura` con G da `floor((primer d10 + Aura) × 1,5)` + segundo d10.
 
-## Censo de fórmulas ambiguas (sólo lectura, consola del GM)
+## Censo de fórmulas con Fuerza o Aura (sólo lectura, consola del GM)
 
 ```js
 game.actors.contents.flatMap(a => a.items.filter(i => i.type === "competencia").flatMap(i =>

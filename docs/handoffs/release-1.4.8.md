@@ -54,7 +54,9 @@ No hay contradicción con las reglas vigentes de críticos y pifias, y no se agr
 
 ## 4. Contrato del multiplicador de atributo
 
-- `bindLegacyAttributeDice(formula, atributos)` es pura. Asigna un d10 sólo si hay **un** d10 suelto y **una** referencia, o si cada referencia tiene su d10 escrito justo antes. El d10 con nombre (`1d10[Espada]`), `2d10`, restas y multiplicaciones no se asignan.
+- `bindLegacyAttributeDice(formula, atributos)` es pura. A cada atributo multiplicado le asigna, en este orden: el d10 escrito justo antes; el primer d10 libre que no acompañe a otro atributo; el primer d10 libre. De `2d10` toma uno. Un dado sirve a un solo atributo.
+- **Decisión de Juan (28/12/2026):** en una fórmula dudosa se multiplica el primer d10 y el bonificador. `2d10 + @atributos.aura` = `floor((primer d10 + Aura) × 1,5)` + segundo d10. En `1d10 + @atributos.fuerza + @atributos.aura` el dado acompaña al atributo con pasiva; si la tienen los dos, al primero escrito.
+- El d10 con nombre (`1d10[Espada]`), las restas y las multiplicaciones no se asignan.
 - Si no puede asignarlo, se multiplica sólo el bonificador, con redondeo hacia abajo.
 - Fuera de una pasiva activa, la fórmula se tira igual que antes. No cambia lo guardado en el Item.
 - Una fórmula con números escritos a mano (`1d10 + 5`) no menciona el atributo: ninguna pasiva puede reconocerlo.
@@ -89,7 +91,7 @@ No hay contradicción con las reglas vigentes de críticos y pifias, y no se agr
 
 ## 8. Riesgos y decisiones pendientes
 
-1. `2d10 + @atributos.aura` y `1d10 + @f + @a`: ¿qué dado es el del atributo? Hoy se multiplica sólo el bonificador.
+1. Fórmulas dudosas: resuelto por Juan, ver §4.
 2. Orco e Inquebrantable exigen combate y Gnomo no: regla anterior, sin cambios.
 3. El Actor base y su token no vinculado siguen coincidiendo por `id` en turno y respuesta, para no dejar afuera a quien juega desde la ficha base.
 4. Subir `system.json` a 1.4.8.
