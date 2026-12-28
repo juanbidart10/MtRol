@@ -391,6 +391,7 @@ test("la carpeta reconoce las secuencias walk-<vista>-NN y exige que estén comp
   assert.deepEqual(matchFolderWalk(files(["front", "back", "left"])).incomplete, ["right"]);
   assert.deepEqual(matchFolderWalk(files().filter(src => src !== frame("back", 3))).incomplete, ["back"]);
   assert.deepEqual(matchFolderWalk([...files(FACINGS.slice(1)), ...files(["front"], 4)]).incomplete, ["front"]);
+  assert.deepEqual(matchFolderWalk(files(["front"])).incomplete, ["back", "left", "right"]);
   assert.deepEqual(matchFolderWalk([...files(), "a/walk-left-01.webp"]).incomplete, ["left"]);
 });
 

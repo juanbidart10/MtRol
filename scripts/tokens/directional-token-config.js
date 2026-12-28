@@ -92,14 +92,17 @@ export function matchFolderWalk(files) {
   }
   const lists = Object.fromEntries(FACINGS.map(facing =>
     [facing, found[facing].sort((a, b) => a.number - b.number).map(({ file }) => file)]));
-  const frames = Math.max(...FACINGS.map(facing => lists[facing].length));
+  // La cantidad que más se repite señala a la dirección que no coincide.
+  const counts = FACINGS.map(facing => lists[facing].length).filter(Boolean);
+  const repeats = count => counts.filter(other => other === count).length;
+  const frames = Math.max(0, ...counts.filter(count => counts.every(other => repeats(other) <= repeats(count))));
   const complete = list => list.length === frames && frames >= WALK_FRAMES.min && frames <= WALK_FRAMES.max &&
     expandSequence(list[0], frames)?.every((file, index) => file === list[index]);
   return {
-    found: frames > 0,
+    found: counts.length > 0,
     first: Object.fromEntries(FACINGS.map(facing => [facing, lists[facing][0] ?? ""])),
     frames,
-    incomplete: frames > 0 ? FACINGS.filter(facing => !complete(lists[facing])) : []
+    incomplete: counts.length ? FACINGS.filter(facing => !complete(lists[facing])) : []
   };
 }
 
