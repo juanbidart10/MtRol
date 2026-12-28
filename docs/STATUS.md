@@ -1,6 +1,6 @@
 # MtRol — Estado
 
-Actualizado: 2026-12-27 (v1.4.5 PUBLICADA y cerrada) · Rama de integración: `develop` · Última estable: v1.4.5 (`main` 578c26e, tag `v1.4.5`)
+Actualizado: 2026-12-28 (v1.4.6 PUBLICADA) · Rama de integración: `develop` · Última estable: v1.4.6 (`main` ab00750, tag `v1.4.6`)
 
 ## Baseline de tests
 | Fecha | Ref | Tests | Pass | Fail | Skip |
@@ -19,7 +19,10 @@ Actualizado: 2026-12-27 (v1.4.5 PUBLICADA y cerrada) · Rama de integración: `d
 
 Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere dos sesiones Foundry reales (replicación de documentos y SocketInterface). Se cubre en validación runtime, no en node.
 
-## v1.4.6 — en preparación (2026-12-28)
+## v1.4.6 — PUBLICADA (2026-12-28)
+- Release: https://github.com/juanbidart10/MtRol/releases/tag/v1.4.6 (Latest). Tag anotado `v1.4.6` sobre `main` ab00750 (merge de develop 9dfac03, PR #79). Assets: `mtrol.zip` 291.763.949 bytes, SHA-256 `d5fdcb05eee154ccb1031f13c6dbdec67c781b170bef616bfb1e61becf2eaa44`, 665 archivos; `system.json` 1.4.6.
+- Foundry 14.365 con el ZIP: actualización desde 1.4.5 sin cambios de datos; ficha, libro del Diario, HUD, comercio, los cinco botones de Supervisión y combate PASS. Instalación desde la URL pública + smoke PASS. NOT RUN: mundo nuevo desde cero, tema claro.
+- Sin investigar: en la consola del GM salió dos veces un aviso sobre la reserva de «Prepararse» (tiradas correctas, código igual al de 1.4.5).
 - Contenido sobre 1.4.5: #74 HUD-SIZE-01, #75 JOURNAL-01, #76 SHEET-01, #77 UI-UNIFICATION-01. Sin cambios en `scripts/runtime`, `scripts/combat`, `scripts/rolls`, `scripts/ground` ni `template.json`; en `scripts/trade` sólo el modelo de vista.
 - Publicación pedida por Dirección el 2026-12-28 **sin revisión independiente de Codex**. No declarar PASS de Codex sobre esta versión.
 - Notas: `docs/release/notas-1.4.6.md`.
