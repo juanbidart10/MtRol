@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 const warnings = [];
 const metrics = {
@@ -147,14 +148,7 @@ const templateSource = await readFile(
   new URL("../templates/actors/personaje-sheet.html", import.meta.url),
   "utf8"
 );
-const progressionStyleSource = await readFile(
-  new URL("../styles/sheets/progresion.css", import.meta.url),
-  "utf8"
-);
-const personajeStyleSource = await readFile(
-  new URL("../styles/sheets/personaje.css", import.meta.url),
-  "utf8"
-);
+const hojaCss = await readHojaCss();
 
 function applyItemUpdate(item, changes) {
   for (const [path, value] of Object.entries(changes)) {
@@ -448,15 +442,14 @@ test("Fase 5 prepara las 26 Clases canónicas y nunca infiere desde el label leg
 });
 
 test("Fase 5 usa controles semánticos sin names persistentes y mantiene permisos visuales", () => {
-  assert.match(templateSource, /{{#if canManageClass}}[\s\S]*?<select[^>]*class="[^"]*mtrol-class-select[^"]*"/);
+  assert.match(templateSource, /{{#if canManageClass}}[\s\S]*?<select[^>]*class="[^"]*mtrol-class-resource-control[^"]*" data-config-key="classId"/);
   assert.match(templateSource, /{{#each classOptions}}[\s\S]*?value="{{id}}"/);
   assert.match(templateSource, /{{#if selected}}selected{{\/if}}/);
-  assert.match(templateSource, /{{else}}[\s\S]*?class="mtrol-class-readonly"[\s\S]*?{{selectedClassLabel}}/);
-  assert.match(templateSource, /{{#if canManageResourceModifiers}}[\s\S]*?class="mtrol-resource-admin"/);
+  assert.match(templateSource, /<\/select>\s*{{else}}\s*<span[^\n]*{{selectedClassLabel}}/);
+  assert.match(templateSource, /{{#if canManageResourceModifiers}}\s*<details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-personaje">/);
   assert.match(templateSource, /{{#each resourceModifierEntries}}/);
-  assert.match(templateSource, /class="mtrol-resource-modifier-add"/);
-  assert.match(templateSource, /class="mtrol-resource-modifier-delete"/);
-  assert.match(templateSource, /class="mtrol-resource-admin-footer"[\s\S]*?class="mtrol-resource-modifier-add"/);
+  assert.match(templateSource, /class="[^"]*\bmtrol-resource-modifier-delete" data-entry-id="{{id}}"/);
+  assert.match(templateSource, /mt-pie-gm">\s*<button type="button" class="[^"]*\bmtrol-resource-modifier-add"/);
   assert.match(templateSource, /data-resource="hp" data-field="value"/);
   assert.match(templateSource, /data-resource="hp" data-field="label"/);
   assert.match(templateSource, /data-resource="mp" data-field="value"/);
@@ -465,10 +458,7 @@ test("Fase 5 usa controles semánticos sin names persistentes y mantiene permiso
   assert.doesNotMatch(templateSource, /name="system\.resourceModifiers\./);
   assert.match(templateSource, /name="system\.vitales\.hp\.max"[\s\S]*?{{#unless puedeEditarVitalesMax}}disabled/);
   assert.match(templateSource, /name="system\.vitales\.mp\.max"[\s\S]*?{{#unless puedeEditarVitalesMax}}disabled/);
-  assert.match(personajeStyleSource, /\.mtrol-resource-admin-entry\s*{[\s\S]*?grid-template-columns:\s*repeat\(2,/);
-  assert.match(personajeStyleSource, /\.mtrol-resource-admin-entry\s*{[\s\S]*?grid-template-areas:\s*"hp mp"/);
-  assert.match(personajeStyleSource, /\.mtrol-resource-modifier-delete\s*{[\s\S]*?right:\s*7px\s*!important[\s\S]*?left:\s*auto\s*!important/);
-  assert.match(personajeStyleSource, /@container mtrol-sheet \(max-width: 520px\)[\s\S]*?\.mtrol-resource-admin-entry\s*{[\s\S]*?grid-template-columns:\s*1fr/);
+  assert.match(hojaRule(hojaCss, ".mt-gm .mt-linea-gm"), /display:flex;flex-wrap:wrap/);
 });
 
 test("handler GM de Clase usa una única escritura autoritativa y detiene el submit genérico", async () => {
@@ -620,10 +610,10 @@ test("la UI de Fase 3 usa evaluación dinámica, checklist y controles protegido
   assert.match(templateSource, /progressionEvaluation\.globalProgress\.text/);
   assert.match(templateSource, /progressionEvaluation\.globalProgress\.percent/);
   assert.match(templateSource, /progressionEvaluation\.requirements/);
-  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="progresion-admin-grid"[\s\S]*?system\.progression\.missionsCompleted/);
-  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="progresion-admin-grid"[\s\S]*?system\.progression\.dmApproval/);
-  assert.match(progressionStyleSource, /width:\s*var\(--progresion-global-progress, 0%\)/);
-  assert.doesNotMatch(progressionStyleSource, /\.progresion-global-progress[^}]*width:\s*42%/s);
+  assert.match(templateSource, /{{#if esGM}}\s*<details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-progresion">[\s\S]*?name="system\.progression\.missionsCompleted"/);
+  assert.match(templateSource, /{{#if esGM}}\s*<details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-progresion">[\s\S]*?name="system\.progression\.dmApproval"/);
+  assert.match(templateSource, /style="--v: {{progressionEvaluation\.globalProgress\.percent}}%;"/);
+  assert.match(hojaRule(hojaCss, ".mt-avance>div"), /width:var\(--v\)/);
   assert.doesNotMatch(templateSource, /subir(?:-|\s+)?de(?:-|\s+)?nivel[^<]*<button/i);
 });
 
@@ -647,18 +637,18 @@ test("el contexto visual conserva valores reales y sólo transforma presentació
     label: "MVP",
     icon: "fa-trophy",
     valueText: "27 / 20",
-    stateLabel: "COMPLETADO",
+    stateLabel: "Completado",
     met: true
   });
-  assert.equal(exp.label, "EXPERIENCIA");
+  assert.equal(exp.label, "Experiencia");
   assert.equal(exp.valueText, "18.750 / 15.000");
 });
 
 test("Fase 4 expone level-up sólo en bloque GM y mejoras pending sin edición directa", () => {
-  assert.match(templateSource, /{{#if esGM}}[\s\S]*?class="mtrol-level-up progresion-ascension-orb/);
+  assert.match(templateSource, /{{#if esGM}}[\s\S]*?class="[^"]*\bmtrol-level-up"/);
   assert.match(templateSource, /{{#if mtrolPendingAdvancement\.hasAny}}/);
-  assert.match(templateSource, /class="mtrol-pending-attribute-select"/);
-  assert.match(templateSource, /class="mtrol-pending-competence-select"/);
+  assert.match(templateSource, /class="[^"]*\bmtrol-pending-attribute-select"/);
+  assert.match(templateSource, /class="[^"]*\bmtrol-pending-competence-select"/);
   assert.doesNotMatch(templateSource, /name="system\.pendingAdvancement\./);
 });
 
@@ -708,10 +698,10 @@ test("contexto pending ofrece sólo competencias estrictas bajo cap", () => {
 });
 
 test("selects de Progresión definen tinta y fondos contrastantes en todos sus estados", () => {
-  assert.match(progressionStyleSource, /\.mtrol-tab-progresion\s+select\s*{[^}]*color:\s*#f(?:ff0c2|3e3b0)/s);
-  assert.match(progressionStyleSource, /\.mtrol-tab-progresion\s+select:focus\s*{/);
-  assert.match(progressionStyleSource, /\.mtrol-tab-progresion\s+select\s+option\s*{[^}]*background:/s);
-  assert.match(progressionStyleSource, /\.mtrol-tab-progresion\s+select\s+option:checked\s*{/);
+  assert.match(hojaRule(hojaCss, ".mt-campo"), /background:#121213;color:var\(--mt-tinta-texto\)/);
+  assert.match(hojaRule(hojaCss, ".mt-campo:hover"), /border-color/);
+  assert.match(hojaRule(hojaCss, ".mt-escala :focus-visible"), /outline/);
+  assert.match(hojaRule(hojaCss, "select option"), /background:#1a1919;color:#EFE7D6/);
 });
 
 test("Fase 5 prepara múltiples Orbes por ID estable y tipos disponibles sin duplicados", () => {
@@ -741,12 +731,12 @@ test("Fase 5 prepara múltiples Orbes por ID estable y tipos disponibles sin dup
 });
 
 test("Fase 5 expone administración de Orbes sólo dentro del bloque GM", () => {
-  assert.match(templateSource, /class="progresion-orb-row" data-orb-id="{{id}}"/);
-  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="mtrol-orb-type"[\s\S]*?class="mtrol-orb-delete mtrol-button--danger"/);
-  assert.match(templateSource, /{{#if esGM}}<details class="progresion-section progresion-administration">[\s\S]*?class="mtrol-orb-add add-competencia"/);
+  assert.match(templateSource, /class="[^"]*\bprogresion-orb-row" data-orb-id="{{id}}"/);
+  assert.match(templateSource, /{{#if esGM}}\s*<details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-progresion">[\s\S]*?\bmtrol-orb-type"[\s\S]*?\bmtrol-orb-delete"/);
+  assert.match(templateSource, /{{#if esGM}}\s*<details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-progresion">[\s\S]*?\bmtrol-orb-add"/);
   assert.doesNotMatch(templateSource, /name="system\.orbs/);
-  assert.match(templateSource, /class="progresion-orb-detail-label">Pasiva:<\/span>[\s\S]*?class="progresion-orb-passive-name">{{passiveName}}/);
-  assert.match(templateSource, /class="progresion-orb-detail-label">Bonus de tirada:<\/span>[\s\S]*?class="progresion-orb-bonus-value">\+{{rollBonus}}/);
+  assert.match(templateSource, /Pasiva: {{passiveName}}<br>{{passiveDescription}}/);
+  assert.match(templateSource, /Bonus de tirada: \+{{rollBonus}}/);
 });
 
 test("Dharma cero deshabilita Atributos, Competencias y Combate en el contexto", () => {
@@ -761,17 +751,15 @@ test("Dharma cero deshabilita Atributos, Competencias y Combate en el contexto",
 });
 
 test("PersonajeSheet conserva la biblioteca ejecutable y restaura la Barra de Combate solo para GM", () => {
-  const combatTab = templateSource.match(
-    /<div class="tab mtrol-tab-combate"[\s\S]*?<!-- TAB COMPETENCIAS -->/
-  )?.[0] ?? "";
+  const combatTab = templateSource.match(/<!-- COMBATE -->[\s\S]*?<!-- COMPETENCIAS -->/)?.[0] ?? "";
 
   assert.match(combatTab, /{{#each combatLibrary\.actions}}/);
   assert.match(combatTab, /competencia-roll/);
-  assert.match(combatTab, /{{#if esGM}}[\s\S]*?Barra de Combate/);
+  assert.match(combatTab, /{{#if esGM}}\s*<details[^>]*data-mtrol-disclosure="gm-combate">[\s\S]*?barra de combate/);
   assert.match(combatTab, /add-habilidad-combate/);
   assert.match(combatTab, /habilidad-combate-equip/);
   assert.match(combatTab, /habilidad-combate-unequip/);
-  assert.match(combatTab, /combat-skills-bar/);
+  assert.match(combatTab, /{{#each habilidadesCombate}}/);
   assert.doesNotMatch(combatTab, /mtrol-combat-card-detail/);
 });
 

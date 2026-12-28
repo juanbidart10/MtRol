@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 class MockActorSheet {
   constructor(actor) {
@@ -56,7 +57,6 @@ const {
 } = await import("../scripts/items/inventory-search.js");
 
 const templatePath = new URL("../templates/actors/personaje-sheet.html", import.meta.url);
-const stylePath = new URL("../styles/sheets/inventory-workspace.css", import.meta.url);
 const sheetPath = new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url);
 
 const SLOT_IDS = [
@@ -149,7 +149,7 @@ test("los diez segmentos derivan exclusivamente del ratio con ceil y clamp", () 
   }
 });
 
-test("slots exponen icono genérico y tooltip nativo con estadísticas reales", () => {
+test("slots exponen dibujo genérico y tooltip nativo con estadísticas reales", async () => {
   const sword = item("sword", {
     name: "Espada larga",
     tipoObjeto: "arma",
@@ -171,7 +171,10 @@ test("slots exponen icono genérico y tooltip nativo con estadísticas reales", 
     { manoDer: sword.id, pecho: armor.id }
   ));
 
-  assert.match(view.slots.find(slot => slot.id === "cabeza").icon, /^fa-/);
+  assert.equal(view.slots.find(slot => slot.id === "cabeza").drawing, "cabeza");
+  await Promise.all(view.slots.map(slot =>
+    access(new URL(`../assets/ui/hoja/inventario/mt-inv-${slot.drawing}.svg`, import.meta.url))
+  ));
   assert.match(view.slots.find(slot => slot.id === "manoDer").tooltip, /Espada larga[\s\S]*Tipo: Arma[\s\S]*Peso: 2[\s\S]*Daño: 1d8/);
   assert.match(view.slots.find(slot => slot.id === "pecho").tooltip, /Defensa: 3/);
 });
@@ -301,25 +304,24 @@ test("la vista previa DnD contiene sólo icono y nombre y se limpia", async () =
 });
 
 test("template y CSS cumplen jerarquía, iconografía, pie y feedback visual", async () => {
-  const [template, style] = await Promise.all([
+  const [template, css] = await Promise.all([
     readFile(templatePath, "utf8"),
-    readFile(stylePath, "utf8")
+    readHojaCss()
   ]);
-  const mainEnd = template.indexOf("</div>\n\n        <footer class=\"mtrol-inventory-weight");
-  const footerStart = template.indexOf("<footer class=\"mtrol-inventory-weight");
-  const browserHeader = template.match(/<div class="mtrol-inventory-browser-header">[\s\S]*?<\/div>/)?.[0] ?? "";
-  const carryRules = style.match(/\.mtrol-personaje-sheet \.mtrol-inventory-weight\s*\{[\s\S]*?\n\}/g) ?? [];
+  const mainEnd = template.indexOf("</div>\n\n        <footer class=\"mt-marco mt-estado mt-pie-carga");
+  const footerStart = template.indexOf("<footer class=\"mt-marco mt-estado mt-pie-carga");
+  const browserHeader = template.match(/<div class="mt-filtros">[\s\S]*?<\/select>/)?.[0] ?? "";
 
   assert.ok(mainEnd >= 0 && footerStart > mainEnd);
   assert.doesNotMatch(template, /mtrol-inventory-workspace-main/);
   assert.doesNotMatch(browserHeader, /<h3[^>]*>Inventario<\/h3>/);
-  assert.match(browserHeader, /class="mtrol-inventory-search"/);
-  assert.match(template, /class="mtrol-inventory-filter"/);
+  assert.match(browserHeader, /class="[^"]*\bmtrol-inventory-search\b/);
+  assert.match(template, /class="[^"]*\bmtrol-inventory-filter\b/);
   assert.doesNotMatch(template, /class="mtrol-inventory-category/);
-  assert.match(template, /title="{{slot\.tooltip}}"/);
+  assert.match(template, /title="{{slot\.tooltip}}/);
   assert.match(template, /data-confirm-delete="true"/);
   assert.match(template, /mtrol-inventory-inspector-close/);
-  assert.match(template, /class="mtrol-inventory-equipment" aria-label="Equipamiento del personaje"/);
+  assert.match(template, /class="mt-marco mt-equipo" aria-label="Equipamiento del personaje"/);
   assert.doesNotMatch(template, />Equipamiento<\/h3>/);
   assert.match(template, /for="mtrol-pending-attribute-\{\{actor\.id\}\}"/);
   assert.match(template, /id="mtrol-pending-attribute-\{\{actor\.id\}\}"/);
@@ -327,9 +329,11 @@ test("template y CSS cumplen jerarquía, iconografía, pie y feedback visual", a
   assert.match(template, /id="mtrol-pending-competence-\{\{actor\.id\}\}"/);
   assert.doesNotMatch(template, /data-item-name=|data-item-category=/);
   assert.match(template, /#each inventoryCarry\.segments/);
-  assert.match(style, /grid-template-columns:\s*repeat\(10,/);
-  assert.equal(carryRules.some(rule => /flex-wrap:\s*wrap/.test(rule)), true);
-  assert.equal(carryRules.some(rule => /position:\s*(absolute|fixed)/.test(rule)), false);
-  assert.match(style, /\.mtrol-item-drag-preview/);
-  assert.match(style, /\.is-drop-compatible[\s\S]*?border-color:\s*rgba\(216, 194, 122/);
+  assert.match(hojaRule(css, ".mt-carga"), /display:flex/);
+  assert.match(hojaRule(css, ".mt-carga>i"), /flex:1;[\s\S]*mt-bar-cell-empty\.svg/);
+  assert.match(hojaRule(css, ".mt-carga>i.is-filled"), /mt-bar-cell-full\.svg/);
+  assert.match(hojaRule(css, ".mt-pie-carga", "max-width:940px"), /flex-wrap:wrap/);
+  assert.doesNotMatch(hojaRule(css, ".mt-pie-carga"), /position:/);
+  assert.match(css, /\.mtrol-item-drag-preview\{/);
+  assert.ok(hojaRule(css, ".mt-ranura.is-drop-compatible::before"));
 });

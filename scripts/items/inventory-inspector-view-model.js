@@ -1,6 +1,5 @@
 import {
-  MTROL_BODY_SLOTS,
-  MTROL_BODY_SLOT_LABELS
+  MTROL_BODY_SLOTS
 } from "../constants/body-slots.js";
 
 import {
@@ -16,6 +15,8 @@ import {
   canUserUseConsumable,
   getConsumableConfiguration
 } from "./consumable-service.js";
+
+import { MTROL_EQUIPMENT_PRESENTATION_LABELS } from "./inventory-view-model.js";
 
 export const MTROL_INVENTORY_INSPECTOR_TYPE_LABELS = Object.freeze({
   arma: "Arma",
@@ -123,10 +124,10 @@ export function buildInventoryInspectorViewModel(actor, item) {
     equipped,
     declaredSlot,
     declaredSlotLabel: hasValidDeclaredSlot
-      ? MTROL_BODY_SLOT_LABELS[declaredSlot]
+      ? MTROL_EQUIPMENT_PRESENTATION_LABELS[declaredSlot]
       : "",
     effectiveSlot,
-    effectiveSlotLabel: MTROL_BODY_SLOT_LABELS[effectiveSlot] ?? "",
+    effectiveSlotLabel: MTROL_EQUIPMENT_PRESENTATION_LABELS[effectiveSlot] ?? "",
     stats,
     typeStats: buildTypeStats(item, tipoObjeto)
   };

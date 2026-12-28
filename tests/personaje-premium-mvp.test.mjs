@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
+import { hojaRule, parseHojaRules, readHojaCss } from "./helpers/hoja-css.mjs";
 import { prepareFiveSegmentResource } from "../scripts/ui/resource-segments.js";
 
 const templatePath = new URL("../templates/actors/personaje-sheet.html", import.meta.url);
 const sheetPath = new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url);
-const stylePath = new URL("../styles/sheets/personaje-premium.css", import.meta.url);
 const entryStylePath = new URL("../styles/mtrol.css", import.meta.url);
 
 const assetPaths = [
@@ -36,7 +36,7 @@ test("the Personaje premium package exposes every approved stable asset", async 
 
 test("the shared navigation exposes the unified five-route architecture", async () => {
   const template = await readFile(templatePath, "utf8");
-  const tabs = [...template.matchAll(/<a class="item" data-tab="([^"]+)"/g)]
+  const tabs = [...template.matchAll(/<a class="item [^"]*" data-tab="([^"]+)"/g)]
     .map(match => match[1]);
 
   assert.deepEqual(tabs, [
@@ -48,36 +48,41 @@ test("the shared navigation exposes the unified five-route architecture", async 
   ]);
 });
 
-test("all five sheet sections share the Personaje premium background", async () => {
-  const style = await readFile(stylePath, "utf8");
-  const sharedBackground = style.match(/\.mtrol-sheet-body-v2 > :is\([\s\S]*?\)\s*\{[\s\S]*?bg-personaje-main\.webp[\s\S]*?\}/)?.[0] ?? "";
+test("all five sheet sections share one granite window and never use a full mockup as background", async () => {
+  const css = await readHojaCss();
 
-  for (const tabClass of [
-    "mtrol-tab-personaje",
-    "mtrol-tab-combate",
-    "mtrol-tab-competencias",
-    "mtrol-tab-inventario",
-    "mtrol-tab-progresion"
-  ]) {
-    assert.ok(sharedBackground.includes(`.${tabClass}`), `missing shared background for ${tabClass}`);
+  assert.match(hojaRule(css, "&.window-app"), /var\(--mt-texture-granite\)/);
+  assert.doesNotMatch(hojaRule(css, ".mt-cuerpo>.tab"), /background/);
+  for (const rule of parseHojaRules(css)) {
+    if (rule.selectors.some(selector => /mtrol-tab-/.test(selector))) {
+      assert.doesNotMatch(rule.body, /background/, rule.selectors.join(","));
+    }
   }
-
-  assert.match(sharedBackground, /center \/ cover fixed no-repeat !important/);
 });
 
-test("portrait particles are active while destiny effects expose dormant semantic hooks", async () => {
+test("the approved sheet carries no particles, glows or endless animations", async () => {
   const template = await readFile(templatePath, "utf8");
-  const style = await readFile(stylePath, "utf8");
+  const css = await readHojaCss();
 
-  assert.match(template, /mtrol-particle-field--portrait mtrol-particle-field--gold is-active/);
-  assert.equal((template.match(/class="mtrol-particle"/g) ?? []).length, 25);
-  assert.match(template, /data-mtrol-particle-target="dharma"[\s\S]*?data-mtrol-particle-trigger="critical-counter-change"/);
-  assert.match(template, /data-mtrol-particle-target="karma"[\s\S]*?data-mtrol-particle-trigger="fumble-counter-change"/);
-  assert.match(style, /@keyframes mtrolPortraitParticleFloat/);
-  assert.match(style, /@keyframes mtrolPortraitParticleRush/);
-  assert.match(style, /\.mtrol-particle-field--portrait \.mtrol-particle\s*\{[\s\S]*?animation-duration:\s*2\.05s/);
-  assert.match(style, /\.mtrol-particle-field--event:not\(\.is-active\) \.mtrol-particle/);
-  assert.doesNotMatch(template, /mtrol-particle-field--event[^\n]*is-active/);
+  assert.doesNotMatch(template, /particle/i);
+  assert.doesNotMatch(css, /@keyframes|\banimation(?:-name)?\s*:|drop-shadow/);
+  assert.match(css, /prefers-reduced-motion:reduce/);
+});
+
+test("every image the sheet asks for travels with the system", async () => {
+  const [template, css] = [await readFile(templatePath, "utf8"), await readHojaCss()];
+  const fromCss = [...css.matchAll(/url\("?\.\.\/\.\.\/(assets\/[^")]+)"?\)/g)].map(match => match[1]);
+  const fromTemplate = [...template.matchAll(/src="systems\/mtrol\/(assets\/[^"]+)"/g)]
+    .flatMap(([, path]) => path.includes("{{slot.drawing}}") ? []
+      : path.includes("{{key}}") ? ["estres", "corrupcion"].map(key => path.replace("{{key}}", key))
+      : [path]);
+
+  assert.ok(fromCss.length > 20 && fromTemplate.length > 40);
+  await Promise.all([...new Set([...fromCss, ...fromTemplate])].map(path =>
+    access(new URL(`../${path}`, import.meta.url))
+  ));
+  assert.doesNotMatch(css.replaceAll("http://www.w3.org/2000/svg", ""), /https?:|@import/);
+  assert.doesNotMatch(template, /https?:/);
 });
 
 test("Karma and Dharma render five data-driven segments without changing actor data", async () => {
@@ -119,14 +124,14 @@ test("functional portrait, vital, attribute, Dharma and identity hooks remain pr
   for (const contract of [
     'class="profile-img"',
     'data-edit="img"',
-    'class="mtrol-vital-field"',
+    'mtrol-vital-field"',
     'data-vital="hp"',
     'data-vital="mp"',
-    'class="mtrol-dharma-prepare"',
+    'mtrol-dharma-prepare"',
     'mtrol-roll-atributo',
     'data-mtrol-action-key="attribute:',
     'name="system.identidad.titulo"',
-    'class="mtrol-race-select"',
+    'mtrol-race-select"',
     'name="system.identidad.profesion"',
     'name="system.identidad.maestria"',
     'name="system.identidad.edad"'
@@ -149,37 +154,26 @@ test("the corrective sheet sizing docks each fresh open at the left edge", async
   assert.match(sheet, /resizable:\s*true/);
 });
 
-test("HP and MP use the MP geometry as their sole clipped ornamental frame", async () => {
+test("HP and MP share one clipped bar geometry driven by the real percentage", async () => {
   const template = await readFile(templatePath, "utf8");
-  const style = await readFile(stylePath, "utf8");
+  const css = await readHojaCss();
   const sheet = await readFile(sheetPath, "utf8");
   const sheetViewModel = await readFile(
     new URL("../scripts/sheets/actors/personaje-sheet-view-model.js", import.meta.url),
     "utf8"
   );
 
-  assert.equal((template.match(/class="mtrol-vital-bar resource-bar"/g) ?? []).length, 2);
-  assert.equal((template.match(/class="mtrol-vital-track resource-bar__track"/g) ?? []).length, 2);
-  assert.equal((template.match(/resource-bar__fill/g) ?? []).length, 2);
-  assert.equal((template.match(/class="mtrol-vital-frame resource-bar__frame"/g) ?? []).length, 2);
-  assert.equal((template.match(/resources\/mp-frame\.png/g) ?? []).length, 2);
-  assert.doesNotMatch(template, /resources\/hp-frame\.png/);
-  assert.equal((template.match(/class="mtrol-vital-icon-image"/g) ?? []).length, 2);
-  assert.match(template, /personaje-polish\/mt-icon-vida\.png/);
-  assert.match(template, /personaje-polish\/mt-icon-mana\.png/);
-  assert.doesNotMatch(template, /<div class="mtrol-vital-icon">(?:&hearts;|&diams;)/);
-  assert.match(style, /\.mtrol-vital-icon\s*\{[\s\S]*?width:\s*38px;[\s\S]*?height:\s*38px;[\s\S]*?overflow:\s*hidden/);
-  assert.match(style, /\.mtrol-vital-icon-image\s*\{[\s\S]*?width:\s*100%;[\s\S]*?height:\s*100%;[\s\S]*?object-fit:\s*contain/);
-  assert.match(style, /\.mtrol-vital-content\s*\{[\s\S]*?display:\s*contents/);
-  assert.match(style, /\.mtrol-vital-top\s*\{[\s\S]*?justify-content:\s*center;[\s\S]*?gap:\s*7px/);
-  assert.match(style, /\.mtrol-vital-top label,[\s\S]*?\.mtrol-vital-current input\.mtrol-vital-field\s*\{[\s\S]*?color:\s*#cfb46f;[\s\S]*?font-size:\s*12px/);
-  assert.match(style, /\.resource-bar\s*\{[\s\S]*?aspect-ratio:\s*512 \/ 128;[\s\S]*?background:\s*transparent/);
-  assert.match(style, /\.resource-bar::after\s*\{[\s\S]*?content:\s*none;[\s\S]*?display:\s*none/);
-  assert.match(style, /\.resource-bar__track\s*\{[\s\S]*?inset:\s*19\.5% 18% 34%;[\s\S]*?overflow:\s*hidden;[\s\S]*?background:\s*transparent/);
-  assert.match(style, /\.resource-bar__frame\s*\{[\s\S]*?z-index:\s*2;[\s\S]*?width:\s*100%;[\s\S]*?height:\s*100%/);
-  assert.match(style, /width:\s*clamp\(0%,\s*var\(--mtrol-vital-percent, 0%\),\s*100%\)/);
-  assert.match(style, /\.resource-bar__fill\.hp-fill\s*\{[\s\S]*?#4b2025[\s\S]*?#351217/);
-  assert.match(style, /\.resource-bar__fill\.mp-fill\s*\{[\s\S]*?#172d45[\s\S]*?#0d2033/);
+  assert.equal((template.match(/class="mt-barra mt-oro"/g) ?? []).length, 2);
+  assert.match(template, /class="mt-vida mtrol-vital-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje\.hp}}%;"/);
+  assert.match(template, /class="mt-mana mtrol-vital-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje\.mp}}%;"/);
+  assert.match(template, /mt-res-vida\.svg/);
+  assert.match(template, /mt-res-mana\.svg/);
+  assert.match(hojaRule(css, ".mt-vital .mtrol-vital-fill"), /--v:var\(--mtrol-vital-percent\)/);
+  assert.match(hojaRule(css, ".mt-barra"), /clip-path:var\(--pico\)/);
+  assert.match(hojaRule(css, ".mt-barra>div"), /clip-path:var\(--pico\)/);
+  assert.match(hojaRule(css, ".mt-barra>div>div"), /width:var\(--v\)/);
+  assert.match(hojaRule(css, ".mt-barra .mt-vida"), /#D8352F,#8E1414/);
+  assert.match(hojaRule(css, ".mt-barra .mt-mana"), /#2F86F2,#0B49B8/);
   assert.match(sheet, /calcularPorcentajeVital/);
   assert.match(sheetViewModel, /Math\.clamp\(\(value \/ max\) \* 100, 0, 100\)/);
 
@@ -201,75 +195,68 @@ test("HP and MP use the MP geometry as their sole clipped ornamental frame", asy
   }
 });
 
-test("attribute cards and actions use the supplied MT artwork", async () => {
-  const style = await readFile(stylePath, "utf8");
+test("attribute cards and actions use the approved MT artwork", async () => {
+  const css = await readHojaCss();
   const template = await readFile(templatePath, "utf8");
 
-  const attributeAssets = [
-    "card-atributo-base.png",
-    "account tabs normal active.png",
-    "attribute-symbols-clean-v2.png",
-    ...["resistencia", "fuerza", "destreza", "inteligencia", "voluntad", "percepcion", "carisma", "aura", "suerte"]
-      .map(attribute => `atributo-${attribute}.png`)
-  ];
-  await Promise.all(attributeAssets.map(fileName => access(
-    new URL(`../assets/ui/attributes/${fileName}`, import.meta.url)
-  )));
-
-  assert.match(style, /\.mtrol-attribute-card\s*\{[\s\S]*?card-atributo-base\.png/);
-  assert.match(style, /\.mtrol-dharma-prepare\s*\{[\s\S]*?account tabs normal active\.png[\s\S]*?background-position:\s*center top/);
-  assert.match(style, /\.mtrol-action-execute\s*\{[\s\S]*?account tabs normal active\.png[\s\S]*?background-position:\s*center bottom/);
-  assert.equal((template.match(/assets\/ui\/attributes\/attribute-symbols-clean-v2\.png/g) ?? []).length, 9);
-  assert.doesNotMatch(template, /mtrol-attribute-icon" aria-hidden="true"><i class=/);
+  for (const attribute of ["resistencia", "fuerza", "destreza", "inteligencia", "voluntad", "percepcion", "carisma", "aura", "suerte"]) {
+    assert.equal(template.split(`atributos/mt-attr-${attribute}.svg`).length - 1, 1, attribute);
+  }
+  assert.match(hojaRule(css, ".mt-marco.mt-atributo"), /mt-frame-attribute\.svg/);
+  assert.match(hojaRule(css, ".mt-btn"), /mt-button\.svg/);
+  assert.equal((template.match(/mt-ico-dado\.svg/g) ?? []).length, 9);
 });
 
 test("attributes form one ordered 3 by 3 visual grid without category headings", async () => {
   const template = await readFile(templatePath, "utf8");
-  const style = await readFile(stylePath, "utf8");
+  const css = await readHojaCss();
+  const order = [...template.matchAll(/data-atributo="(\w+)"/g)].map(match => match[1]);
 
-  assert.equal((template.match(/class="atributo mtrol-attribute-card"/g) ?? []).length, 9);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-atributos-premium\s*\{[\s\S]*?grid-template-columns:\s*repeat\(3/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-attribute-group\s*\{\s*display:\s*contents/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-attribute-group-header\s*\{\s*display:\s*none/);
+  assert.deepEqual(order, ["resistencia", "fuerza", "destreza", "inteligencia", "voluntad", "percepcion", "carisma", "aura", "suerte"]);
+  assert.equal((template.match(/class="mt-marco mt-atributo mt-atrib"/g) ?? []).length, 9);
+  assert.match(hojaRule(css, ".mt-atributos .mt-grilla"), /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(template, /mtrol-attribute-group/);
 });
 
 test("header, tabs and the active tab maintain the fixed-shell scroll contract", async () => {
-  const style = await readFile(stylePath, "utf8");
+  const css = await readHojaCss();
 
-  assert.match(style, /grid-template-columns:\s*165px minmax\(0, 1fr\)/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-hero-portrait\s*\{[\s\S]*?width:\s*165px;[\s\S]*?height:\s*165px/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-main-tabs\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\)/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-main-tabs \.item\s*\{[\s\S]*?min-height:\s*60px/);
-  assert.doesNotMatch(style, /\.mtrol-personaje-sheet \.mtrol-tab-icon/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-sheet-body-v2\s*\{[\s\S]*?overflow:\s*hidden/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-sheet-body-v2 > \.tab\.active\s*\{[\s\S]*?overflow-y:\s*auto/);
+  assert.match(hojaRule(css, ".window-header"), /flex:none/);
+  assert.match(hojaRule(css, ".window-content"), /overflow:hidden/);
+  assert.match(hojaRule(css, ".mt-pestanas"), /flex:none;display:grid;grid-template-columns:(?:[\d.]+fr ?){5};/);
+  assert.match(hojaRule(css, ".mt-pestana"), /height:60px/);
+  assert.match(hojaRule(css, ".mt-cuerpo"), /flex:1;min-height:0/);
+  assert.match(hojaRule(css, ".mt-cuerpo>.tab"), /height:100%;[\s\S]*overflow:hidden auto/);
 });
 
-test("the MVP stylesheet is scoped, tokenized and loaded last", async () => {
-  const style = await readFile(stylePath, "utf8");
+test("the sheet stylesheets are scoped, tokenized and loaded after the shared ones", async () => {
+  const css = await readHojaCss();
   const entryStyle = await readFile(entryStylePath, "utf8");
-  const template = await readFile(templatePath, "utf8");
 
   for (const token of [
-    "--mtrol-gold:",
-    "--mtrol-gold-muted:",
-    "--mtrol-crimson:",
-    "--mtrol-bg:",
-    "--mtrol-panel:",
-    "--mtrol-border:",
-    "--mtrol-text:",
-    "--mtrol-muted:"
+    "--mt-texture-granite:",
+    "--mt-texture-panel:",
+    "--mt-texture-burgundy:",
+    "--mt-texture-gold:",
+    "--mt-fuente:",
+    "--mt-tinta-titulo:",
+    "--mt-tinta-texto:",
+    "--mt-tinta-valor:"
   ]) {
-    assert.ok(style.includes(token), `missing token: ${token}`);
+    assert.ok(css.includes(token), `missing token: ${token}`);
   }
 
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-tab-personaje/);
-  assert.match(style, /personaje-premium\/backgrounds\/bg-personaje-main\.webp/);
-  assert.match(style, /personaje-premium\/portrait\/portrait-frame-runtime\.webp/);
-  assert.equal((template.match(/personaje-premium\/resources\/mp-frame\.png/g) ?? []).length, 2);
-  assert.doesNotMatch(template, /personaje-premium\/resources\/hp-frame\.png/);
-  assert.ok(
-    entryStyle.lastIndexOf('personaje-premium.css') > entryStyle.lastIndexOf('destiny-cards.css'),
-    "premium Personaje overrides must load after existing sheet/combat styles"
-  );
+  const topLevel = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .match(/^[^\s@}][^{]*(?=\{)/gm)
+    .map(selector => selector.trim());
+  assert.ok(topLevel.length >= 3);
+  // Materiales y piezas se comparten con las interfaces de la biblioteca (.mt-ui); nada queda sin raíz.
+  for (const selector of topLevel) assert.match(selector, /^(?:\.mtrol-(?:personaje|item-drag-preview)\b|:is\(\.mtrol-personaje,\.mt-ui\)$)/, selector);
+
+  const position = name => entryStyle.indexOf(`sheets/${name}.css`);
+  assert.ok(position("hoja-base") > 0);
+  assert.ok(position("hoja-base") < position("hoja-componentes"));
+  assert.ok(position("hoja-componentes") < position("hoja"));
+  assert.ok(position("hoja-base") > entryStyle.lastIndexOf("destiny-cards.css"));
 });

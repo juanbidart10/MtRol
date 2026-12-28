@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 class MockActorSheet {
   constructor(actor) {
@@ -44,12 +45,6 @@ const {
 } = await import("../scripts/items/inventory-search.js");
 
 const templatePath = new URL("../templates/actors/personaje-sheet.html", import.meta.url);
-const inventoryStylePath = new URL("../styles/sheets/inventory-workspace.css", import.meta.url);
-const personajeStylePath = new URL("../styles/sheets/personaje.css", import.meta.url);
-const premiumStylePath = new URL("../styles/sheets/personaje-premium.css", import.meta.url);
-const competenciasStylePath = new URL("../styles/sheets/competencias.css", import.meta.url);
-const progresionStylePath = new URL("../styles/sheets/progresion.css", import.meta.url);
-const atributosStylePath = new URL("../styles/sheets/atributos.css", import.meta.url);
 const combatStylePath = new URL("../styles/combat/combat-tab.css", import.meta.url);
 const sheetPath = new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url);
 
@@ -209,17 +204,17 @@ test("filtrar y buscar no limpian el Inspector ni persisten documentos", () => {
 
 test("markup usa una tabla global y retira navegación permanente", async () => {
   const template = await readFile(templatePath, "utf8");
-  const browser = template.match(/<section class="mtrol-inventory-browser"[\s\S]*?<\/section>\s*<\/div>/)?.[0] ?? "";
+  const browser = template.match(/<section class="mt-marco mt-explorador"[\s\S]*?<\/section>\s*<\/div>/)?.[0] ?? "";
 
-  assert.match(browser, /class="mtrol-inventory-search"/);
-  assert.match(browser, /class="mtrol-inventory-filter"/);
+  assert.match(browser, /class="[^"]*\bmtrol-inventory-search\b/);
+  assert.match(browser, /class="[^"]*\bmtrol-inventory-filter\b/);
   assert.match(browser, /#each inventoryView\.filterDefinitions/);
   assert.match(browser, /#each inventoryView\.items/);
-  assert.equal((browser.match(/<table class="mtrol-inventory-table">/g) ?? []).length, 1);
+  assert.equal((browser.match(/<table>/g) ?? []).length, 1);
   assert.doesNotMatch(browser, /mtrol-inventory-categories|mtrol-inventory-category-panel|role="tablist"/);
   assert.doesNotMatch(browser, /<h3[^>]*>Inventario<\/h3>/);
   assert.doesNotMatch(template, /id="mtrol-inventory-title"[^>]*>Inventario<\/h2>/);
-  assert.match(browser, /mtrol-inventory-detail-panel/);
+  assert.match(browser, /<aside class="[^"]*\bmt-detalle\b/);
 });
 
 test("listener y estado antiguos de categorías fueron retirados", async () => {
@@ -231,45 +226,33 @@ test("listener y estado antiguos de categorías fueron retirados", async () => {
   assert.match(source, /resolveInventoryFilterResult/);
 });
 
-test("responsive coloca búsqueda y filtro 2:1 y los apila sin overflow", async () => {
-  const style = await readFile(inventoryStylePath, "utf8");
-  assert.match(style, /\.mtrol-inventory-browser-header\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 2fr\) minmax\(112px, 1fr\)/);
-  assert.match(style, /max-width: 520px[\s\S]*?\.mtrol-inventory-browser-header\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/);
-  assert.match(style, /\.mtrol-inventory-list-region\s*\{[\s\S]*?overflow-x:\s*hidden/);
-  assert.match(style, /th:nth-child\(3\),[\s\S]*?td:nth-child\(3\)[\s\S]*?display:\s*none/);
-  assert.match(style, /\.mtrol-inventory-workspace\s*\{[\s\S]*?font-family:\s*var\(--mtrol-font-title, "Morpheus"\), serif/);
-  assert.doesNotMatch(style, /\.mtrol-equipment-header h3/);
+test("responsive coloca búsqueda y filtro en una fila y los apila sin overflow", async () => {
+  const css = await readHojaCss();
+  const narrow = "max-width:760px";
+
+  assert.match(hojaRule(css, ".mt-explorador .mt-filtros"), /display:flex/);
+  assert.match(hojaRule(css, ".mt-buscar"), /flex:1/);
+  assert.match(hojaRule(css, ".mt-explorador .mt-filtros select"), /width:236px/);
+  assert.match(hojaRule(css, ".mt-explorador .mt-filtros", narrow), /flex-wrap:wrap/);
+  assert.match(hojaRule(css, ".mt-explorador .mt-filtros select", narrow), /width:100%/);
+  assert.match(hojaRule(css, ".mt-lista :is(th,td):nth-child(3)", narrow), /display:none/);
+  assert.match(css, /--mt-fuente:"MT Serif"/);
 });
 
 test("PersonajeSheet no conserva subrayados ornamentales de títulos", async () => {
-  const [personaje, premium, inventory, competencias, progresion, atributos, combat] = await Promise.all([
-    readFile(personajeStylePath, "utf8"),
-    readFile(premiumStylePath, "utf8"),
-    readFile(inventoryStylePath, "utf8"),
-    readFile(competenciasStylePath, "utf8"),
-    readFile(progresionStylePath, "utf8"),
-    readFile(atributosStylePath, "utf8"),
-    readFile(combatStylePath, "utf8")
-  ]);
-  const allStyles = [personaje, premium, inventory, competencias, progresion, atributos, combat].join("\n");
+  const [hoja, combat] = await Promise.all([readHojaCss(), readFile(combatStylePath, "utf8")]);
 
-  assert.doesNotMatch(allStyles, /text-decoration:\s*underline/);
-  assert.doesNotMatch(personaje, /\.mtrol-section-title\s*\{[\s\S]*?border-bottom:\s*1px/);
-  assert.doesNotMatch(premium, /\.mtrol-main-tabs \.item\s*\{[\s\S]*?border-bottom:\s*1px/);
-  assert.doesNotMatch(premium, /\.mtrol-tab-personaje \.mtrol-tab-header\s*\{[\s\S]*?border-bottom:\s*1px/);
-  assert.doesNotMatch(progresion, /\.progresion-section-header\s*\{[^}]*border-bottom:\s*1px/);
-  assert.match(premium, /\.mtrol-hero-nameplate::after\s*\{[\s\S]*?display:\s*none/);
-  assert.match(premium, /\.mtrol-master-header::before\s*\{[\s\S]*?display:\s*none/);
-  assert.match(premium, /:is\(h1, h2, h3, h4, h5, h6\)::before[\s\S]*?content:\s*none/);
-  assert.match(atributos, /\.mtrol-attribute-group-header::before,[\s\S]*?content:\s*none/);
+  assert.doesNotMatch(`${hoja}\n${combat}`, /text-decoration:\s*underline/);
+  assert.doesNotMatch(hojaRule(hoja, ".mt-titulo"), /border/);
+  assert.doesNotMatch(hojaRule(hoja, ".mt-atributos>h2"), /border/);
   assert.doesNotMatch(combat, /\.mtrol-combat-title::before|\.mtrol-title-line/);
-  assert.doesNotMatch(combat, /\.combate-section h2\s*\{[\s\S]*?border-bottom:\s*1px/);
+  assert.doesNotMatch(combat, /\.combate-section h2/);
 });
 
 test("footer, Inspector, drag source y selección permanecen en su arquitectura", async () => {
   const template = await readFile(templatePath, "utf8");
-  const mainEnd = template.indexOf("</div>\n\n        <footer class=\"mtrol-inventory-weight");
-  const footerStart = template.indexOf("<footer class=\"mtrol-inventory-weight");
+  const mainEnd = template.indexOf("</div>\n\n        <footer class=\"mt-marco mt-estado mt-pie-carga");
+  const footerStart = template.indexOf("<footer class=\"mt-marco mt-estado mt-pie-carga");
 
   assert.ok(mainEnd >= 0 && footerStart > mainEnd);
   assert.match(template, /mtrol-draggable-objeto/);

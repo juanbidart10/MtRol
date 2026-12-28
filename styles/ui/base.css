@@ -61,10 +61,10 @@
    TITULOS
 ========================= */
 
-.mtrol h1,
-.mtrol h2,
-.mtrol h3,
-.mtrol h4 {
+.mtrol h1:where(:not(.mt-ui *)),
+.mtrol h2:where(:not(.mt-ui *)),
+.mtrol h3:where(:not(.mt-ui *)),
+.mtrol h4:where(:not(.mt-ui *)) {
 
   font-family:
     var(--mtrol-font-title);
@@ -83,10 +83,10 @@
    TEXTO
 ========================= */
 
-.mtrol p,
-.mtrol span,
-.mtrol label,
-.mtrol div {
+.mtrol p:where(:not(.mt-ui *)),
+.mtrol span:where(:not(.mt-ui *)),
+.mtrol label:where(:not(.mt-ui *)),
+.mtrol div:where(:not(.mt-ui *)) {
 
   color:
     var(--mtrol-silver);
@@ -97,7 +97,7 @@
    LINKS
 ========================= */
 
-.mtrol a {
+.mtrol a:where(:not(.mt-ui *)) {
 
   color:
     var(--mtrol-gold);
@@ -107,7 +107,7 @@
 
 }
 
-.mtrol a:hover {
+.mtrol a:where(:not(.mt-ui *)):hover {
 
   color:
     var(--mtrol-gold-light);
@@ -118,9 +118,9 @@
    INPUTS
 ========================= */
 
-.mtrol input,
-.mtrol select,
-.mtrol textarea {
+.mtrol input:where(:not(.mt-ui *)),
+.mtrol select:where(:not(.mt-ui *)),
+.mtrol textarea:where(:not(.mt-ui *)) {
 
   background:
     rgba(0,0,0,.75);
@@ -142,9 +142,9 @@
 
 }
 
-.mtrol input:focus,
-.mtrol select:focus,
-.mtrol textarea:focus {
+.mtrol input:where(:not(.mt-ui *)):focus,
+.mtrol select:where(:not(.mt-ui *)):focus,
+.mtrol textarea:where(:not(.mt-ui *)):focus {
 
   outline: none;
 
@@ -160,7 +160,7 @@
    BOTONES GENERICOS
 ========================= */
 
-.mtrol button {
+.mtrol button:where(:not(.mt-ui *)) {
 
   border:
     var(--mtrol-border-gold);
@@ -186,7 +186,7 @@
 
 }
 
-.mtrol button:hover {
+.mtrol button:where(:not(.mt-ui *)):hover {
 
   transform:
     translateY(-1px);
@@ -196,7 +196,7 @@
 
 }
 
-.mtrol button:active {
+.mtrol button:where(:not(.mt-ui *)):active {
 
   transform:
     translateY(0);
@@ -207,7 +207,7 @@
    IMAGENES
 ========================= */
 
-.mtrol img {
+.mtrol img:where(:not(.mt-ui *)) {
 
   display:
     block;

@@ -59,7 +59,7 @@ const METHOD_BY_CATEGORY = Object.freeze({
   consumable: "_onUseConsumable",
   attribute: "_onRollAtributo"
 });
-// Categorías que en la hoja están dentro de un control `.mtrol-dharma-action` (botón Quemar/Gastar Dharma).
+// Categorías que en la hoja están dentro de un control `.mtrol-dharma-action` (botón Quemar Dharma).
 // Los slots de Habilidad Especial y los consumibles no tienen ese control en la hoja.
 const DHARMA_CATEGORIES = Object.freeze(["attack", "spell", "competency", "attribute"]);
 const PALETTE_ORDER = Object.freeze(["attack", "special", "spell", "competency", "consumable", "attribute", "utility"]);
@@ -821,7 +821,12 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       allowed: detail.available,
       humanReason: humanReason ?? detail.unavailableReason ?? null
     });
-    return Object.freeze({ cooldown, availability });
+    // Resumen para la vista compacta del tooltip: naturaleza y costes totales tal como los devuelve el motor.
+    const total = cost => (cost ? Number(cost.total ?? 0) || 0 : null);
+    const summary = read
+      ? Object.freeze({ nature: read.damage?.nature ?? null, mpCost: total(read.costs?.mp), hpCost: total(read.costs?.hp) })
+      : null;
+    return Object.freeze({ cooldown, availability, summary });
   }
 
   function listPaletteEntries(actor) {

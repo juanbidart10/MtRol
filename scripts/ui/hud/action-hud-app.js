@@ -1,9 +1,13 @@
 // MT Action HUD (HUD-01): ApplicationV2 flotante sin marco (mismo patrón que MtrolTradeApp).
 import { handleHudDharmaEscape } from "./action-hud-dharma-escape.js";
+import { hudFormat } from "./action-hud-i18n.js";
+import { createActionHudConfigurator } from "./action-hud-configurator.js";
 import { createActionHudTooltipPresenter } from "./action-hud-tooltip.js";
+import { bindMtTooltip } from "../library/mt-tooltip.js";
 import { ACTION_HUD_DRAG_TYPES } from "./action-hud-model.js";
-import { computeAstrolabioPlacement } from "./astrolabio/astrolabio-placement.js";
+import { computeAstrolabioConfigPanel, computeAstrolabioPlacement } from "./astrolabio/astrolabio-placement.js";
 import { astrolabioKeyboardDragAction, createAstrolabioDragSession } from "./astrolabio/astrolabio-drag-session.js";
+import { createAstrolabioScaleSession, percentToScale, scaleToPercent } from "./astrolabio/astrolabio-scale-session.js";
 import { astrolabioSvgInstanceSuffix, instantiateAstrolabioSvg } from "./astrolabio/astrolabio-svg.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
@@ -26,6 +30,7 @@ function pxPosition(placement) {
   return { left: Math.max(0, Math.round(placement.left)), top: Math.max(0, Math.round(placement.top)) };
 }
 
+const SCALE_KEYS = Object.freeze(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 const BAR_TRANSFORM = /^translate\(0 -?\d+(?:\.\d+)?\)$/;
 const ARC_OFFSET = /^\d+(?:\.\d+)?$/;
 
@@ -98,30 +103,80 @@ export class MtrolActionHudApp extends ApplicationClass {
       restore: target => this.#placeAt(target),
       notify: (level, code, detail) => this.controller.notifyLayout?.(level, code, detail)
     });
+    // HUD-SIZE-01: vista previa y guardado del tamaño elegido en el panel de ajustes.
+    this.#scale = createAstrolabioScaleSession({
+      getIdentity: () => this.controller.getLayoutIdentity?.() ?? null,
+      readLayout: id => this.controller.readLayout?.(id, viewportMetrics()) ?? null,
+      writeUpdate: payload => this.controller.writeLayoutUpdate(payload),
+      preview: layout => this.#placeAt(layout),
+      restore: () => this.#placeFromLayout(),
+      notify: (level, code, detail) => this.controller.notifyLayout?.(level, code, detail)
+    });
     // Tooltip abierto: sobrevive a los renders y se repinta ante invalidación (HUD-VISUAL).
-    this.tooltip = createActionHudTooltipPresenter({ describe: index => this.controller.describeSlot(index) });
+    this.tooltip = createActionHudTooltipPresenter({ describe: key => this.controller.describeSlot(key) });
+    this.configurator = createActionHudConfigurator({ controller, tooltip: this.tooltip });
   }
 
   // Astrolabio: número de render (ids SVG únicos por render) y caché de texto SVG por instancia.
   #astrolabioRender = 0;
   #svgText = {};
   #drag = null;
+  #scale = null;
+  #heldPanel = null;
   #layoutScale = 1;
+  #lastPlacement = null;
   #dragCleanup = null;
-  #onResize = () => this.#placeFromLayout();
+  #onResize = () => {
+    this.#heldPanel = null;
+    this.#placeFromLayout();
+  };
 
   // Solo vista: coloca el contenedor según un layout. Nunca escribe.
   #placeAt(layout) {
     const placement = placementFor(layout);
     this.#layoutScale = placement.requestedScale;
+    this.#lastPlacement = placement;
     this.element?.querySelector?.(".mtrol-astrolabio")?.style.setProperty("--mtrol-astrolabio-scale", String(placement.scale));
-    this.setPosition(pxPosition(placement));
+    const position = pxPosition(placement);
+    this.setPosition(position);
+    this.#placeConfigPanel(position);
+    this.#syncScaleControl(placement);
     return placement;
+  }
+
+  // El panel cuelga del HUD: se traduce su lugar en pantalla a un desplazamiento relativo. Mientras se desliza el
+  // control queda quieto (#heldPanel); si siguiera al HUD, el control se correría bajo el puntero y el valor saltaría.
+  #placeConfigPanel(hud) {
+    const style = this.element?.querySelector?.(".mtrol-action-hud__config")?.style;
+    if (!style) return;
+    const panel = this.#heldPanel ?? computeAstrolabioConfigPanel({ ...viewportMetrics(), hud });
+    style.setProperty("--mtrol-astrolabio-config-x", `${panel.left - hud.left}px`);
+    style.setProperty("--mtrol-astrolabio-config-y", `${panel.bottom - hud.top}px`);
+    style.setProperty("--mtrol-astrolabio-config-max-height", `${panel.maxHeight}px`);
+  }
+
+  #syncScaleControl(placement) {
+    const input = this.element?.querySelector?.("[data-hud-scale]");
+    if (!input) return;
+    const percent = scaleToPercent(placement.requestedScale);
+    const effective = Math.round(placement.scale * 100);
+    const text = effective < percent
+      ? hudFormat("MTROL.ActionHud.UI.HudSizeLimited", { percent, effective })
+      : hudFormat("MTROL.ActionHud.UI.HudSizeValue", { percent });
+    input.value = String(percent);
+    input.setAttribute("aria-valuetext", text);
+    const output = this.element.querySelector("[data-hud-scale-value]");
+    if (output) output.textContent = text;
+    const reset = this.element.querySelector("[data-action='resetScale']");
+    if (reset) reset.disabled = percent === 100;
   }
 
   #placeFromLayout() {
     const identity = this.controller.getLayoutIdentity?.() ?? null;
-    return this.#placeAt(identity ? this.controller.readLayout?.(identity, viewportMetrics()) ?? null : null);
+    const layout = identity ? this.controller.readLayout?.(identity, viewportMetrics()) ?? null : null;
+    // Un tamaño confirmado que todavía se está guardando manda sobre el guardado anterior.
+    const pending = layout ? this.#scale?.pendingScale(identity) ?? null : null;
+    return this.#placeAt(pending === null ? layout : { ...layout, scale: pending });
   }
 
   /** T20j: bloqueo remoto para la misma identidad durante el arrastre → cancelación sin escritura. */
@@ -131,6 +186,8 @@ export class MtrolActionHudApp extends ApplicationClass {
 
   async _onClose(options) {
     this.#cancelDrag("CLOSE");
+    this.#cancelScalePreview();
+    this.tooltip.hide();
     globalThis.window?.removeEventListener?.("resize", this.#onResize);
     return super._onClose?.(options);
   }
@@ -139,6 +196,11 @@ export class MtrolActionHudApp extends ApplicationClass {
     this.#dragCleanup?.();
     this.#dragCleanup = null;
     this.#drag?.cancel(reason);
+  }
+
+  #cancelScalePreview() {
+    this.#heldPanel = null;
+    this.#scale?.cancel();
   }
 
   #loadSvg(url) {
@@ -167,6 +229,7 @@ export class MtrolActionHudApp extends ApplicationClass {
       toggleDharma: MtrolActionHudApp.#onToggleDharma,
       clearSlot: MtrolActionHudApp.#onClearSlot,
       resetBankLabel: MtrolActionHudApp.#onResetBankLabel,
+      resetScale: MtrolActionHudApp.#onResetScale,
       hideHud: MtrolActionHudApp.#onHideHud
     }
   };
@@ -187,6 +250,7 @@ export class MtrolActionHudApp extends ApplicationClass {
     root.dataset.dharmaArmed = context.dharmaArmed ? "true" : "false";
     // AST-01 §5: un rerender (cambio de actor incluido) cancela cualquier arrastre en curso sin escribir.
     this.#cancelDrag("RERENDER");
+    this.#cancelScalePreview();
     globalThis.window?.removeEventListener?.("resize", this.#onResize);
     globalThis.window?.addEventListener?.("resize", this.#onResize);
     this.#bindDharmaEscape(root);
@@ -196,6 +260,21 @@ export class MtrolActionHudApp extends ApplicationClass {
     this.#bindSlots(root);
     this.#bindPalette(root);
     this.#bindConfigInputs(root);
+    this.configurator.bind(root);
+    this.#raiseConfigurator(root, context.configMode === true);
+  }
+
+  // Abierto, el configurador se comporta como una ventana más: pasa al frente al abrirse y al tocarlo.
+  // Al cerrarlo, el HUD vuelve a su capa de siempre (debajo de las ventanas).
+  #raised = false;
+  #raiseConfigurator(root, open) {
+    if (open) {
+      if (!this.#raised) this.bringToFront?.();
+      root.querySelector(".mtrol-action-hud__config")?.addEventListener("pointerdown", () => this.bringToFront?.(), true);
+    } else if (this.#raised) {
+      root.style.removeProperty("z-index");
+    }
+    this.#raised = open;
   }
 
   #applyAstrolabio(root, context) {
@@ -217,6 +296,7 @@ export class MtrolActionHudApp extends ApplicationClass {
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
+        if (this.configurator.dismiss()) return;
         this.#focusAfterRender = "[data-action='toggleConfig']";
         this.controller.toggleConfigMode(false);
       });
@@ -286,7 +366,9 @@ export class MtrolActionHudApp extends ApplicationClass {
 
   static async #onSelectBank(_event, target) {
     const bank = Number(target?.dataset?.bankIndex);
-    if (Number.isInteger(bank)) await this.controller.selectBank(bank);
+    if (!Number.isInteger(bank)) return;
+    this.configurator.forgetBank();
+    await this.controller.selectBank(bank);
   }
 
   static async #onPrevBank() { await this.controller.cycleBank(-1); }
@@ -295,7 +377,7 @@ export class MtrolActionHudApp extends ApplicationClass {
   // Lo usan el botón y el atajo de ajustes (A-R2-04 §2).
   prepareConfigFocus(opening) {
     this.#focusAfterRender = opening
-      ? ".mtrol-action-hud__config input, .mtrol-action-hud__config select"
+      ? "[data-library-search]"
       : "[data-action='toggleConfig']";
   }
 
@@ -309,6 +391,13 @@ export class MtrolActionHudApp extends ApplicationClass {
   static async #onResetBankLabel(_event, target) {
     const bank = Number(target?.dataset?.bankIndex);
     if (Number.isInteger(bank)) await this.controller.resetBankLabel(bank);
+  }
+
+  static async #onResetScale() {
+    // El botón queda deshabilitado al 100 %: el foco pasa al control para no perderse.
+    this.element?.querySelector?.("[data-hud-scale]")?.focus?.();
+    this.#heldPanel = null;
+    await this.#scale.commit(1);
   }
 
   static async #onClearSlot(event, target) {
@@ -392,13 +481,12 @@ export class MtrolActionHudApp extends ApplicationClass {
     this.tooltip.attach(root.querySelector(".mtrol-action-hud__tooltip"));
     root.querySelectorAll("[data-slot-index]").forEach(slot => {
       const index = Number(slot.dataset.slotIndex);
-      const showTooltip = () => this.tooltip.show(index);
-      const hideTooltip = () => this.tooltip.hide();
-      // Mismo tooltip de solo lectura con mouse y con foco de teclado (accesibilidad).
-      slot.addEventListener("pointerenter", showTooltip);
-      slot.addEventListener("pointerleave", hideTooltip);
-      slot.addEventListener("focusin", showTooltip);
-      slot.addEventListener("focusout", hideTooltip);
+      const inPanel = Boolean(slot.closest(".mtrol-action-hud__config"));
+      // Mismo tooltip de solo lectura con mouse y con foco de teclado (accesibilidad). El HUD y el configurador
+      // muestran las mismas ranuras: cada una se busca en su propio lugar después de un redibujado.
+      const scope = inPanel ? ".mtrol-action-hud__config" : ".mtrol-astrolabio__stage";
+      bindMtTooltip(this.tooltip, slot, index, () => this.element?.querySelector?.(`${scope} [data-slot-index="${index}"]`),
+        { allowed: () => !(this.controller.isConfigMode() && this.configurator.isAsking()) });
       slot.addEventListener("dragstart", event => {
         if (slot.dataset.empty === "true") return;
         const bank = this.controller.getConfig().activeBank;
@@ -414,8 +502,10 @@ export class MtrolActionHudApp extends ApplicationClass {
         event.preventDefault();
         event.stopPropagation();
         slot.classList.remove("is-drop-target");
-        const bank = this.controller.getConfig().activeBank;
-        void this.controller.assignFromDrop(bank, index, event.dataTransfer?.getData("text/plain"));
+        const raw = event.dataTransfer?.getData("text/plain");
+        // Con el configurador abierto, tapar una acción pide confirmación.
+        if (this.controller.isConfigMode()) void this.configurator.drop(index, raw);
+        else void this.controller.assignFromDrop(this.controller.getConfig().activeBank, index, raw);
       });
       slot.addEventListener("contextmenu", event => {
         if (!this.controller.isConfigMode()) return;
@@ -442,6 +532,27 @@ export class MtrolActionHudApp extends ApplicationClass {
     });
     root.querySelector("[data-hud-theme]")?.addEventListener("change", event => {
       void this.controller.setTheme(event.currentTarget.value);
+    });
+    this.#bindScaleControl(root.querySelector("[data-hud-scale]"));
+  }
+
+  // HUD-SIZE-01: `input` previsualiza sin escribir; `change` (soltar el control o cada paso de teclado) guarda.
+  #bindScaleControl(input) {
+    if (!input) return;
+    input.addEventListener("input", () => {
+      this.#heldPanel ??= computeAstrolabioConfigPanel({ ...viewportMetrics(), hud: pxPosition(this.#lastPlacement) });
+      input.closest(".mtrol-action-hud__config")?.classList.add("is-previewing");
+      this.#scale.preview(percentToScale(input.value));
+    });
+    input.addEventListener("change", () => {
+      // Chromium también emite `change` si un redibujado quita el control a mitad del gesto: queda el tamaño a la vista.
+      this.#heldPanel = null;
+      input.closest(".mtrol-action-hud__config")?.classList.remove("is-previewing");
+      void this.#scale.commit(percentToScale(input.value));
+    });
+    // Las flechas ajustan el tamaño; que no lleguen a los atajos de Foundry (mover token o cámara).
+    input.addEventListener("keydown", event => {
+      if (SCALE_KEYS.includes(event.key)) event.stopPropagation();
     });
   }
 }

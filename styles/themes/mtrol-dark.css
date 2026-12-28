@@ -35,26 +35,11 @@
    INPUTS
 ========================= */
 
-.mtrol input,
-.mtrol select,
-.mtrol textarea {
+.mtrol input:where(:not(.mt-ui *)),
+.mtrol select:where(:not(.mt-ui *)),
+.mtrol textarea:where(:not(.mt-ui *)) {
 
   background:
     rgba(8,8,8,.95);
-
-}
-
-/* =========================
-   TABS
-========================= */
-
-.mtrol .sheet-tabs {
-
-  background:
-    linear-gradient(
-      180deg,
-      rgba(18,18,18,.92),
-      rgba(6,6,6,.92)
-    );
 
 }

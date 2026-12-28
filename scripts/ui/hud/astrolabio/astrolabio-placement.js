@@ -119,3 +119,25 @@ export function legacyPositionToAstrolabioLayout(legacy, { viewport, insets } = 
     lock: false
   };
 }
+
+export const ASTROLABIO_CONFIG_PANEL = Object.freeze({ width: 1000, minHeight: 600, idealHeight: 700, margin: 8 });
+
+/**
+ * Rectángulo en pantalla del configurador: centrado, apoyado sobre el HUD cuando hay lugar y, si no, a media altura.
+ * Siempre completo dentro de la ventana. `bottom` es la coordenada y del borde inferior del panel.
+ */
+export function computeAstrolabioConfigPanel({ viewport, hud } = {}) {
+  const width = Math.max(0, finiteOr(viewport?.width, 0));
+  const height = Math.max(0, finiteOr(viewport?.height, 0));
+  const { minHeight, idealHeight, margin } = ASTROLABIO_CONFIG_PANEL;
+  const above = Math.min(finiteOr(hud?.top, 0), height) - margin;
+  const fitsAbove = above >= minHeight;
+  const maxHeight = fitsAbove
+    ? Math.min(idealHeight, above)
+    : Math.min(height, Math.max(minHeight, Math.min(idealHeight, height - margin * 2)));
+  return {
+    left: (width - Math.min(ASTROLABIO_CONFIG_PANEL.width, width)) / 2,
+    bottom: fitsAbove ? above : (height + maxHeight) / 2,
+    maxHeight
+  };
+}

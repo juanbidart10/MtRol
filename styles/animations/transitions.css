@@ -68,12 +68,6 @@
 
 }
 
-/* Foundry recrea la pestaña activa al actualizar la ficha. Una animación
-   de entrada aquí oculta el contenido en cada render y produce parpadeo. */
-.mtrol-personaje-sheet .mtrol-sheet-body-v2 > .tab.active {
-  animation: none;
-}
-
 /* =========================
    POP
 ========================= */

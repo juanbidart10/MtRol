@@ -88,8 +88,8 @@ test("expone labels visuales sin alterar los IDs internos de slots", () => {
   const labels = Object.fromEntries(viewModel.slots.map(slot => [slot.id, slot.label]));
 
   assert.equal(labels.pies, "Botas");
-  assert.equal(labels.manoDer, "Arma 1");
-  assert.equal(labels.manoIzq, "Arma 2");
+  assert.equal(labels.manoDer, "Arma I");
+  assert.equal(labels.manoIzq, "Arma II");
   assert.deepEqual(viewModel.slots.map(slot => slot.id), MTROL_BODY_SLOTS);
 });
 

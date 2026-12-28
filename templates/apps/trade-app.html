@@ -1,89 +1,103 @@
 {{#if unavailable}}
   <p class="hint">La sesión de comercio ya no está disponible.</p>
 {{else}}
-  <form class="mtrol-trade-runtime" autocomplete="off" aria-busy="{{uiState.busy}}">
+  <form class="mtrol-trade-runtime mt-escala" autocomplete="off" aria-busy="{{uiState.busy}}">
+    <div class="mt-ui mt-tooltip" role="tooltip" popover="manual" hidden></div>
     <header class="mtrol-trade-runtime__header">
       <div class="mtrol-trade-runtime__participant is-own">
-        <img src="{{uiState.ownImg}}" alt="Retrato de {{uiState.ownName}}">
-        <div><small>Tu personaje</small><strong>{{uiState.ownName}}</strong></div>
+        <span class="mtrol-trade-runtime__portrait"><img src="{{uiState.ownImg}}" alt="Retrato de {{uiState.ownName}}"></span>
+        <div><strong>{{uiState.ownName}}</strong><small>Tu personaje</small></div>
       </div>
       <div class="mtrol-trade-runtime__exchange" aria-label="Intercambio entre personajes">
-        <span>COMERCIO</span><b aria-hidden="true">↔</b><small>{{session.state}} · revisión {{session.revision}}</small>
+        <h2><i class="fas fa-scale-balanced" aria-hidden="true"></i>Comercio</h2>
+        <small>Revisión {{session.revision}}{{#if uiState.stateLabel}} · {{uiState.stateLabel}}{{/if}}</small>
       </div>
       <div class="mtrol-trade-runtime__participant is-rival">
-        <div><small>Otro personaje</small><strong>{{uiState.otherName}}</strong></div>
-        <img src="{{uiState.otherImg}}" alt="Retrato de {{uiState.otherName}}">
+        <div><strong>{{uiState.otherName}}</strong><small>Otro personaje</small></div>
+        <span class="mtrol-trade-runtime__portrait"><img src="{{uiState.otherImg}}" alt="Retrato de {{uiState.otherName}}"></span>
       </div>
     </header>
 
-    {{#if uiState.invalid}}<div class="mtrol-trade-runtime__notice is-warning" role="alert">La oferta cambió o contiene un objeto inválido. Corregila y confirmá nuevamente.</div>{{/if}}
-    {{#if uiState.executing}}<div class="mtrol-trade-runtime__notice is-processing" role="status">Ambos confirmaron. Procesando intercambio…</div>{{/if}}
+    {{#if uiState.invalid}}<div class="mtrol-trade-runtime__notice is-warning mt-aviso is-alerta" role="alert"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span>La oferta cambió o contiene un objeto inválido. Corregila y confirmá nuevamente.</span></div>{{/if}}
+    {{#if uiState.executing}}<div class="mtrol-trade-runtime__notice is-processing mt-aviso" role="status"><i class="fas fa-hourglass-half" aria-hidden="true"></i><span>Ambos confirmaron. Procesando intercambio…</span></div>{{/if}}
 
     <div class="mtrol-trade-runtime__layout">
-      <section class="mtrol-trade-runtime__panel mtrol-trade-runtime__inventory" aria-label="Mi inventario privado">
-        <div class="mtrol-trade-runtime__section-title"><div><h3>Mi inventario</h3><p class="hint">Privado; el rival no recibe esta lista.</p></div></div>
-        <div class="mtrol-trade-runtime__list">
+      <section class="mtrol-trade-runtime__panel mtrol-trade-runtime__inventory mt-marco" aria-label="Mi inventario privado">
+        <div class="mtrol-trade-runtime__section-title"><h3><img src="{{icons.mochila}}" alt="">Mi inventario</h3><span class="mt-insignia" title="Privado; el rival no recibe esta lista."><i class="fas fa-lock" aria-hidden="true"></i>Solo vos podés verlo<span class="mt-solo-lector">: el rival no recibe esta lista.</span></span></div>
+        <div class="mtrol-trade-runtime__list mt-desplaza" data-trade-list="inventory">
           {{#each myInventory.items}}
-            <article class="mtrol-trade-runtime__item {{#if equipped}}is-equipped{{/if}}" data-item-uuid="{{itemUuid}}" data-item-id="{{itemId}}" data-maximum="{{availableIncludingSession}}">
-              <img src="{{img}}" alt="{{name}}">
-              <div class="mtrol-trade-runtime__item-copy"><strong>{{name}}</strong><small>{{tipoObjeto}} · disponible {{availableIncludingSession}}</small>{{#if equipped}}<small class="mtrol-trade-runtime__warning">Equipado — no comerciable</small>{{/if}}</div>
-              <input type="number" aria-label="Cantidad de {{name}}" data-role="quantity" min="1" max="{{availableIncludingSession}}" value="1" {{#unless tradeable}}disabled{{/unless}} {{#unless ../uiState.canEdit}}disabled{{/unless}}>
-              <button type="button" data-action="add" title="Añadir {{name}} a mi oferta" {{#unless tradeable}}disabled{{/unless}} {{#unless ../uiState.canEdit}}disabled{{/unless}}>Añadir</button>
+            <article class="mtrol-trade-runtime__item mt-ficha {{#if equipped}}is-equipped is-apagada{{/if}}" data-trade-entry="inventory:{{itemUuid}}" data-item-uuid="{{itemUuid}}" data-item-id="{{itemId}}" data-maximum="{{availableIncludingSession}}" data-offered="{{offeredQuantity}}">
+              <img src="{{img}}" class="mt-ficha__icono" alt="">
+              <div class="mtrol-trade-runtime__item-copy mt-ficha__texto"><strong class="mt-ficha__nombre">{{name}}</strong>{{#if equipped}}<small class="mt-ficha__detalle mt-insignia mtrol-trade-runtime__warning"><i class="fas fa-lock" aria-hidden="true"></i>Equipado</small>{{else}}<small class="mt-ficha__detalle">Disponible: {{available}}{{#if offeredQuantity}} · en tu oferta: {{offeredQuantity}}{{/if}}</small>{{/if}}</div>
+              <div class="mt-ficha__acciones">
+                <button type="button" class="mt-btn mt-icono mt-chico" data-action="add" title="Agregar {{name}} a mi oferta" aria-label="Agregar una unidad de {{name}} a mi oferta" {{#unless tradeable}}disabled{{/unless}} {{#unless available}}disabled{{/unless}} {{#unless ../uiState.canEdit}}disabled{{/unless}}><img src="{{@root.icons.mas}}" alt="" width="16" height="16"></button>
+              </div>
             </article>
-          {{else}}<p class="hint">No hay objetos disponibles.</p>{{/each}}
+          {{else}}<p class="mtrol-trade-runtime__empty">No hay objetos disponibles.</p>{{/each}}
         </div>
       </section>
 
       <div class="mtrol-trade-runtime__offers">
-        <section class="mtrol-trade-runtime__panel {{#if uiState.ownConfirmed}}is-confirmed{{/if}}" aria-label="Mi oferta">
+        <section class="mtrol-trade-runtime__panel mt-marco {{#if uiState.ownConfirmed}}is-confirmed{{/if}}" aria-label="Mi oferta">
           <div class="mtrol-trade-runtime__section-title">
-            <div><h3>Mi oferta</h3><small>{{#if uiState.ownConfirmed}}Confirmada{{else}}Pendiente{{/if}}</small></div>
-            <div class="mtrol-trade-runtime__section-actions">{{#if uiState.canUnlockConfirmedOffer}}<button type="button" data-action="unlock-offer" title="Modificar e invalidar mi confirmación">Modificar oferta</button>{{/if}}{{#if uiState.canEdit}}<button type="button" data-action="clear" title="Retirar todos los objetos">Limpiar</button>{{/if}}</div>
+            <h3><i class="far fa-handshake mt-fa" aria-hidden="true"></i>Mi oferta</h3>
+            {{#if uiState.ownConfirmed}}<span class="mt-insignia is-lista" data-confirmation="own"><i class="fas fa-circle-check" aria-hidden="true"></i>Confirmada</span>{{else}}<span class="mt-insignia" data-confirmation="own"><i class="far fa-clock" aria-hidden="true"></i>Pendiente</span>{{/if}}
+            <div class="mtrol-trade-runtime__section-actions">{{#if uiState.canUnlockConfirmedOffer}}<button type="button" class="mt-btn mt-chico" data-action="unlock-offer" title="Modificar e invalidar mi confirmación">Modificar oferta</button>{{/if}}{{#if uiState.canEdit}}{{#if myOffer.length}}<button type="button" class="mt-btn mt-chico" data-action="clear" title="Retirar todos los objetos">Limpiar</button>{{/if}}{{/if}}</div>
           </div>
-          <div class="mtrol-trade-runtime__list">
+          <div class="mtrol-trade-runtime__list mt-desplaza" data-trade-list="own">
             {{#each myOffer}}
-              <article class="mtrol-trade-runtime__item {{#if invalid}}is-invalid{{/if}}" data-item-uuid="{{itemUuid}}" data-item-id="{{itemId}}" data-maximum="{{maximum}}">
-                <img src="{{img}}" alt="{{name}}">
-                <div class="mtrol-trade-runtime__item-copy"><strong>{{name}} ×{{quantity}}</strong><small>{{tipoObjeto}}</small>{{#if invalid}}<small class="mtrol-trade-runtime__error">{{invalidReason}}</small>{{/if}}</div>
-                <input type="number" aria-label="Cantidad ofrecida de {{name}}" data-role="quantity" min="1" max="{{maximum}}" value="{{quantity}}" {{#unless ../uiState.canEdit}}disabled{{/unless}}>
-                <button type="button" data-action="update" title="Actualizar cantidad" {{#unless ../uiState.canEdit}}disabled{{/unless}}>Actualizar</button>
-                <button type="button" data-action="remove" data-item-uuid="{{itemUuid}}" title="Retirar {{name}}" {{#unless ../uiState.canEdit}}disabled{{/unless}}>Retirar</button>
-                <button type="button" data-action="inspect" data-item-uuid="{{itemUuid}}" title="Inspeccionar {{name}}">Ver</button>
+              <article class="mtrol-trade-runtime__item mt-ficha {{#if invalid}}is-invalid{{/if}}" data-trade-entry="own:{{itemUuid}}" data-item-uuid="{{itemUuid}}" data-item-id="{{itemId}}" data-maximum="{{maximum}}">
+                <img src="{{img}}" class="mt-ficha__icono" alt="">
+                <div class="mtrol-trade-runtime__item-copy mt-ficha__texto"><strong class="mt-ficha__nombre">{{name}}</strong>{{#if invalid}}<small class="mt-insignia is-alerta mtrol-trade-runtime__error"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i>{{invalidReason}}</small>{{else}}<small class="mt-ficha__detalle">{{typeLabel}}</small>{{/if}}</div>
+                <div class="mt-ficha__acciones">
+                  <div class="mt-cantidad">
+                    <button type="button" data-action="update" data-step="-1" title="Ofrecer una menos" aria-label="Ofrecer una unidad menos de {{name}}" {{#if atMinimum}}disabled{{/if}} {{#unless ../uiState.canEdit}}disabled{{/unless}}><img src="{{@root.icons.menos}}" alt="" width="14" height="14"></button>
+                    <input type="number" aria-label="Cantidad ofrecida de {{name}}" data-role="quantity" min="1" max="{{maximum}}" value="{{quantity}}" {{#unless ../uiState.canEdit}}disabled{{/unless}}>
+                    <button type="button" data-action="update" data-step="1" title="Ofrecer una más" aria-label="Ofrecer una unidad más de {{name}}" {{#if atMaximum}}disabled{{/if}} {{#unless ../uiState.canEdit}}disabled{{/unless}}><img src="{{@root.icons.mas}}" alt="" width="14" height="14"></button>
+                  </div>
+                  <button type="button" class="mt-boton-llano" data-action="inspect" data-item-uuid="{{itemUuid}}" title="Inspeccionar {{name}}" aria-label="Inspeccionar {{name}}"><i class="fas fa-eye" aria-hidden="true"></i></button>
+                  <button type="button" class="mt-boton-llano" data-action="remove" data-item-uuid="{{itemUuid}}" title="Retirar {{name}}" aria-label="Retirar {{name}} de mi oferta" {{#unless ../uiState.canEdit}}disabled{{/unless}}><img src="{{@root.icons.cerrar}}" alt="" width="16" height="16"></button>
+                </div>
               </article>
-            {{else}}<p class="hint">Sin objetos ofrecidos. El comercio unilateral es válido.</p>{{/each}}
+            {{else}}<p class="mtrol-trade-runtime__empty">Sin objetos ofrecidos. El comercio unilateral es válido.</p>{{/each}}
           </div>
         </section>
 
-        <section class="mtrol-trade-runtime__panel {{#if uiState.otherConfirmed}}is-confirmed{{/if}}" aria-label="Oferta de {{uiState.otherName}}">
-          <div class="mtrol-trade-runtime__section-title"><div><h3>Oferta de {{uiState.otherName}}</h3><small>{{#if uiState.otherConfirmed}}Confirmada{{else}}Pendiente{{/if}}</small></div></div>
-          <div class="mtrol-trade-runtime__list">
+        <section class="mtrol-trade-runtime__panel mt-marco {{#if uiState.otherConfirmed}}is-confirmed{{/if}}" aria-label="Oferta de {{uiState.otherName}}, solo lectura">
+          <div class="mtrol-trade-runtime__section-title">
+            <h3><i class="far fa-handshake mt-fa" aria-hidden="true"></i>Oferta de {{uiState.otherName}}</h3>
+            {{#if uiState.otherConfirmed}}<span class="mt-insignia is-lista" data-confirmation="other"><i class="fas fa-circle-check" aria-hidden="true"></i>Confirmada</span>{{else}}<span class="mt-insignia" data-confirmation="other"><i class="far fa-clock" aria-hidden="true"></i>Pendiente</span>{{/if}}
+          </div>
+          <div class="mtrol-trade-runtime__list mt-desplaza" data-trade-list="other">
             {{#each otherOffer}}
-              <article class="mtrol-trade-runtime__item is-readonly {{#if invalid}}is-invalid{{/if}}">
-                <img src="{{img}}" alt="{{name}}">
-                <div class="mtrol-trade-runtime__item-copy"><strong>{{name}} ×{{quantity}}</strong><small>{{tipoObjeto}} · solo lectura</small>{{#if invalid}}<small class="mtrol-trade-runtime__error">{{invalidReason}}</small>{{/if}}</div>
-                <button type="button" data-action="inspect" data-item-uuid="{{itemUuid}}" title="Inspeccionar oferta pública de {{name}}">Inspeccionar</button>
+              <article class="mtrol-trade-runtime__item is-readonly mt-ficha {{#if invalid}}is-invalid{{/if}}" data-trade-entry="other:{{itemUuid}}">
+                <img src="{{img}}" class="mt-ficha__icono" alt="">
+                <div class="mtrol-trade-runtime__item-copy mt-ficha__texto"><strong class="mt-ficha__nombre">{{name}} ×{{quantity}}</strong>{{#if invalid}}<small class="mt-insignia is-alerta mtrol-trade-runtime__error"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i>{{invalidReason}}</small>{{else}}<small class="mt-ficha__detalle">{{typeLabel}}</small>{{/if}}</div>
+                <div class="mt-ficha__acciones"><button type="button" class="mt-boton-llano" data-action="inspect" data-item-uuid="{{itemUuid}}" title="Inspeccionar oferta pública de {{name}}" aria-label="Inspeccionar {{name}}"><i class="fas fa-eye" aria-hidden="true"></i></button></div>
               </article>
-            {{else}}<p class="hint">Sin objetos ofrecidos.</p>{{/each}}
+            {{else}}<p class="mtrol-trade-runtime__empty">Sin objetos ofrecidos.</p>{{/each}}
           </div>
         </section>
       </div>
+
+      {{#if inspector.selected}}
+        <aside class="mtrol-trade-runtime__inspector mt-marco" aria-label="Inspector de objeto en modo solo lectura">
+          <header><img src="{{inspector.img}}" class="mt-ficha__icono" alt=""><div><strong>{{inspector.name}}</strong><small>{{inspector.typeLabel}} · Solo lectura</small></div><button type="button" class="mt-boton-llano" data-action="close-inspector" title="Cerrar inspector" aria-label="Cerrar inspector"><img src="{{icons.cerrar}}" alt="" width="20" height="20"></button></header>
+          <div class="mt-divisor" aria-hidden="true"></div>
+          {{#if inspector.description}}<p class="mt-desplaza">{{inspector.description}}</p>{{/if}}
+          <dl>{{#each inspector.stats}}<div><dt>{{label}}</dt><dd>{{value}}</dd></div>{{/each}}</dl>
+        </aside>
+      {{/if}}
     </div>
 
-    {{#if inspector.selected}}
-      <aside class="mtrol-trade-runtime__inspector" aria-label="Inspector de objeto en modo solo lectura">
-        <img src="{{inspector.img}}" alt="{{inspector.name}}"><div><strong>{{inspector.name}}</strong><p>{{inspector.description}}</p>{{#each inspector.stats}}<small>{{label}}: {{value}}</small>{{/each}}</div>
-        <div class="mtrol-trade-runtime__inspector-actions"><span>Solo lectura</span><button type="button" data-action="close-inspector" title="Cerrar inspector">×</button></div>
-      </aside>
-    {{/if}}
+    <div class="mt-divisor mtrol-trade-runtime__divider" aria-hidden="true"></div>
 
     <footer class="mtrol-trade-runtime__footer">
-      <div class="mtrol-trade-runtime__confirmations"><span>Tu estado: <strong>{{#if uiState.ownConfirmed}}CONFIRMADO{{else}}PENDIENTE{{/if}}</strong></span><span>{{uiState.otherName}}: <strong>{{#if uiState.otherConfirmed}}CONFIRMADO{{else}}PENDIENTE{{/if}}</strong></span></div>
+      <p class="mtrol-trade-runtime__hint" role="status">{{uiState.hint}}</p>
       <div class="mtrol-trade-runtime__actions">
-        {{#if uiState.waitingAcceptance}}<span>Esperando aceptación explícita…</span>{{/if}}
-        {{#if uiState.canAccept}}<button type="button" data-action="accept" title="Aceptar esta solicitud">Aceptar solicitud</button>{{/if}}
-        {{#if uiState.canConfirm}}<button type="button" class="is-primary" data-action="confirm" title="Confirmar la revisión actual">Confirmar revisión {{session.revision}}</button>{{/if}}
-        {{#if uiState.ready}}<span class="mtrol-trade-runtime__ready">Ambos confirmaron</span>{{/if}}
-        <button type="button" class="is-cancel" data-action="cancel" title="Cancelar comercio" {{#if uiState.interactionDisabled}}disabled{{/if}}>Cancelar</button>
+        <button type="button" class="mt-btn mt-borgona is-cancel" data-action="cancel" title="Cancelar comercio" {{#if uiState.interactionDisabled}}disabled{{/if}}>Cancelar</button>
+        {{#if uiState.canAccept}}<button type="button" class="mt-btn mt-dorado is-primary" data-action="accept" title="Aceptar esta solicitud">Aceptar solicitud</button>{{/if}}
+        {{#if uiState.canConfirm}}<button type="button" class="mt-btn mt-dorado is-primary" data-action="confirm" title="Confirmar la revisión actual">Confirmar revisión {{session.revision}}</button>{{/if}}
       </div>
     </footer>
   </form>

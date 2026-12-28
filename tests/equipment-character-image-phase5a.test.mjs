@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 const CANCEL_PICKER = Symbol("cancel-picker");
 const metrics = {
@@ -330,8 +331,8 @@ test("template separa retrato, imagen corporal y controles administrativos", asy
     "utf8"
   );
 
-  assert.match(template, /class="profile-img"[\s\S]*?src="{{actorImg}}"/);
-  assert.match(template, /class="mtrol-equipment-character-image"[\s\S]*?src="{{equipmentCharacterImage\.src}}"/);
+  assert.match(template, /class="profile-img"[^>]*src="{{actorImg}}"/);
+  assert.match(template, /<figure title="Imagen recomendada:[^>]*>\s*<img src="{{equipmentCharacterImage\.src}}"/);
   assert.equal((template.match(/src="{{actorImg}}"/g) ?? []).length, 1);
   assert.match(template, /{{#if esGM}}[\s\S]*?mtrol-equipment-character-change/);
   assert.match(template, /{{#if equipmentCharacterImage\.custom}}[\s\S]*?mtrol-equipment-character-remove/);
@@ -346,15 +347,13 @@ test("implementacion usa FilePicker v14, guardas GM y CSS contain centrado", asy
     new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url),
     "utf8"
   );
-  const style = await readFile(
-    new URL("../styles/sheets/inventory-workspace.css", import.meta.url),
-    "utf8"
-  );
+  const image = hojaRule(await readHojaCss(), ".mt-equipo figure img");
 
   assert.match(sheet, /new foundry\.applications\.apps\.FilePicker\.implementation\(/);
   assert.match(sheet, /await picker\.browse\(\)/);
   assert.match(sheet, /_onChangeEquipmentCharacterImage[\s\S]*?if \(!game\.user\.isGM\)/);
   assert.match(sheet, /_onRemoveEquipmentCharacterImage[\s\S]*?if \(!game\.user\.isGM\)/);
   assert.doesNotMatch(sheet, /prototypeToken[\s\S]*?fullBodyImage|fullBodyImage[\s\S]*?prototypeToken/);
-  assert.match(style, /\.mtrol-equipment-character-image\s*\{[\s\S]*?object-fit:\s*contain;[\s\S]*?object-position:\s*center/);
+  assert.match(image, /object-fit:contain/);
+  assert.doesNotMatch(image, /object-position/);
 });

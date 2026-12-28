@@ -116,6 +116,10 @@ import {
 } from "../mtrol-resize-handle.js";
 
 import {
+  bindCharacterJournalTrigger
+} from "../../ui/character-journal.js";
+
+import {
   selectDharmaSpendForRoll
 } from "../../ui/dharma-selector.js";
 
@@ -215,11 +219,13 @@ import {
   formulaCompetenciaPorNivel,
   getCombatBanner,
   getSafeImageSrc,
+  isContainedBanner,
   isValidImageSrc,
   prepareExecutableItemData,
   prepareItemImageData,
   prepareProgressionEvaluationForSheet,
   prepareProgressionBenefits,
+  prepareProgressionFigures,
   prepareProgressionConditions,
   prepareCanonicalDevelopment,
   toNumber
@@ -239,6 +245,7 @@ import {
   setCompetenceImage,
   setPersonajeFullBodyImage
 } from "./personaje-image-controller.js";
+
 
 import { adjustCompetenceLevel } from "../../progression/competence-level-service.js";
 import { logger } from "../../utils/logger.js";
@@ -298,7 +305,8 @@ export class PersonajeSheet extends ActorSheet {
 
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
-      classes: ["mtrol", "sheet", "actor", "personaje-sheet", "mtrol-personaje"],
+      // Sin la clase genérica "mtrol": la hoja usa solo styles/sheets/hoja*.css, bajo .mtrol-personaje.
+      classes: ["sheet", "actor", "personaje-sheet", "mtrol-personaje"],
       template: `systems/${game.system.id}/templates/actors/personaje-sheet.html`,
       width: MTROL_PERSONAJE_INITIAL_WIDTH,
       height: MTROL_PERSONAJE_MIN_HEIGHT,
@@ -463,6 +471,7 @@ export class PersonajeSheet extends ActorSheet {
       evaluateProgression(this.actor),
       this._mtrolSelectedProgressionRequirementKey
     );
+    context.mtrolProgressionFigures = prepareProgressionFigures(this.actor.system);
     context.mtrolProgressionBenefits = prepareProgressionBenefits(this.actor, context.progressionEvaluation);
     context.mtrolProgressionConditions = prepareProgressionConditions(this.actor.system?.recursos);
     context.mtrolCanonicalDevelopment = prepareCanonicalDevelopment(this.actor);
@@ -540,7 +549,7 @@ export class PersonajeSheet extends ActorSheet {
       availableDharma >= 1 &&
       availableDharma <= 5;
     context.mtrolDharmaTitle = context.mtrolDharmaEnabled
-      ? `Gastar Dharma (${availableDharma} disponible${availableDharma === 1 ? "" : "s"})`
+      ? `Quemar Dharma (${availableDharma} disponible${availableDharma === 1 ? "" : "s"})`
       : "No tienes Dharma disponible.";
 
     const allCompetencias = this.actor.items.filter(
@@ -577,10 +586,14 @@ export class PersonajeSheet extends ActorSheet {
 
     context.habilidadesEquipadasCombate = habilidadesCombate.filter(
       i => i.system?.equipadaCombate === true || i.system?.equipadaCombate === "true"
-    ).map(i => ({
-      ...prepareExecutableItemData(i, availableDharma, this.actor),
-      mtrolBanner: getCombatBanner(i)
-    }));
+    ).map(i => {
+      const mtrolBanner = getCombatBanner(i);
+      return {
+        ...prepareExecutableItemData(i, availableDharma, this.actor),
+        mtrolBanner,
+        mtrolBannerContained: isContainedBanner(mtrolBanner)
+      };
+    });
     context.combatLibrary = buildCombatLibraryViewModel(
       context.habilidadesEquipadasCombate
     );
@@ -905,6 +918,8 @@ export class PersonajeSheet extends ActorSheet {
 
     installMtrolCustomResizeHandle(this, html);
 
+    bindCharacterJournalTrigger(html, this.actor);
+
     this._installImageFallbacks(html);
 
     this._installDharmaBurnControls(html);
@@ -1009,12 +1024,12 @@ export class PersonajeSheet extends ActorSheet {
       });
 
     // Disclosure state belongs to this sheet instance, never to the Actor.
-    html.find(".mtrol-tab-progresion details").each((_index, element) => {
-      const key = element.className;
-      element.open = this._mtrolProgressionDisclosures?.[key] === true;
+    html.find("details[data-mtrol-disclosure]").each((_index, element) => {
+      const key = element.dataset.mtrolDisclosure;
+      element.open = this._mtrolDisclosures?.[key] === true;
       element.addEventListener("toggle", () => {
-        this._mtrolProgressionDisclosures ??= {};
-        this._mtrolProgressionDisclosures[key] = element.open;
+        this._mtrolDisclosures ??= {};
+        this._mtrolDisclosures[key] = element.open;
       });
     });
 
@@ -1127,6 +1142,7 @@ export class PersonajeSheet extends ActorSheet {
     } else {
       html.find(".item-create-objeto, .item-delete").remove?.();
     }
+
 
     html.find(".mtrol-trade-request")
       .off("click")
@@ -1499,16 +1515,12 @@ export class PersonajeSheet extends ActorSheet {
       if (button) {
         button.title = context
           ? `Dharma preparado: ${context.cost}`
-          : isCombatAction
-            ? "Quemar Dharma"
-            : "Gastar Dharma";
+          : "Quemar Dharma";
       }
       if (label) {
-        label.textContent = isCombatAction
-          ? "Quemar Dharma"
-          : context
-            ? `Dharma: ${context.cost}`
-            : "Gastar Dharma";
+        label.textContent = context && !isCombatAction
+          ? `Dharma: ${context.cost}`
+          : "Quemar Dharma";
       }
     });
   }
@@ -1878,8 +1890,8 @@ export class PersonajeSheet extends ActorSheet {
     const key = String(event.currentTarget.dataset.requirementKey ?? "");
     if (!key) return false;
     this._mtrolSelectedProgressionRequirementKey = key;
-    this._mtrolProgressionDisclosures ??= {};
-    this._mtrolProgressionDisclosures["progresion-section progresion-requirement-detail"] = true;
+    this._mtrolDisclosures ??= {};
+    this._mtrolDisclosures.requisito = true;
     this.render(true);
     return true;
   }
