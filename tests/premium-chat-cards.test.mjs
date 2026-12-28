@@ -369,6 +369,32 @@ test("la tarjeta visible muestra el ajuste de la pasiva y no la etiqueta interna
   }
 });
 
+test("v1.4.8: el dado del atributo se explica y el daño recibido lo ven sólo el GM y el dueño del objetivo", t => {
+  const previousGame = globalThis.game;
+  t.after(() => { globalThis.game = previousGame; });
+  const received = { targetActorUuid: "Actor.enano", initial: 45, armorName: "Casco", absorbed: 20, passiveReduction: 10, hpLoss: 15 };
+  const render = ({ isGM = false, isOwner = false, data = received } = {}) => {
+    globalThis.game = { ...previousGame, user: { id: "u", isGM }, actors: { get: () => ({ isOwner }) } };
+    const dom = createMessageDom([8]);
+    const roll = { formula: "1d10", total: 45, terms: [{ faces: 10, results: [{ result: 8 }] }] };
+    const rollCard = assetModule.buildMtrolCardMetadata({
+      family: "damage", title: "Golpe", formula: "1d10", total: 45, received: data,
+      attributeAdjustments: [{ attribute: "fuerza", value: 13, adjusted: 19, adjustment: 6, die: 8, bonus: 5, multiplier: 1.5 }]
+    }, [roll]);
+    rendererModule.enhanceMtrolChatRollCard({ rolls: [roll], flags: { mtrol: { rollCard: structuredClone(rollCard) } } }, dom.root, { documentRef: fakeDocument });
+    return dom.content.querySelector(".mtrol-roll-card");
+  };
+  const title = options => render(options).querySelector(".mtrol-roll-card__total").attributes.get("title");
+  const expected = "Daño inicial 45 · Casco −20 · Daño restante 25 · Inquebrantable −10 · Daño recibido 15";
+  assert.equal(title({ isGM: true }), expected);
+  assert.equal(title({ isOwner: true }), expected);
+  assert.equal(title(), undefined);
+  assert.doesNotMatch(render().textContent, /Casco|Inquebrantable/);
+  assert.equal(title({ isGM: true, data: { ...received, hpLoss: 99 } }), undefined, "partes que no suman");
+  const slots = render().querySelectorAll(".mtrol-roll-card__modifier-slot").map(slot => slot.attributes.get("title"));
+  assert.ok(slots.includes("Fuerza: 8 + 5 = 13, ×1.5 = 19: +6"));
+});
+
 /** Términos como los guarda Foundry: un paréntesis lleva su propia tirada en `roll`. */
 const die = (faces, ...results) => ({ faces, results: results.map(result => ({ result, active: true })) });
 const op = operator => ({ operator });

@@ -167,6 +167,67 @@ export function expandAttributeRollFormula(formula, attributes = {}) {
   return { formula: expanded + text.slice(cursor), components };
 }
 
+const D10_POOL = /^(\d*)d10$/i;
+const FLAT_REFERENCE = /^@atributos\.([A-Za-z0-9_]+)$/;
+
+/**
+ * Fórmulas anteriores a la Forja: el atributo se tira como `1d10 + @atributos.x`.
+ * Convierte el dado y el bonificador en `@atributosTirada.x` para los atributos
+ * indicados, y así ese dado queda identificado. A cada atributo le corresponde:
+ * 1. el d10 escrito justo antes; si no hay,
+ * 2. el primer d10 libre que no esté escrito justo antes de otro atributo; si no hay,
+ * 3. el primer d10 libre (decisión de Juan para fórmulas dudosas, v1.4.8).
+ * Un dado sirve a un solo atributo y de `2d10` se toma uno. No participan los d10
+ * con nombre ni las referencias restadas, multiplicadas o dentro de otra expresión.
+ */
+export function bindLegacyAttributeDice(formula, attributes = []) {
+  const text = String(formula ?? "");
+  if (!attributes.length || !text.includes("@atributos.") || !isPlainSum(text)) return text;
+
+  // `(1d10 + @atributos.x)` equivale a los dos sumandos sueltos.
+  const terms = splitTopLevelTerms(text)?.flatMap(term => {
+    const inner = term.sign === 1 && /^\(([^()]*)\)$/.exec(term.text);
+    const parts = inner && isPlainSum(inner[1]) ? splitTopLevelTerms(inner[1]) : null;
+    return parts?.length === 2 && parts.every(part => part.sign === 1) &&
+      parts.some(part => D10_POOL.test(part.text)) && parts.some(part => FLAT_REFERENCE.test(part.text)) ? parts : [term];
+  });
+  if (!terms) return text;
+
+  const pools = [];
+  const references = [];
+  terms.forEach((term, index) => {
+    if (term.sign !== 1) return;
+    const pool = D10_POOL.exec(term.text);
+    const attribute = FLAT_REFERENCE.exec(term.text)?.[1];
+    if (pool) pools.push({ index, free: Number(pool[1] || 1), bound: [] });
+    if (attribute) references.push({ index, attribute });
+  });
+  const ownPool = reference => pools.find(pool => pool.index === reference.index - 1);
+  const reserved = new Set(references.map(ownPool).filter(Boolean));
+  const targets = references.filter(({ attribute, index }) => attributes.includes(attribute) &&
+    !text.includes(`@${REFERENCE_ROOT}.${attribute}`) &&
+    references.find(reference => reference.attribute === attribute).index === index);
+
+  const take = (target, pool) => {
+    if (!pool || target.bound || pool.free < 1) return;
+    pool.free -= 1;
+    pool.bound.push(`@${REFERENCE_ROOT}.${target.attribute}`);
+    target.bound = true;
+  };
+  for (const target of targets) take(target, ownPool(target));
+  for (const target of targets) {
+    take(target, pools.find(pool => pool.free > 0 && !reserved.has(pool)) ?? pools.find(pool => pool.free > 0));
+  }
+  if (!targets.some(target => target.bound)) return text;
+
+  return terms.flatMap((term, index) => {
+    if (targets.some(target => target.bound && target.index === index)) return [];
+    const pool = pools.find(entry => entry.index === index);
+    if (!pool?.bound.length) return [term];
+    return [...pool.bound, ...(pool.free ? [`${pool.free}d10`] : [])].map(value => ({ sign: 1, text: value }));
+  }).map(({ sign, text: value }, index) => `${index ? (sign < 0 ? " - " : " + ") : sign < 0 ? "-" : ""}${value}`).join("");
+}
+
 /** Identidad de componente de un dado, o null si es un dado común. */
 export function getDieComponentId(die) {
   const flavor = String(die?.options?.flavor ?? die?.flavor ?? "").trim();
@@ -211,7 +272,7 @@ export function resolveAttributeComponents({ components = [], identity = {}, eva
     const value = (entries[0].chainValue ?? entries[0].initial) + bonus;
     const multiplier = Object.hasOwn(multipliers, attribute) ? Number(multipliers[attribute]) : 1;
     const adjusted = multiplier === 1 ? value : floorComponentProduct(value, multiplier);
-    return Object.freeze({ componentId, attribute, ambiguous: false, value, adjusted, adjustment: adjusted - value });
+    return Object.freeze({ componentId, attribute, ambiguous: false, value, adjusted, adjustment: adjusted - value, bonus, multiplier });
   });
   return Object.freeze({
     components: Object.freeze(resolved),

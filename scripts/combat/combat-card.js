@@ -6,7 +6,19 @@ import {
   mtrolCreateRollMessage,
   mtrolPrepareChatRolls
 } from "../rolls/chat-rolls.js";
+import { describeAttributeAdjustment } from "../ui/chat-card-assets.js";
 import { logger } from "../utils/logger.js";
+
+// Daño inicial, armadura, pasiva y HP. La tarjeta lo muestra sólo al GM y al dueño del objetivo.
+function buildReceivedDamage(targetActor, resultadoDanio, initial) {
+  if (!targetActor?.uuid) return null;
+  const absorbed = Number(resultadoDanio.danioAbsorbido ?? 0);
+  const hpLoss = Number(resultadoDanio.hpPerdido ?? 0);
+  return {
+    targetActorUuid: targetActor.uuid, initial, armorName: resultadoDanio.item ?? null,
+    absorbed, passiveReduction: Number(initial) - absorbed - hpLoss, hpLoss
+  };
+}
 
 export async function crearCombatCard({
   actor,
@@ -112,6 +124,7 @@ export async function crearCombatCard({
       formula: damageRoll.formula ?? "",
       total: finalDanio,
       attributeAdjustments,
+      received: buildReceivedDamage(targetActor, resultadoDanio, finalDanio),
       icon: cardContext.icon ?? actor.img ?? ""
     },
     content: `
@@ -198,7 +211,7 @@ export async function crearCombatCard({
             .join("<br>")}<br>Total @armas: <strong>${cardContext.breakdown.weapons.total}</strong></div>` : ""}
 
           ${attributeAdjustments.length ? `<div class="mtrol-details"><strong>Pasivas sobre atributos:</strong><br>${attributeAdjustments
-            .map(entry => `${foundry.utils.escapeHTML(entry.attribute)}: ${entry.value} pasa a ${entry.adjusted}`)
+            .map(entry => foundry.utils.escapeHTML(describeAttributeAdjustment(entry)))
             .join("<br>")}</div>` : ""}
 
           ${modifierBreakdown.length ? `<div class="mtrol-details"><strong>Modifiers:</strong><br>${modifierBreakdown

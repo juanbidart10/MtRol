@@ -95,9 +95,9 @@ test("Sed de Batalla modifica sólo el aporte de Fuerza en daño de combate", ()
   assert.equal(resolveEffects(formulaContext(orc, "1d20 + @atributos.fuerza", { isCombat: false })).formulaData.atributos.fuerza, 4);
 });
 
-test("Sed de Batalla conserva fracciones y Elemental aplica fuera de Combat sólo en damage context", () => {
+test("Sed de Batalla redondea hacia abajo (regla v1.4.8) y Elemental aplica fuera de Combat sólo en damage context", () => {
   const orc = actor("orco", { fuerza: 3 });
-  assert.equal(resolveEffects(formulaContext(orc, "1d10 + @atributos.fuerza")).formulaData.atributos.fuerza, 4.5);
+  assert.equal(resolveEffects(formulaContext(orc, "1d10 + @atributos.fuerza")).formulaData.atributos.fuerza, 4);
 
   const gnome = actor("gnomo");
   const result = resolveEffects(formulaContext(gnome, "1d8 + @atributos.aura", { isCombat: false }));

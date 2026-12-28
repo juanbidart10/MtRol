@@ -219,12 +219,36 @@ function normalizeAttributeAdjustments(adjustments) {
       attribute: String(entry?.attribute ?? ""),
       value: Number(entry?.value),
       adjusted: Number(entry?.adjusted),
-      adjustment: Number(entry?.adjustment)
+      adjustment: Number(entry?.adjustment),
+      // Los mensajes anteriores a v1.4.8 no guardaron dado, bonificador ni multiplicador.
+      ...(["die", "bonus", "multiplier"].every(key => Number.isFinite(entry?.[key]))
+        ? { die: entry.die, bonus: entry.bonus, multiplier: entry.multiplier } : {})
     }))
     .filter(({ attribute, value, adjusted, adjustment }) =>
       MTROL_EFFECT_ATTRIBUTE_KEYS.includes(attribute) &&
       Number.isFinite(adjustment) && adjustment !== 0 && adjusted - value === adjustment
     );
+}
+
+/** «Fuerza: 8 + 5 = 13, ×1.5 = 19»; sin dado guardado, sólo antes y después. */
+export function describeAttributeAdjustment({ attribute, value, adjusted, die, bonus, multiplier }) {
+  const name = attribute.charAt(0).toLocaleUpperCase("es") + attribute.slice(1);
+  return multiplier === undefined
+    ? `Pasiva sobre ${attribute.toLocaleUpperCase("es")} (${value} pasa a ${adjusted})`
+    : `${name}: ${die} ${bonus < 0 ? "-" : "+"} ${Math.abs(bonus)} = ${value}, ×${multiplier} = ${adjusted}`;
+}
+
+/** Qué pasó con el daño en el objetivo. Se descarta si las partes no suman el inicial. */
+function normalizeReceivedDamage(received) {
+  if (!received?.targetActorUuid) return null;
+  const [initial, absorbed, passiveReduction, hpLoss] =
+    [received.initial, received.absorbed, received.passiveReduction, received.hpLoss].map(Number);
+  if (![initial, absorbed, passiveReduction, hpLoss].every(value => Number.isFinite(value) && value >= 0)) return null;
+  if (Math.abs(absorbed + passiveReduction + hpLoss - initial) > 1e-9) return null;
+  return {
+    targetActorUuid: String(received.targetActorUuid), initial,
+    armorName: received.armorName ? String(received.armorName) : null, absorbed, passiveReduction, hpLoss
+  };
 }
 
 export function classifyMtrolCardFamily(context = {}) {
@@ -297,6 +321,9 @@ export function buildMtrolCardMetadata(data = {}, rolls = []) {
 
   const attributeAdjustments = normalizeAttributeAdjustments(data.attributeAdjustments);
   if (attributeAdjustments.length) metadata.attributeAdjustments = attributeAdjustments;
+
+  const received = normalizeReceivedDamage(data.received);
+  if (received) metadata.received = received;
 
   return metadata;
 }
