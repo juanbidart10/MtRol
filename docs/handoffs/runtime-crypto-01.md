@@ -10,7 +10,13 @@ Base `9919296` (develop) · RED `5a3a29d` · GREEN `81c146d` · Riesgo CRÍTICO 
 ## Cambio
 - Nuevo `scripts/runtime/sha256.js`: usa Web Crypto si funciona y, si falta o falla, calcula SHA-256 en JavaScript con el mismo resultado.
 - `receipt-store.js`: `createReceiptFingerprint` lo usa. Formato `sha256:<hex>`, canonicalización y conflictos de identidad sin cambios; los receipts ya guardados siguen siendo válidos.
-- Sin cambios en la elección de autoridad, sockets, recovery ni datos.
+- Sin cambios en la elección de autoridad, sockets ni datos.
+
+## M9b — relevo mientras el GM que hereda espera su propio pedido
+- Hallado en la matriz runtime; igual en develop, sin relación con Web Crypto. GM-B pide equipar, GM-A (Primary) cae entre el slot y el flag, GM-B hereda la autoridad. Su pedido pendiente ocupaba la exclusión del Actor (hasta 30 s), la recuperación se posponía y nadie la reintentaba: slot ocupado, objeto sin equipar, receipt en `applying`.
+- `equipment-engine.js`: la exclusión distingue la espera de un pedido remoto (`remote`), que no escribe. La recuperación reutiliza ese token y reconcilia en el momento; no libera la espera. Las transiciones locales siguen excluyendo como antes y la cola del TransactionCoordinator serializa las escrituras.
+- El GM que hizo el pedido igual ve, al vencer los 30 s, el aviso de que no se confirmó, y hasta entonces no puede lanzar otro cambio de equipamiento sobre ese Actor.
+- Tests: dos casos en `tests/equipment-recovery-relay-r4.test.mjs` (mismo pedido y otro pedido sobre el mismo Actor), RED 2/2 fallan.
 
 ## Consumidores de receipt-store.js
 | Consumidor | Usa SHA-256 | Efecto antes del arreglo con Primary sin Web Crypto |
@@ -27,7 +33,7 @@ Otros usos de `crypto` en `scripts/`: sólo `randomUUID`, que tampoco existe en 
 ## Pruebas
 - `tests/runtime-crypto-01-multi-gm.test.mjs`: cada cliente con su propio motor, autoridad y Web Crypto. RED 10 de 13 fallan; GREEN 13/13. Los tres que pasaban en RED son los de Primary con Web Crypto.
 - Chromium real, mismo servidor: `http://localhost` (`subtle` presente) y `http://<ip>` (`subtle` ausente) dan la misma huella.
-- Runtime Foundry: ver resultado en el PR.
+- Runtime Foundry 14.365 sobre `68fc04d` (mundo sintético, `http://localhost` y `http://<ip LAN>` en la misma PC): RED reproducido en develop, también sin reiniciar; M1–M9, comercio, Ground y oposición sin errores de SHA-256. M9b falló por el defecto descripto arriba; su repetición con la corrección se informa en el PR. No probado: otra máquina, HTTPS, caída real de red.
 
 ## Riesgos
 - Costo del cálculo en JavaScript: 1,5 ms por 50 KB en Chromium.

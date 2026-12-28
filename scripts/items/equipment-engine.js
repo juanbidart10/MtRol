@@ -173,24 +173,33 @@ export function resetEquipmentAuthorityForTests() {
 // y desequipar. NO es una autoridad distribuida ni sobrevive a recargas: solo
 // impide que dos hojas/llamadas del mismo cliente evalúen a la vez el mismo
 // Actor. La consistencia entre clientes la da el Primary GM.
+// actorUuid → { token, remote }.
 const equipmentTransitionsInFlight = new Map();
+
+// Un pedido al Primary GM ocupa el Actor mientras espera la respuesta, pero no
+// escribe: si el Primary cae y este cliente hereda la autoridad, esa espera no
+// debe impedirle reconciliar (la cola del TransactionCoordinator serializa).
+function recoveryExclusionToken(actorUuid, transactionId) {
+  const holder = equipmentTransitionsInFlight.get(actorUuid);
+  return holder?.remote ? holder.token : `equipment-recovery:${transactionId}`;
+}
 
 function canonicalActorUuid(actor) {
   const uuid = String(actor?.uuid ?? "").trim();
   return uuid || null;
 }
 
-function acquireEquipmentExclusion(actorUuid, token) {
+function acquireEquipmentExclusion(actorUuid, token, { remote = false } = {}) {
   if (equipmentTransitionsInFlight.has(actorUuid)) {
-    return equipmentTransitionsInFlight.get(actorUuid) === token ? "reentrant" : null;
+    return equipmentTransitionsInFlight.get(actorUuid).token === token ? "reentrant" : null;
   }
-  equipmentTransitionsInFlight.set(actorUuid, token);
+  equipmentTransitionsInFlight.set(actorUuid, { token, remote });
   return "acquired";
 }
 
 function releaseEquipmentExclusion(actorUuid, token, acquisition) {
   if (acquisition !== "acquired") return;
-  if (equipmentTransitionsInFlight.get(actorUuid) === token) {
+  if (equipmentTransitionsInFlight.get(actorUuid)?.token === token) {
     equipmentTransitionsInFlight.delete(actorUuid);
   }
 }
@@ -597,7 +606,7 @@ export async function recoverEquipmentTransaction(actor, transactionId, { author
       fingerprint: receipt.fingerprint ?? null,
       authorityContext,
       authority: scope,
-      token: `equipment-recovery:${id}`,
+      token: recoveryExclusionToken(actor.uuid, id),
       metadata: { actorUuid: actor.uuid, itemId: receipt.itemId ?? null, operation: receipt.operation ?? null },
       apply: async () => {
         throw equipmentError(EQUIPMENT_REASON.RECOVERY_REQUIRED, "Receipt de equipamiento sin evidencia.", { noEffects: true });
@@ -790,7 +799,8 @@ async function requestEquipmentTransition(actor, item, operation) {
   const transactionId = String(deps.createTransactionId());
 
   // Adquirir antes de leer el estado mutable del Actor.
-  const acquisition = acquireEquipmentExclusion(actorUuid, transactionId);
+  const isPrimary = deps.authority.isPrimaryGM(user?.id);
+  const acquisition = acquireEquipmentExclusion(actorUuid, transactionId, { remote: !isPrimary });
   if (!acquisition) {
     notifyWarning(MESSAGES.inFlight);
     return false;
@@ -810,7 +820,7 @@ async function requestEquipmentTransition(actor, item, operation) {
 
     const payload = { actorUuid, itemId: item.id, operation, transactionId };
     let outcome;
-    if (deps.authority.isPrimaryGM(user?.id)) {
+    if (isPrimary) {
       outcome = await runEquipmentTransitionCommand(payload, {
         requestingUserId: user.id,
         isPrimaryGM: true
