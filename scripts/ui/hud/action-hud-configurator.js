@@ -154,7 +154,7 @@ export function createActionHudConfigurator({ controller, tooltip } = {}) {
     const list = box.querySelector("[data-library-list]");
     for (const card of box.querySelectorAll("[data-library-entry]")) {
       const { descriptor } = JSON.parse(card.dataset.hudDrag);
-      bindMtTooltip(tooltip, card, descriptor, () => findCard(card.dataset.hudDrag), { allowed: () => !view.notice });
+      bindMtTooltip(tooltip, card, descriptor, () => findCard(card.dataset.hudDrag), { allowed: () => !isAsking() });
       card.querySelector("[data-library-add]")?.addEventListener("click", event => {
         // Con teclado, el foco vuelve a la misma acción cuando el HUD se redibuja.
         if (event.detail === 0) focusDrag = card.dataset.hudDrag;
@@ -217,6 +217,11 @@ export function createActionHudConfigurator({ controller, tooltip } = {}) {
     view.notice = null;
   }
 
+  /** Hay un aviso o una pregunta a la vista: ningún tooltip debe taparlo. */
+  function isAsking() {
+    return Boolean(view.notice);
+  }
+
   /** Escape cierra primero la pregunta abierta. Devuelve true si la consumió. */
   function dismiss() {
     if (!view.notice) return false;
@@ -224,5 +229,5 @@ export function createActionHudConfigurator({ controller, tooltip } = {}) {
     return true;
   }
 
-  return Object.freeze({ bind, drop, add, dismiss, forgetBank, getView: () => ({ ...view }) });
+  return Object.freeze({ bind, drop, add, dismiss, forgetBank, isAsking, getView: () => ({ ...view }) });
 }

@@ -113,9 +113,15 @@ export const SCENES = [
     assert.equal(await tooltip.count(), 0, "el aviso corre la lista bajo el mouse quieto");
     await page.locator("[data-library-entry]").nth(1).hover();
     assert.equal(await tooltip.count(), 0, "con la pregunta abierta no aparece");
+    for (const index of [8, 9]) {
+      await page.locator(`${PANEL} [data-slot-index='${index}']`).hover();
+      assert.equal(await tooltip.count(), 0, "tampoco el de las ranuras");
+    }
     await page.locator("[data-config-dismiss]").click();
     await page.locator("[data-library-entry]").nth(1).hover();
     assert.equal(await tooltip.count(), 1, "después vuelve");
+    await page.locator(`${PANEL} [data-slot-index='0']`).hover();
+    assert.equal(await tooltip.count(), 1, "también en las ranuras");
   } },
   { id: "57-hoja-arrastrar", run: mount("mountSheet", { tab: "inventario" }), async check(page) {
     await page.locator(".mtrol-inventory-item-row[data-item-id='guantes']").dragTo(page.locator("[data-slot='brazos']"));

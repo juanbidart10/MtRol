@@ -485,7 +485,8 @@ export class MtrolActionHudApp extends ApplicationClass {
       // Mismo tooltip de solo lectura con mouse y con foco de teclado (accesibilidad). El HUD y el configurador
       // muestran las mismas ranuras: cada una se busca en su propio lugar después de un redibujado.
       const scope = inPanel ? ".mtrol-action-hud__config" : ".mtrol-astrolabio__stage";
-      bindMtTooltip(this.tooltip, slot, index, () => this.element?.querySelector?.(`${scope} [data-slot-index="${index}"]`));
+      bindMtTooltip(this.tooltip, slot, index, () => this.element?.querySelector?.(`${scope} [data-slot-index="${index}"]`),
+        { allowed: () => !(this.controller.isConfigMode() && this.configurator.isAsking()) });
       slot.addEventListener("dragstart", event => {
         if (slot.dataset.empty === "true") return;
         const bank = this.controller.getConfig().activeBank;

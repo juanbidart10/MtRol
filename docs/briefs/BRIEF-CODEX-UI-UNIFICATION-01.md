@@ -6,7 +6,7 @@ DEPENDE DE: PR #76 (hoja nueva), sin integrar. No integrar antes que #76.
 BASE_SHA: c77082b1ab8a2a65fe6645f2fba6355b0715940d (cabeza de #76)
 HEAD_SHA: el de la cabeza del PR #77
 RIESGO: MEDIO (presentación; Comercio toca su ventana y su modelo de vista)
-STATUS: automatizado y Foundry real; falta repetir ahí dos correcciones visuales (ver «Evidencia»)
+STATUS: automatizado y Foundry real (ver «Evidencia»)
 ```
 Delta propio: `git diff c77082b..HEAD`. El PR contra develop muestra también #75 y #76 hasta que se integren.
 
@@ -39,7 +39,8 @@ Delta propio: `git diff c77082b..HEAD`. El PR contra develop muestra también #7
 | PASS AUTOMATIZADO | Tooltip compacto, ampliado, bloqueado y con enfriamiento; configurador, búsqueda, banco completo; HUD al 50 %; consumible, arma, armadura, equipamiento desplegado; Comercio pendiente, confirmado, invalidado, inspección, solicitud; supervisión, historial y revisión del GM |
 | PASS AUTOMATIZADO | Agregar, reemplazar, vaciar, arrastrar, Shift, conservar campos plegados, juntar cantidades, cierre sin oyentes |
 | PASS RUNTIME (3c6450c, un GM y dos jugadores) | Hoja: cinco pestañas idénticas píxel a píxel a #76, y equipar arrastrando. HUD, configurador, objetos (sólo cambian los campos tocados), comercio (inventarios finales exactos en las tres sesiones), ventanas del GM, temas claro y oscuro |
-| FAIL corregido, falta repetir en Foundry | Un tooltip tapaba «Reemplazar» y «Cancelar» del configurador, y el diálogo de diferencia de nivel tras Shift+clic. Ahora un clic lo cierra, no reaparece bajo un mouse quieto y no se muestra mientras hay una pregunta (escena 56) |
+| PASS RUNTIME (d85d8f4) | Un tooltip tapaba «Reemplazar» y «Cancelar» del configurador, y el diálogo de diferencia de nivel tras Shift+clic. Corregido y repetido en Foundry a 1366 y 1920 |
+| Corregido después, NOT RUN en Foundry | Con la pregunta abierta, el tooltip de las ranuras 8, 9 y 0 también tapaba esos botones. Ahora ninguno se muestra mientras hay una pregunta (escena 56 en Chromium) |
 | FAIL en #76 solo (c77082b) | Equipar arrastrando no empieza. Corregido en esta rama (escena 57) |
 | NOT RUN | Pausar, Reanudar, Cancelar, Reevaluar y Exportar del GM; comercio completo a 1920×1080; Comercios en revisión en tema claro |
 
