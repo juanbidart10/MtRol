@@ -53,6 +53,7 @@ function createLayer({ missing = [], delayed = {} } = {}) {
     },
     isTeleport: action => action === "blink",
     getTicker: () => ticker,
+    getTickerPriority: () => 0,
     getFrameDistance: () => PX_PER_FRAME,
     log: { warn: (...args) => warnings.push(args) }
   });

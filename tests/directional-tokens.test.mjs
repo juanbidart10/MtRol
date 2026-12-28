@@ -464,6 +464,7 @@ test("una carpeta incompleta o con una vista repetida dice cuál es el problema"
 
 function createFolderForm({ enabled = false } = {}) {
   const fields = Object.fromEntries(Object.keys(VIEWS).map(view => [view, { value: `antes/${view}.png` }]));
+  const walkFields = {};
   const changes = [];
   const toggle = { checked: enabled, dispatchEvent: event => { changes.push(event.type); } };
   return {
@@ -472,7 +473,7 @@ function createFolderForm({ enabled = false } = {}) {
       isConnected: true,
       querySelector: selector => selector.includes("directional.enabled")
         ? toggle
-        : fields[selector.match(/views\.(\w+)"/)?.[1]] ?? null
+        : fields[selector.match(/views\.(\w+)"/)?.[1]] ?? (walkFields[selector] ??= {})
     }
   };
 }
