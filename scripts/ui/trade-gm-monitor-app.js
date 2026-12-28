@@ -13,7 +13,7 @@ export class MtrolTradeGMMonitorApp extends ApplicationClass {
   }
 
   static DEFAULT_OPTIONS = {
-    classes: ["mtrol", "mtrol-trade-gm-monitor"],
+    classes: ["mtrol", "mt-ui", "mtrol-trade-gm-monitor"],
     position: { width: 1050, height: 760 },
     window: { title: "Supervisión de Comercio", resizable: true }
   };

@@ -28,7 +28,7 @@ test("7-02 sección Mi Inventario es privada y explícita", () => { assert.match
 test("7-03 Mi Oferta contiene controles propios", () => { assert.match(template, /Mi oferta/); assert.match(template, /data-action="remove"/); });
 test("7-04 Oferta rival es solo lectura", () => { assert.match(template, /Oferta de \{\{uiState\.otherName\}\}/); assert.match(template, /solo lectura/); });
 test("7-05 equipped deshabilita añadir", () => { assert.match(template, /\{\{#unless tradeable\}\}disabled/); });
-test("7-06 cantidad parcial usa input con máximos", () => { assert.match(template, /max="\{\{availableIncludingSession\}\}"/); });
+test("7-06 cantidad parcial usa input con máximos", () => { assert.match(template, /data-role="quantity"[^>]*max="\{\{maximum\}\}"/); assert.match(template, /data-maximum="\{\{availableIncludingSession\}\}"/); });
 test("7-07 retirar está disponible sólo en oferta propia", () => { assert.equal((template.match(/data-action="remove"/g) ?? []).length, 1); });
 test("7-08 editar cantidad respeta uiState.canEdit", () => { assert.match(template, /data-action="update"[\s\S]*uiState\.canEdit/); });
 test("7-09 inspector es cerrable y read-only", () => { assert.match(template, /data-action="close-inspector"/); assert.match(template, /Solo lectura/); assert.match(appSource, /event\.key === "Escape"/); });
