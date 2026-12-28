@@ -15,8 +15,14 @@ Actualizado: 2026-12-27 (v1.4.5 PUBLICADA y cerrada) · Rama de integración: `d
 | 2026-12-26 | `develop` cb18f5a (candidato 1.4.5 c8c924b + PR #12 harness PLAT-01B; CI `npm test` success) | 3413 | 3412 | 0 | 1 |
 
 | 2026-12-26 | `develop` 9576d8c (**candidato final v1.4.5**, = árbol de `main` 578c26e; CI `npm test` success) | 3476 | 3475 | 0 | 1 |
+| 2026-12-28 | `develop` b6f2d9a (base de v1.4.6; CI `npm test` success) | 3529 | 3528 | 0 | 1 |
 
 Skip justificado: `shield-defense.test.mjs:1387` "Owner contra Owner" requiere dos sesiones Foundry reales (replicación de documentos y SocketInterface). Se cubre en validación runtime, no en node.
+
+## v1.4.6 — en preparación (2026-12-28)
+- Contenido sobre 1.4.5: #74 HUD-SIZE-01, #75 JOURNAL-01, #76 SHEET-01, #77 UI-UNIFICATION-01. Sin cambios en `scripts/runtime`, `scripts/combat`, `scripts/rolls`, `scripts/ground` ni `template.json`; en `scripts/trade` sólo el modelo de vista.
+- Publicación pedida por Dirección el 2026-12-28 **sin revisión independiente de Codex**. No declarar PASS de Codex sobre esta versión.
+- Notas: `docs/release/notas-1.4.6.md`.
 
 ## v1.4.5 — PUBLICADA (2026-12-26)
 - Release: https://github.com/juanbidart10/MtRol/releases/tag/v1.4.5 (Latest). Tag anotado `v1.4.5` sobre `main` 578c26e (merge de develop 9576d8c, PR #72). Assets: `mtrol.zip` 289.523.545 bytes, SHA-256 `abd23caaf1c22bf3e88f96568958aebe75c49216b7f2f6482c711cfd348af3be`, 554 archivos; `system.json` 1.4.5.

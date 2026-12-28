@@ -52,10 +52,11 @@ Se ejecutan dentro de las olas indicadas, sin reconstruir el proyecto ni cambiar
 | OPP-CANCEL-P2 | Cancelación fallida o sin permiso deja recibo failed con id fijo; clearPendingAction acepta una oposición resuelta (sólo por API) | P2 preexistentes (revisión de #67 R2); MASTER propone 1.4.6, decisión de Dirección pendiente |
 | GM-PANEL-VIS-01 | Con el panel del GM abierto y 4 combatientes, la lista de turnos desaparece y no se alcanzan los controles de abajo | Visto en Foundry, parece previo a #68, sin comparar con develop |
 
-## v1.4.6 — Renovación de interfaz (no iniciada; v1.4.5 publicada el 2026-12-26)
+## v1.4.6 — Renovación de interfaz (alcance de la release: #74, #75, #76 y #77)
 - HUD reajustable del 50 % al 130 %, con control manual de tamaño, vista previa y restablecimiento. **Integrado en `develop`** (HUD-SIZE-01, #74, adelantado por pedido de Dirección): control en el panel de ajustes del HUD, guardado por usuario y personaje.
-- **JOURNAL-01**, Diario del Personaje: abre desde la ficha el JournalEntry nativo vinculado al Actor (`flags.mtrol.characterJournalId`), con tema de papiro sólo en esa ventana. **En curso** (PR en borrador, sin integrar). Pendiente de la ficha nueva: mover `data-mtrol-open-journal` a su libro y quitar el botón provisorio.
-- Rediseño integral de la interfaz interna.
+- **JOURNAL-01**, Diario del Personaje: abre desde la ficha el JournalEntry nativo vinculado al Actor (`flags.mtrol.characterJournalId`), con tema de papiro sólo en esa ventana. **Integrado en `develop`** (#75, dentro de #76); el libro de la ficha nueva ya lo abre.
+- **SHEET-01** (#76, ficha de cinco pestañas) y **UI-UNIFICATION-01** (#77, tooltip, configurador del HUD, objetos y comercio). **Integrados en `develop`**. El resto de la lista no entra en la 1.4.6.
+- Rediseño integral de la interfaz interna (lo restante).
 - Traducción completa al español.
 - Unificación de la identidad visual MT.
 - Simplificación de las herramientas del GM.
