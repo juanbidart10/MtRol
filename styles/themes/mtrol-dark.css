@@ -35,9 +35,9 @@
    INPUTS
 ========================= */
 
-.mtrol input,
-.mtrol select,
-.mtrol textarea {
+.mtrol input:where(:not(.mt-ui *)),
+.mtrol select:where(:not(.mt-ui *)),
+.mtrol textarea:where(:not(.mt-ui *)) {
 
   background:
     rgba(8,8,8,.95);

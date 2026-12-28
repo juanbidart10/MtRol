@@ -1,5 +1,5 @@
-/* Piezas compartidas de la hoja de personaje: marcos, botones, pestañas, barras y casilleros. */
-.mtrol-personaje {
+/* Piezas compartidas por la hoja de personaje y las interfaces .mt-ui: marcos, botones, pestañas, barras y casilleros. */
+:is(.mtrol-personaje,.mt-ui) {
   /* ---------- Marcos ---------- */
   .mt-marco{position:relative;isolation:isolate;--e:36px;--n:36;--m:5px;--img:url("../../assets/ui/hoja/marcos/mt-frame-panel.svg")}
   .mt-marco::before,.mt-marco::after{content:"";position:absolute;pointer-events:none}

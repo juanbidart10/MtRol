@@ -251,7 +251,8 @@ test("the sheet stylesheets are scoped, tokenized and loaded after the shared on
     .match(/^[^\s@}][^{]*(?=\{)/gm)
     .map(selector => selector.trim());
   assert.ok(topLevel.length >= 3);
-  for (const selector of topLevel) assert.match(selector, /^\.mtrol-(?:personaje|item-drag-preview)\b/, selector);
+  // Materiales y piezas se comparten con las interfaces de la biblioteca (.mt-ui); nada queda sin raíz.
+  for (const selector of topLevel) assert.match(selector, /^(?:\.mtrol-(?:personaje|item-drag-preview)\b|:is\(\.mtrol-personaje,\.mt-ui\)$)/, selector);
 
   const position = name => entryStyle.indexOf(`sheets/${name}.css`);
   assert.ok(position("hoja-base") > 0);

@@ -2,7 +2,7 @@
    MTROL - BUTTONS
 ========================================================= */
 
-.mtrol button,
+.mtrol button:where(:not(.mt-ui *)),
 .mtrol .button,
 .mtrol .item-create-objeto {
   font-family: var(--mtrol-font-title);
@@ -30,7 +30,7 @@
     background 0.15s ease;
 }
 
-.mtrol button:hover,
+.mtrol button:where(:not(.mt-ui *)):hover,
 .mtrol .button:hover,
 .mtrol .item-create-objeto:hover {
   color: var(--mtrol-white);
@@ -42,7 +42,7 @@
   box-shadow: var(--mtrol-shadow-soft);
 }
 
-.mtrol button:active,
+.mtrol button:where(:not(.mt-ui *)):active,
 .mtrol .button:active {
   transform: translateY(1px);
 }

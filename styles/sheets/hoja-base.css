@@ -1,5 +1,5 @@
 /* Materiales, tipografía, ventana y base de la hoja de personaje (recursos aprobados MT-SHEET-MASTER, en assets/ui/hoja).
-   Todo vive bajo .mtrol-personaje: no alcanza a otras ventanas. Los archivos viajan con el sistema, no se pide nada a internet. */
+   Alcance: la hoja (.mtrol-personaje) y las interfaces que se declaran parte de la biblioteca con .mt-ui; ninguna otra ventana. Los archivos viajan con el sistema, no se pide nada a internet. */
 
 /* PT Serif (ParaType, licencia SIL OFL 1.1: assets/ui/hoja/tipografias/PT-Serif-OFL.txt) */
 @font-face{font-family:'MT Serif';font-style:normal;font-weight:400;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-400.woff2) format('woff2');unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+301, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
@@ -11,7 +11,7 @@
 @font-face{font-family:'MT Serif';font-style:italic;font-weight:700;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-700-italica.woff2) format('woff2');unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+301, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
 @font-face{font-family:'MT Serif';font-style:italic;font-weight:700;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-700-italica-ext.woff2) format('woff2');unicode-range:U+20, U+A0, U+100-109, U+10C-113, U+116-11F, U+122-127, U+12A-12B, U+12E-130, U+134-137, U+139-13E, U+141-148, U+14C-14D, U+150-151, U+154-165, U+16A-173, U+178-17F, U+192, U+1F4-1F5, U+218-21B, U+237, U+2BC, U+2C7, U+2DD, U+301, U+1E30-1E31, U+1E3E-1E3F, U+1E54-1E55, U+1E9E, U+2020, U+20B4, U+20B6-20B7, U+20B9-20C4, U+2113, U+2C67-2C68}
 
-.mtrol-personaje {
+:is(.mtrol-personaje,.mt-ui) {
   /* Texturas a escala 1:1; el color es el que se ve mientras carga la imagen. */
   --mt-texture-granite:url("../../assets/ui/hoja/texturas/mt-bg-granite-dark.webp");
   --mt-granite-size:2048px;
@@ -63,6 +63,8 @@
   /* ---------- Base de la hoja: neutraliza los estilos genéricos de formularios de Foundry ---------- */
   .mt-escala{box-sizing:border-box;height:100%;margin:0;padding:0;display:flex;flex-direction:column;position:relative;color:var(--mt-tinta-texto);color-scheme:dark}
   .mt-escala :where(h2,h3,h4,p,small,b,strong,label,span,header,footer,section,article,aside,nav,figure,dl,dt,dd,ul,li,table,thead,tbody,tr,th,td,details,summary,hr,select){all:revert}
+  /* El reinicio también borra lo que el navegador aplica por draggable="true": sin esto, arrastrar selecciona texto. */
+  .mt-escala :where([draggable=true]){-webkit-user-drag:element;user-select:none}
   .mt-escala :where(a,button,input:not([type=checkbox])){all:unset}
   .mt-escala :where(select){appearance:none;min-width:0;margin:0;padding:0;border:0;border-radius:0;outline:0;background:none;color:inherit;font:inherit}
   .mt-escala :where(img){max-width:none;border:0;border-radius:0;background:none}
@@ -71,6 +73,10 @@
   .mt-escala :where(select,button,a){cursor:pointer}
   .mt-escala [hidden]{display:none!important}
 
+}
+
+/* ---------- Sólo la hoja: escala por ancho de ventana y pestañas ---------- */
+.mtrol-personaje {
   @container mt-ventana (min-width:1500px){.window-header,.mt-escala{zoom:1.1}}
   @container mt-ventana (max-width:1290px){.window-header,.mt-escala{zoom:.92}}
   @container mt-ventana (max-width:1190px){.window-header,.mt-escala{zoom:.85}}
