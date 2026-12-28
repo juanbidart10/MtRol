@@ -53,6 +53,7 @@ import {
   tokenDocument
 } from "./follow-up-policy.js";
 
+import { representsActor } from "../actors/actor-identity.js";
 import { logger } from "../utils/logger.js";
 import {
   authoritativeWrite,
@@ -157,10 +158,9 @@ export function getTurnContext(combat = game.combat) {
 export function getCombatantForActor(actor, combat = game.combat) {
   if (!actor || !activeCombat(combat)) return null;
   const current = combat.combatant;
-  if (current?.actor?.uuid === actor.uuid || current?.actor?.id === actor.id) return current;
-  return Array.from(combat.combatants ?? combat.turns ?? []).find(combatant =>
-    combatant?.actor?.uuid === actor.uuid || combatant?.actor?.id === actor.id
-  ) ?? null;
+  const combatants = [current, ...Array.from(combat.combatants ?? combat.turns ?? [])].filter(Boolean);
+  return combatants.find(combatant => actor.uuid && combatant.actor?.uuid === actor.uuid) ??
+    combatants.find(combatant => representsActor(actor, combatant.actor)) ?? null;
 }
 
 function getCombatantForToken(tokenDocument, combat = game.combat) {
@@ -448,7 +448,7 @@ export function getPrepareGuard(actor, userId = game.user?.id) {
   if (!userOwnsActor(actor, userId)) {
     return { allowed: false, reason: "El usuario no controla al Actor." };
   }
-  if (context.actor?.uuid !== actor?.uuid && context.actor?.id !== actor?.id) {
+  if (!representsActor(actor, context.actor)) {
     return { allowed: false, reason: "No es el turno de este personaje." };
   }
   const state = getCombatantTurnState(context.combatant);
@@ -712,7 +712,7 @@ export function getActionGuard(actor, item = null, {
   if (!context.combat && unavailableUse) return unavailableUse;
   if (!context.combat) return { allowed: true, kind, reason: null, reactive: false };
 
-  const isActiveActor = context.actor?.uuid === actor?.uuid || context.actor?.id === actor?.id;
+  const isActiveActor = representsActor(actor, context.actor);
   const opposition = isActiveActor ? null : getReactiveOpposition(actor);
   const reactive = Boolean(opposition);
 
@@ -1015,7 +1015,7 @@ async function completeResolvedTurnActionAuthoritative({
   const actor = await resolveActorByUuid(actorUuid);
   if (!actor || !userOwnsActor(actor, requestingUserId)) throw new Error("El usuario no controla al Actor.");
   const context = getTurnContext(combat);
-  if (context.actor?.uuid !== actor.uuid && context.actor?.id !== actor.id) {
+  if (!representsActor(actor, context.actor)) {
     return { advanced: false, duplicate: true, reason: "turn-already-changed" };
   }
   const state = getCombatantTurnState(context.combatant);

@@ -167,6 +167,53 @@ export function expandAttributeRollFormula(formula, attributes = {}) {
   return { formula: expanded + text.slice(cursor), components };
 }
 
+const BARE_D10 = /^1?d10$/i;
+const FLAT_REFERENCE = /^@atributos\.([A-Za-z0-9_]+)$/;
+const FLAT_REFERENCES = /@atributos\.[A-Za-z0-9_]+/g;
+
+/**
+ * Fórmulas anteriores a la Forja: el atributo se tira como `1d10 + @atributos.x`.
+ * Convierte ese par en `@atributosTirada.x` para los atributos indicados, y así
+ * su dado queda identificado. Un d10 se asigna sólo si no hay duda:
+ * - hay un único d10 suelto y una única referencia a un atributo; o
+ * - cada referencia tiene su propio d10 escrito justo antes.
+ * En cualquier otro caso devuelve la fórmula sin cambios: no se adivina.
+ */
+export function bindLegacyAttributeDice(formula, attributes = []) {
+  const text = String(formula ?? "");
+  const flat = text.match(FLAT_REFERENCES) ?? [];
+  if (!flat.length || !attributes.length || !isPlainSum(text)) return text;
+
+  // `(1d10 + @atributos.x)` equivale a los dos sumandos sueltos.
+  const terms = splitTopLevelTerms(text)?.flatMap(term => {
+    const inner = term.sign === 1 && /^\(([^()]*)\)$/.exec(term.text);
+    const parts = inner && isPlainSum(inner[1]) ? splitTopLevelTerms(inner[1]) : null;
+    return parts?.length === 2 && parts.every(part => part.sign === 1) &&
+      parts.some(part => BARE_D10.test(part.text)) && parts.some(part => FLAT_REFERENCE.test(part.text)) ? parts : [term];
+  });
+  if (!terms) return text;
+
+  const attributeAt = index => terms[index]?.sign === 1 ? FLAT_REFERENCE.exec(terms[index].text)?.[1] ?? null : null;
+  const isDie = index => terms[index]?.sign === 1 && BARE_D10.test(terms[index].text);
+  const references = terms.map((_term, index) => index).filter(index => attributeAt(index));
+  const dice = terms.map((_term, index) => index).filter(isDie);
+  // Una referencia multiplicada, restada o dentro de otra expresión no es un sumando identificable.
+  if (references.length !== flat.length || new Set(flat).size !== flat.length) return text;
+
+  const pairs = dice.length === 1 && references.length === 1
+    ? [[dice[0], references[0]]]
+    : references.every(index => isDie(index - 1)) ? references.map(index => [index - 1, index]) : [];
+  for (const [die, reference] of pairs) {
+    const attribute = attributeAt(reference);
+    if (!attributes.includes(attribute) || text.includes(`@${REFERENCE_ROOT}.${attribute}`)) continue;
+    terms[die] = { sign: 1, text: `@${REFERENCE_ROOT}.${attribute}` };
+    terms[reference] = null;
+  }
+  if (!terms.includes(null)) return text;
+  return terms.filter(Boolean)
+    .map(({ sign, text: value }, index) => `${index ? (sign < 0 ? " - " : " + ") : sign < 0 ? "-" : ""}${value}`).join("");
+}
+
 /** Identidad de componente de un dado, o null si es un dado común. */
 export function getDieComponentId(die) {
   const flavor = String(die?.options?.flavor ?? die?.flavor ?? "").trim();
@@ -211,7 +258,7 @@ export function resolveAttributeComponents({ components = [], identity = {}, eva
     const value = (entries[0].chainValue ?? entries[0].initial) + bonus;
     const multiplier = Object.hasOwn(multipliers, attribute) ? Number(multipliers[attribute]) : 1;
     const adjusted = multiplier === 1 ? value : floorComponentProduct(value, multiplier);
-    return Object.freeze({ componentId, attribute, ambiguous: false, value, adjusted, adjustment: adjusted - value });
+    return Object.freeze({ componentId, attribute, ambiguous: false, value, adjusted, adjustment: adjusted - value, bonus, multiplier });
   });
   return Object.freeze({
     components: Object.freeze(resolved),

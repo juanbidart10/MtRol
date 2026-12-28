@@ -371,12 +371,12 @@ export function resolveAuthorizedDamageMitigation({
   combatId = null,
   mitigationPolicy = "standard"
 } = {}) {
-  const turnContext = getTurnContext();
-  const targetCombatant = getCombatantForActor(targetActor, turnContext.combat);
+  // El combate es el de la acción, no el que el GM tenga a la vista.
+  const turnContext = getTurnContext(combatId ? game.combats?.get?.(combatId) ?? game.combat : game.combat);
   const isCombat = Boolean(
-    targetCombatant &&
     turnContext.combatId &&
-    (!combatId || combatId === turnContext.combatId)
+    (!combatId || combatId === turnContext.combatId) &&
+    getCombatantForActor(targetActor, turnContext.combat)
   );
   const context = createEffectContext({
     phase: MTROL_EFFECT_PHASES.DAMAGE_MITIGATION,

@@ -1,3 +1,4 @@
+import { isPendingActionTarget } from "../actors/actor-identity.js";
 import {
   getEquippedShields
 } from "./equipment-engine.js";
@@ -80,10 +81,7 @@ export async function applyShieldWear({
     throw new Error("No se encontró el actor defensor para aplicar desgaste.");
   }
 
-  if (
-    pendingAction.targetActorId !== defenderActor.id &&
-    pendingAction.targetActorUuid !== defenderActor.uuid
-  ) {
+  if (!isPendingActionTarget(pendingAction, defenderActor)) {
     throw new Error("El actor defensor no coincide con la acción pendiente.");
   }
 

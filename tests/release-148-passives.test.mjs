@@ -121,7 +121,6 @@ test("el desglose guarda dado, bonificador y multiplicador, y la tarjeta los mue
   const message = state.messages.findLast(entry => entry.flags?.mtrol?.damageTransactionId);
   assert.deepEqual(message.flags.mtrol.rollCard.attributeAdjustments, expected);
   assert.match(message.content, /fuerza: 8 \+ 5 = 13, ×1\.5 = 19/i);
-  assert.equal(state.messages.filter(entry => entry.flags?.mtrol?.damageTransactionId).length >= 1, true);
 });
 
 test("propiedad: para todo dado y bonificador ordinario, sólo el atributo se multiplica y se redondea hacia abajo", async t => {
@@ -140,6 +139,21 @@ test("propiedad: para todo dado y bonificador ordinario, sólo el atributo se mu
       assert.ok(Number.isInteger(component.adjusted) && component.adjusted >= component.value);
     }
   }
+});
+
+test("reconocimiento del dado del atributo en fórmulas anteriores", () => {
+  const { bindLegacyAttributeDice: bind } = attributeFormula;
+  for (const [formula, expected, attributes = ["fuerza"]] of [
+    ["1d10 + @atributos.fuerza", "@atributosTirada.fuerza"], ["d10+@atributos.fuerza", "@atributosTirada.fuerza"], ["1D10 + @atributos.fuerza - 2", "@atributosTirada.fuerza - 2"],
+    ["(1d10 + @atributos.fuerza) + @armas", "@atributosTirada.fuerza + @armas"], ["-2 + 1d10 + 1d6 + @atributos.fuerza", "-2 + @atributosTirada.fuerza + 1d6"],
+    ["1d10 + @atributos.fuerza + 1d10 + @atributos.aura", "@atributosTirada.fuerza + 1d10 + @atributos.aura"],
+    ["1d10 + @atributos.fuerza + 1d10 + @atributos.aura", "@atributosTirada.fuerza + @atributosTirada.aura", ["fuerza", "aura"]],
+    ["1d10 + @atributos.fuerza + @atributosTirada.aura", "@atributosTirada.fuerza + @atributosTirada.aura"]
+  ]) assert.equal(bind(formula, attributes), expected, formula);
+  for (const formula of ["", "1d10", "2d10 + @atributos.fuerza", "1d10[Espada] + @atributos.fuerza", "1d10 - @atributos.fuerza", "-1d10 + @atributos.fuerza", "1d10 + 2 * @atributos.fuerza",
+    "1d10 + @atributos.fuerza + @atributos.aura", "1d10 + @atributos.fuerza + @atributos.fuerza", "1d10 + @atributos.fuerza + @atributosTirada.fuerza", "1d10 + 5 + max(@atributos.fuerza, 3)",
+    "1d10 + @atributos.aura", "1d10 + @atributos.fuerza > 5", "1d10 + (@atributos.fuerza"]) assert.equal(bind(formula, ["fuerza"]), formula, formula);
+  assert.equal(bind("1d10 + @atributos.fuerza", []), "1d10 + @atributos.fuerza");
 });
 
 // ------------------------------------------------------------------ Inquebrantable
@@ -213,7 +227,7 @@ test("Inquebrantable: un ataque con dos armas es una sola instancia de daño", a
   await strike(f, [8], { location: 1 });
   assert.deepEqual([f.total, f.dealt], [45, 15]);
   const { received } = state.messages.findLast(entry => entry.flags?.mtrol?.damageTransactionId).flags.mtrol.rollCard;
-  assert.deepEqual(received, { targetActorUuid: f.defender.uuid, initial: 45, armorName: f.defender.id && `cabeza-${f.defender.id}`, absorbed: 20, passiveReduction: 10, hpLoss: 15 });
+  assert.deepEqual(received, { targetActorUuid: f.defender.uuid, initial: 45, armorName: `cabeza-${f.defender.id}`, absorbed: 20, passiveReduction: 10, hpLoss: 15 });
 });
 
 test("Inquebrantable: token no vinculado usa su propia Resistencia y su propio HP", async t => {

@@ -1,4 +1,5 @@
 import {
+  bindLegacyAttributeDice,
   expandAttributeRollFormula,
   resolveAttributeComponents,
   verifyAttributeComponents
@@ -74,7 +75,8 @@ import { createEffectContext } from "../effects/effect-context.js";
 import { resolveEffects } from "../effects/effect-resolver.js";
 import {
   MTROL_EFFECT_ATTRIBUTE_KEYS,
-  MTROL_EFFECT_PHASES
+  MTROL_EFFECT_PHASES,
+  MTROL_EFFECT_TYPES
 } from "../effects/effect-types.js";
 import {
   appendModifiersToFormula,
@@ -660,7 +662,7 @@ export function prepareDamageFormulaContext({
     : MTROL_EFFECT_ATTRIBUTE_KEYS.includes(damage.item?.system?.damageSourceAttribute)
       ? damage.item.system.damageSourceAttribute
       : null;
-  const context = createEffectContext({
+  const contextFor = currentFormula => createEffectContext({
     phase: MTROL_EFFECT_PHASES.DAMAGE_FORMULA_BUILD,
     sourceActor: actor,
     targetActor,
@@ -669,15 +671,25 @@ export function prepareDamageFormulaContext({
     actionDomain: damage.actionDomain ?? damage.damageDomain ?? null,
     damageType: damage.damageType ?? null,
     damageSourceAttribute,
-    formula: effectiveFormula,
+    formula: currentFormula,
     formulaData: rollData,
     isCombat: Boolean(combatId),
     combatId,
     metadata: { sourceItemUuid: damage.item?.uuid ?? damage.competenciaUuid ?? null }
   });
-  const resolution = resolveEffects(context);
+  const context = contextFor(effectiveFormula);
+  let resolution = resolveEffects(context);
+  // v1.4.8: en una fórmula anterior la pasiva alcanza el resultado completo del
+  // atributo, dado incluido. Se identifica ese dado y se resuelve con él.
+  const multiplied = resolution.appliedEffects
+    .filter(effect => effect.effectType === MTROL_EFFECT_TYPES.ATTRIBUTE_DAMAGE_MULTIPLIER)
+    .map(effect => effect.attribute);
+  const boundFormula = bindLegacyAttributeDice(validation.formula, multiplied);
+  const resolvedFormula = boundFormula === validation.formula
+    ? effectiveFormula : appendModifiersToFormula(boundFormula, modifiers);
+  if (resolvedFormula !== effectiveFormula) resolution = resolveEffects(contextFor(resolvedFormula));
   // La fórmula que se tira lleva cada dado de atributo etiquetado (§10.2).
-  const { formula: rollFormula, components } = expandAttributeRollFormula(effectiveFormula, actor?.system?.atributos);
+  const { formula: rollFormula, components } = expandAttributeRollFormula(resolvedFormula, actor?.system?.atributos);
   return {
     context,
     rollFormula,
@@ -731,7 +743,8 @@ function resolveDamageComponents({ formulaEffects, identity, evaluation, actor, 
     ui.notifications?.warn?.(`${actor.name}: no se pudo identificar el dado de ${attribute}. El daño se aplica sin multiplicar ese atributo.`);
   }
   const adjusted = outcome.components.filter(component => component.adjustment !== 0)
-    .map(({ attribute, value, adjusted, adjustment }) => ({ attribute, value, adjusted, adjustment }));
+    .map(({ attribute, value, adjusted, adjustment, bonus, multiplier }) =>
+      ({ attribute, value, adjusted, adjustment, die: value - bonus, bonus, multiplier }));
   if (adjusted.length) formulaEffects.breakdown.attributeAdjustments = adjusted;
   return outcome.adjustment;
 }

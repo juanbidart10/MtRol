@@ -109,9 +109,10 @@ test("HUD: Fin de turno no se ofrece desde otro token del mismo actor", async ()
   const [active, sibling] = [synthetic("a"), synthetic("b")];
   const engine = { getTurnContext: () => ({ combat: {}, combatId: "c", actor: active }), endTurn: async () => { calls.push("end"); return true; } };
   const service = createActionHudService({ engine, user: users.gm });
-  const slot = { type: "utility", ref: "endTurn" };
+  const slot = { kind: "utility", utility: "end-turn" };
   assert.equal(Boolean(await service.activate(sibling, slot)), false);
   assert.deepEqual(calls, []);
+  assert.equal(await service.activate(active, slot), true, "el token activo sí puede");
 });
 
 test("recibos: la consulta de un token no vinculado lee su actor, no el base", t => {
