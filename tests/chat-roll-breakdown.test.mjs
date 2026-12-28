@@ -612,7 +612,7 @@ test("system.json conserva la versión declarada de release", async () => {
     )
   );
 
-  assert.equal(system.version, "1.4.6");
+  assert.equal(system.version, "1.4.7");
 });
 
 test.after(() => {
