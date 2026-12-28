@@ -59,7 +59,7 @@ const METHOD_BY_CATEGORY = Object.freeze({
   consumable: "_onUseConsumable",
   attribute: "_onRollAtributo"
 });
-// Categorías que en la hoja están dentro de un control `.mtrol-dharma-action` (botón Quemar/Gastar Dharma).
+// Categorías que en la hoja están dentro de un control `.mtrol-dharma-action` (botón Quemar Dharma).
 // Los slots de Habilidad Especial y los consumibles no tienen ese control en la hoja.
 const DHARMA_CATEGORIES = Object.freeze(["attack", "spell", "competency", "attribute"]);
 const PALETTE_ORDER = Object.freeze(["attack", "special", "spell", "competency", "consumable", "attribute", "utility"]);

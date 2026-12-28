@@ -35,6 +35,7 @@ import { actorRuntimeRepository } from "../runtime/runtime-foundation.js";
 import { logger } from "../utils/logger.js";
 import { registerGroundCanvasHooks } from "../ground/ground-canvas-renderer.js";
 import { registerGroundDropAdapterHooks } from "../ground/ground-drop-adapter.js";
+import { registerCharacterJournalHooks } from "../ui/character-journal.js";
 
 let actorRuntimeCacheHooksRegistered = false;
 
@@ -72,6 +73,7 @@ export function registerHooks() {
   registerMtrolSequencerHooks();
   registerMtrolAmbientFxHooks();
   registerTradeLifecycleHooks();
+  registerCharacterJournalHooks();
   registerMtrolTurnHooks();
   installSpecialAbilityAuthorityHooks();
   installMtrolInitiativeAdapter();

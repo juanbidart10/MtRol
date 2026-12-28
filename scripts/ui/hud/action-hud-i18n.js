@@ -14,7 +14,7 @@ export const ACTION_HUD_I18N_FALLBACK = Object.freeze({
   "MTROL.ActionHud.Utility.PrepareTurn.Label": "Preparar",
   "MTROL.ActionHud.Utility.PrepareTurn.Description": "Pasa a En preparación. Misma acción que el botón Preparar de la hoja.",
   "MTROL.ActionHud.Utility.BurnDharma.Label": "Quemar Dharma",
-  "MTROL.ActionHud.Utility.BurnDharma.Description": "Arma Dharma para la siguiente acción: abre el mismo selector de dados que «Quemar/Gastar Dharma» de la hoja y luego ejecuta la acción.",
+  "MTROL.ActionHud.Utility.BurnDharma.Description": "Arma Dharma para la siguiente acción: abre el mismo selector de dados que «Quemar Dharma» de la hoja y luego ejecuta la acción.",
   "MTROL.ActionHud.Utility.EndTurn.Label": "Finalizar turno",
   "MTROL.ActionHud.Utility.EndTurn.Description": "Finaliza el turno activo de este personaje. Mismo punto de entrada que el botón «Finalizar turno» del tracker de combate.",
   "MTROL.ActionHud.Slot.Missing": "Acción no encontrada",

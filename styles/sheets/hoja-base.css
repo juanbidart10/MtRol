@@ -1,0 +1,88 @@
+/* Materiales, tipografía, ventana y base de la hoja de personaje (recursos aprobados MT-SHEET-MASTER, en assets/ui/hoja).
+   Todo vive bajo .mtrol-personaje: no alcanza a otras ventanas. Los archivos viajan con el sistema, no se pide nada a internet. */
+
+/* PT Serif (ParaType, licencia SIL OFL 1.1: assets/ui/hoja/tipografias/PT-Serif-OFL.txt) */
+@font-face{font-family:'MT Serif';font-style:normal;font-weight:400;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-400.woff2) format('woff2');unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+301, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
+@font-face{font-family:'MT Serif';font-style:normal;font-weight:400;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-400-ext.woff2) format('woff2');unicode-range:U+20, U+A0, U+100-109, U+10C-113, U+116-11F, U+122-127, U+12A-12B, U+12E-130, U+134-137, U+139-13E, U+141-148, U+14C-14D, U+150-151, U+154-165, U+16A-173, U+178-17F, U+192, U+1F4-1F5, U+218-21B, U+237, U+2BC, U+2C7, U+2DD, U+301, U+1E30-1E31, U+1E3E-1E3F, U+1E54-1E55, U+1E9E, U+2020, U+20B4, U+20B6-20B7, U+20B9-20C4, U+2113, U+2C67-2C68}
+@font-face{font-family:'MT Serif';font-style:italic;font-weight:400;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-400-italica.woff2) format('woff2');unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+301, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
+@font-face{font-family:'MT Serif';font-style:italic;font-weight:400;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-400-italica-ext.woff2) format('woff2');unicode-range:U+20, U+A0, U+100-109, U+10C-113, U+116-11F, U+122-127, U+12A-12B, U+12E-130, U+134-137, U+139-13E, U+141-148, U+14C-14D, U+150-151, U+154-165, U+16A-173, U+178-17F, U+192, U+1F4-1F5, U+218-21B, U+237, U+2BC, U+2C7, U+2DD, U+301, U+1E30-1E31, U+1E3E-1E3F, U+1E54-1E55, U+1E9E, U+2020, U+20B4, U+20B6-20B7, U+20B9-20C4, U+2113, U+2C67-2C68}
+@font-face{font-family:'MT Serif';font-style:normal;font-weight:700;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-700.woff2) format('woff2');unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+301, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
+@font-face{font-family:'MT Serif';font-style:normal;font-weight:700;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-700-ext.woff2) format('woff2');unicode-range:U+20, U+A0, U+100-109, U+10C-113, U+116-11F, U+122-127, U+12A-12B, U+12E-130, U+134-137, U+139-13E, U+141-148, U+14C-14D, U+150-151, U+154-165, U+16A-173, U+178-17F, U+192, U+1F4-1F5, U+218-21B, U+237, U+2BC, U+2C7, U+2DD, U+301, U+1E30-1E31, U+1E3E-1E3F, U+1E54-1E55, U+1E9E, U+2020, U+20B4, U+20B6-20B7, U+20B9-20C4, U+2113, U+2C67-2C68}
+@font-face{font-family:'MT Serif';font-style:italic;font-weight:700;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-700-italica.woff2) format('woff2');unicode-range:U+20-7E, U+A0-FF, U+131, U+152-153, U+2BC, U+2C6, U+2DA, U+2DC, U+301, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215}
+@font-face{font-family:'MT Serif';font-style:italic;font-weight:700;font-display:swap;src:url(../../assets/ui/hoja/tipografias/mt-pt-serif-700-italica-ext.woff2) format('woff2');unicode-range:U+20, U+A0, U+100-109, U+10C-113, U+116-11F, U+122-127, U+12A-12B, U+12E-130, U+134-137, U+139-13E, U+141-148, U+14C-14D, U+150-151, U+154-165, U+16A-173, U+178-17F, U+192, U+1F4-1F5, U+218-21B, U+237, U+2BC, U+2C7, U+2DD, U+301, U+1E30-1E31, U+1E3E-1E3F, U+1E54-1E55, U+1E9E, U+2020, U+20B4, U+20B6-20B7, U+20B9-20C4, U+2113, U+2C67-2C68}
+
+.mtrol-personaje {
+  /* Texturas a escala 1:1; el color es el que se ve mientras carga la imagen. */
+  --mt-texture-granite:url("../../assets/ui/hoja/texturas/mt-bg-granite-dark.webp");
+  --mt-granite-size:2048px;
+  --mt-granite-color:#121112;
+  --mt-texture-panel:url("../../assets/ui/hoja/texturas/mt-bg-panel-granite.webp");
+  --mt-panel-size:1024px;
+  --mt-panel-color:#151515;
+  --mt-texture-burgundy:url("../../assets/ui/hoja/texturas/mt-texture-burgundy.webp");
+  --mt-burgundy-size:1024px;
+  --mt-burgundy-color:#471010;
+  --mt-texture-gold:url("../../assets/ui/hoja/texturas/mt-texture-antique-gold.webp");
+  --mt-gold-size:1024px;
+  --mt-gold-color:#B8894A;
+
+  --mt-fuente:"MT Serif","PT Serif",Georgia,serif;
+  --mt-tinta-titulo:#EBCB87;
+  --mt-tinta-texto:#EFE7D6;
+  --mt-tinta-valor:#F2CC86;
+
+  /* ---------- Ventana ---------- */
+  &.window-app {
+    container:mt-ventana/inline-size;
+    min-width:0;
+    padding:0;
+    overflow:hidden;
+    color:var(--mt-tinta-texto);
+    border:1px solid #4D4336;
+    border-radius:5px;
+    box-shadow:0 10px 34px rgb(0 0 0/.55);
+    background:var(--mt-granite-color) var(--mt-texture-granite) 0 0/var(--mt-granite-size);
+  }
+  .window-header {
+    box-sizing:border-box;flex:none;height:43px;margin:0;padding:0 15px 0 20px;display:flex;flex-wrap:nowrap;align-items:center;gap:15px;overflow:hidden;
+    border:0;border-bottom:2px solid #B98C48;background:none;color:var(--mt-tinta-titulo);font:400 21px/1 var(--mt-fuente);text-shadow:none;
+    .window-title{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;font:inherit;color:inherit;text-shadow:none;letter-spacing:0;text-transform:none}
+    .document-id-link{margin-left:15px;font-size:20px;color:#D9AE62;opacity:1}
+    .header-button{flex:none;display:flex;align-items:center;gap:8px;margin:0;padding:5px 4px;font-size:19px;color:var(--mt-tinta-texto);text-shadow:none}
+    .header-button>i{margin:0;font-size:19px;color:#D9AE62}
+    .header-button:hover{color:#FFE3A2;text-shadow:none}
+    .header-button.close>i::before{content:"";display:block;width:24px;height:24px;background:url("../../assets/ui/hoja/iconos/mt-ico-cerrar.svg") center/contain no-repeat}
+    :focus-visible{outline:1.5px solid #E6DFD0}
+  }
+  .window-content{position:relative;flex:1;min-height:0;margin:0;padding:0;overflow:hidden;color:inherit;background:none;font:400 16px/1.3 var(--mt-fuente)}
+  .window-content::before,.window-content::after{content:none}
+  .window-resizable-handle{display:none}
+  .mtrol-custom-resize-handle{position:absolute;right:3px;bottom:3px;width:18px;height:18px;z-index:5;cursor:nwse-resize;background:linear-gradient(135deg,transparent 0 42%,#B98C48 42% 50%,transparent 50% 62%,#8E6A35 62% 70%,transparent 70%)}
+  &.minimized .header-button:not(.close){display:none}
+
+  /* ---------- Base de la hoja: neutraliza los estilos genéricos de formularios de Foundry ---------- */
+  .mt-escala{box-sizing:border-box;height:100%;margin:0;padding:0;display:flex;flex-direction:column;position:relative;color:var(--mt-tinta-texto);color-scheme:dark}
+  .mt-escala :where(h2,h3,h4,p,small,b,strong,label,span,header,footer,section,article,aside,nav,figure,dl,dt,dd,ul,li,table,thead,tbody,tr,th,td,details,summary,hr,select){all:revert}
+  .mt-escala :where(a,button,input:not([type=checkbox])){all:unset}
+  .mt-escala :where(select){appearance:none;min-width:0;margin:0;padding:0;border:0;border-radius:0;outline:0;background:none;color:inherit;font:inherit}
+  .mt-escala :where(img){max-width:none;border:0;border-radius:0;background:none}
+  .mt-escala :where(*,*::before,*::after){box-sizing:border-box}
+  .mt-escala :where(h2,h3,h4,p,dl,dd,ul,figure){margin:0;padding:0;font-weight:400;font-size:inherit}
+  .mt-escala :where(select,button,a){cursor:pointer}
+  .mt-escala [hidden]{display:none!important}
+
+  @container mt-ventana (min-width:1500px){.window-header,.mt-escala{zoom:1.1}}
+  @container mt-ventana (max-width:1290px){.window-header,.mt-escala{zoom:.92}}
+  @container mt-ventana (max-width:1190px){.window-header,.mt-escala{zoom:.85}}
+  @container mt-ventana (max-width:1090px){.window-header,.mt-escala{zoom:.78}}
+  @container mt-ventana (max-width:760px){.window-header,.mt-escala{zoom:.85}}
+
+  .mt-pestanas{flex:none;display:grid;grid-template-columns:1.08fr 1fr 1.2fr 1.08fr 1.08fr;padding:19px 22px 0;margin:0 0 12px}
+  .mt-cuerpo{flex:1;min-height:0;position:relative}
+  .mt-cuerpo>.tab{display:none;height:100%;margin:0;overflow:hidden auto;padding:16px 14px 26px 20px;scrollbar-gutter:stable;outline:0;position:relative}
+  .mt-cuerpo>.tab.active{display:block}
+  .mt-cuerpo>.tab::-webkit-scrollbar{width:10px}
+  .mt-cuerpo>.tab::-webkit-scrollbar-track{background:#141212;border-radius:5px}
+  .mt-cuerpo>.tab::-webkit-scrollbar-thumb{background:#8E4632;border-radius:5px}
+  .mt-cuerpo>.tab::-webkit-scrollbar-thumb:hover{background:#A95A42}
+}

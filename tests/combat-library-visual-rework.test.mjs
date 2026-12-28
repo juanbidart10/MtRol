@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,14 +16,7 @@ const template = await readFile(
   resolve(projectRoot, "templates/actors/personaje-sheet.html"),
   "utf8"
 );
-const style = await readFile(
-  resolve(projectRoot, "styles/combat/combat-tab.css"),
-  "utf8"
-);
-const premiumStyle = await readFile(
-  resolve(projectRoot, "styles/sheets/personaje-premium.css"),
-  "utf8"
-);
+const css = await readHojaCss();
 const sheetSource = await readFile(
   resolve(projectRoot, "scripts/sheets/actors/personaje-sheet.js"),
   "utf8"
@@ -103,58 +97,37 @@ test("ViewModel conserva naturaleza mecánica y expone una colección visual uni
   assert.equal(buildCombatLibraryViewModel([]).empty, true);
 });
 
-test("template usa biblioteca premium, navegación textual y Barra administrativa GM", () => {
-  const combatTab = template.match(
-    /<div class="tab mtrol-tab-combate"[\s\S]*?<!-- TAB COMPETENCIAS -->/
-  )?.[0] ?? "";
-  const navigation = template.match(
-    /<nav class="sheet-tabs tabs mtrol-main-tabs"[\s\S]*?<\/nav>/
-  )?.[0] ?? "";
+test("template usa cartas ilustradas, navegación textual y barra administrativa GM", () => {
+  const combatTab = template.match(/<!-- COMBATE -->[\s\S]*?<!-- COMPETENCIAS -->/)?.[0] ?? "";
+  const navigation = template.match(/<nav class="[^"]*\bsheet-tabs\b[\s\S]*?<\/nav>/)?.[0] ?? "";
+  const card = combatTab.match(/<article class="mt-carta mtrol-item"[\s\S]*?<\/article>/)?.[0] ?? "";
 
-  assert.equal((navigation.match(/<a class="item" data-tab=/g) ?? []).length, 5);
+  assert.equal((navigation.match(/<a class="item [^"]*" data-tab=/g) ?? []).length, 5);
   assert.doesNotMatch(navigation, /<img|mtrol-tab-icon/);
   assert.match(combatTab, /{{#each combatLibrary\.actions}}/);
   assert.doesNotMatch(combatTab, /mtrol-combat-group|MÁGICAS|FÍSICAS/);
-  assert.match(combatTab, /class="mtrol-combat-card-artwork"/);
-  assert.match(combatTab, /class="mtrol-combat-card-artwork-gradient"/);
-  assert.match(combatTab, /class="mtrol-combat-card-content"/);
-  assert.match(combatTab, /class="mtrol-combat-card-frame"/);
-  assert.match(combatTab, />Ejecutar<\/button>/);
-  assert.match(combatTab, />Quemar Dharma<\/span>/);
+  assert.match(card, /src="{{this\.mtrolBanner}}"/);
+  assert.match(card, /<h3>{{this\.name}}<\/h3>/);
+  assert.match(card, /<span>EJECUTAR<\/span>/);
+  assert.match(card, />Quemar Dharma<\/span>/);
+  assert.match(card, /MP {{this\.mtrolMpCost}}[\s\S]*?CD {{this\.mtrolCooldown}}[\s\S]*?STACK {{this\.mtrolStack}}/);
   assert.doesNotMatch(combatTab, />Combate<\/h2>|Ver detalle/);
-  assert.match(combatTab, /{{#if esGM}}[\s\S]*?Barra de Combate/);
-  assert.match(combatTab, /combat-skills-bar/);
-  assert.doesNotMatch(combatTab, /mtrol-combat-card-school|mtrol-combat-card-level/);
+  assert.match(combatTab, /{{#if esGM}}\s*<details class="mt-gm mt-borde-oro" data-mtrol-disclosure="gm-combate">[\s\S]*?barra de combate/);
 });
 
-test("CSS conserva proporciones y limita fluidamente el tamaño de las cards", () => {
-  assert.match(style, /grid-template-columns:\s*repeat\(auto-fit, minmax\(150px, 200px\)\)/);
-  assert.match(style, /@container mtrol-combat-library \(max-width: 760px\)[\s\S]*?repeat\(auto-fit, minmax\(145px, 190px\)\)/);
-  assert.match(style, /@container mtrol-combat-library \(max-width: 480px\)[\s\S]*?repeat\(auto-fit, minmax\(138px, 180px\)\)/);
-  assert.match(style, /@container mtrol-sheet \(max-height: 780px\)[\s\S]*?max-width:\s*175px/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-combat-card\s*\{[\s\S]*?aspect-ratio:\s*910 \/ 1464/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-combat-card\s*\{[\s\S]*?width:\s*100%/);
-  assert.match(style, /\.mtrol-personaje-sheet \.mtrol-combat-card\s*\{[\s\S]*?max-width:\s*200px/);
-  assert.match(style, /\.mtrol-tab-combate :is\([\s\S]*?text-decoration:\s*none !important/);
-  assert.match(style, /\.mtrol-combat-card-name\s*\{[\s\S]*?font-family:[^;]*Morpheus[\s\S]*?linear-gradient/);
-  assert.match(style, /\.mtrol-combat-card-artwork-image\s*\{[\s\S]*?object-fit:\s*cover/);
-  assert.match(style, /\.mtrol-combat-card-frame\s*\{[\s\S]*?object-fit:\s*contain[\s\S]*?pointer-events:\s*none/);
-  assert.match(style, /transparent 48%[\s\S]*?rgba\(4, 4, 6, \.58\) 77%[\s\S]*?#030305 100%/);
-  assert.doesNotMatch(style, /transform:\s*scale\([^\)]*\)\s*;[^}]*\.mtrol-combat-grid/);
+test("CSS conserva proporciones y distribuye fluidamente las cartas", () => {
+  assert.match(hojaRule(css, ".mt-cartas"), /grid-template-columns:repeat\(auto-fill,minmax\(262px,1fr\)\)/);
+  assert.match(hojaRule(css, ".mt-cartas", "max-width:940px"), /padding-inline:6px/);
+  assert.match(hojaRule(css, ".mt-carta"), /height:391px/);
+  assert.match(hojaRule(css, ".mt-carta>img"), /object-fit:cover/);
+  assert.match(hojaRule(css, ".mt-carta::after"), /mt-frame-combat\.svg[\s\S]*pointer-events:none/);
+  assert.doesNotMatch(css, /transform:\s*scale\(/);
 });
 
-test("botones usan assets extraídos y Dharma reacciona al estado efímero real", () => {
-  for (const asset of [
-    "combat-card-frame.png",
-    "combat-dharma-inactive.png",
-    "combat-execute-normal.png",
-    "combat-execute-hover.png",
-    "combat-execute-active.png"
-  ]) {
-    assert.match(`${style}\n${template}`, new RegExp(asset.replace(".", "\\.")));
-  }
-
-  assert.match(style, /data-mtrol-dharma-prepared="true"[\s\S]*?sepia\(1\)/);
+test("botones usan los marcos aprobados y Dharma reacciona al estado efímero real", () => {
+  assert.match(hojaRule(css, ".mt-principal"), /mt-button-main\.svg/);
+  assert.match(hojaRule(css, ".mt-btn.mt-combate"), /mt-button-combat\.svg/);
+  assert.match(hojaRule(css, ".mt-btn[aria-pressed=true]::before"), /--mt-texture-burgundy/);
   assert.match(sheetSource, /control\.dataset\.mtrolDharmaPrepared = context \? "true" : "false"/);
   assert.match(sheetSource, /button\?\.setAttribute\?\.\("aria-pressed", context \? "true" : "false"\)/);
   assert.match(sheetSource, /isCombatAction[\s\S]*?"Quemar Dharma"/);
@@ -184,6 +157,5 @@ test("PersonajeSheet reutiliza coste/stack existentes y navegación ocupa cinco 
   assert.match(sheetViewModelSource, /mtrolMpStack:\s*mpCost\.stackAnterior/);
   assert.match(sheetSource, /context\.combatLibrary = buildCombatLibraryViewModel/);
   assert.doesNotMatch(sheetSource, /maxActions/);
-  assert.match(premiumStyle, /grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\)/);
-  assert.doesNotMatch(premiumStyle, /\.mtrol-personaje-sheet \.mtrol-tab-icon/);
+  assert.match(hojaRule(css, ".mt-pestanas"), /grid-template-columns:(?:[\d.]+fr ?){5};/);
 });

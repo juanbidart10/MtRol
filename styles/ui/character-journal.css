@@ -1,0 +1,307 @@
+/* =========================================================
+   MTROL - DIARIO DEL PERSONAJE (JOURNAL-01)
+   Tema de papiro para la hoja nativa de JournalEntry. Todo cuelga de
+   .mtrol-character-journal, que sólo recibe la ventana abierta desde el libro
+   de la ficha (scripts/ui/character-journal.js). El papel es claro en ambos
+   temas de Foundry: por eso se redefinen acá las variables de color nativas.
+========================================================= */
+
+/* ---------- Tokens ---------- */
+
+.mtrol-character-journal {
+  --mtrol-journal-paper: url("../../assets/ui/diario/papiro.webp");
+  --mtrol-journal-leather: url("../../assets/ui/diario/cuero.webp");
+  --mtrol-journal-ink: #39261b;
+  --mtrol-journal-ink-soft: #633d26;
+  --mtrol-journal-ruby: #772f25;
+  --mtrol-journal-cream: #f2e1c4;
+  --mtrol-journal-gold: #c8a576;
+  --mtrol-journal-line: #96784b52;
+  --mtrol-journal-serif: Georgia, "Times New Roman", serif;
+  --mtrol-journal-sans: Arial, "Helvetica Neue", sans-serif;
+  /* Foundry lee este ancho en píxeles al colapsar el índice. */
+  --sidebar-width-expanded: 260px;
+  border-color: #6f5430;
+  background: #191514;
+}
+
+/* ---------- Barra de título y panel izquierdo: cuero ---------- */
+
+.mtrol-character-journal :is(.window-header, .journal-sidebar) {
+  --color-text-primary: var(--mtrol-journal-cream);
+  --color-text-secondary: #c8af8b;
+  --color-text-emphatic: var(--mtrol-journal-cream);
+  color-scheme: dark;
+  background: #211b19 var(--mtrol-journal-leather) repeat;
+  color: var(--mtrol-journal-cream);
+  font-family: var(--mtrol-journal-sans);
+}
+
+.mtrol-character-journal .window-header {
+  flex: 0 0 45px;
+  padding-inline: 18px;
+  border-bottom: 1px solid #ad894e;
+}
+.mtrol-character-journal .window-header .window-title {
+  color: inherit;
+  font: 15px var(--mtrol-journal-sans);
+  text-shadow: none;
+}
+.mtrol-character-journal .window-header .header-control { color: var(--mtrol-journal-gold); }
+.mtrol-character-journal .window-header .header-control:hover { color: var(--mtrol-journal-cream); }
+
+.mtrol-character-journal .journal-sidebar {
+  border-right: 3px double #b18d54;
+  box-shadow: inset -9px 0 14px #11090377;
+}
+.mtrol-character-journal.expanded .journal-sidebar { gap: 7px; padding: 19px 13px; }
+
+.mtrol-character-journal .journal-sidebar :is(button, input) {
+  --button-background-color: transparent;
+  --button-border-color: transparent;
+  --button-text-color: #efdcba;
+  --button-hover-background-color: #74382c80;
+  --button-hover-border-color: transparent;
+  --button-hover-text-color: #fff3dc;
+  --input-background-color: transparent;
+  --input-border-color: transparent;
+  --input-text-color: #efdcba;
+  --input-placeholder-color: #cdb795;
+  font-family: var(--mtrol-journal-sans);
+  text-shadow: none;
+}
+/* Los íconos nativos son texto de Font Awesome: la tipografía del panel los rompe. */
+.mtrol-character-journal .journal-sidebar button.icon { font-family: var(--font-awesome); }
+.mtrol-character-journal .journal-sidebar input::placeholder { color: #cdb795; opacity: 1; }
+.mtrol-character-journal .journal-sidebar button:disabled { opacity: .45; }
+
+.mtrol-character-journal.expanded .journal-sidebar search {
+  align-items: center;
+  gap: 0;
+  height: 48px;
+  margin: 0 0 14px;
+  padding: 0 5px;
+  border: 1px solid #92735180;
+  border-radius: 4px;
+  background: #110e0e55;
+}
+.mtrol-character-journal.expanded .journal-sidebar search button.icon { padding: 0; }
+.mtrol-character-journal.expanded .journal-sidebar search input {
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.mtrol-character-journal.expanded .journal-sidebar search:focus-within { border-color: var(--mtrol-journal-gold); }
+
+.mtrol-character-journal .journal-sidebar .toc {
+  scrollbar-color: #987447 transparent;
+}
+.mtrol-character-journal .journal-sidebar .toc li.page {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--mtrol-journal-line);
+  background: none;
+  color: #efdcba;
+}
+.mtrol-character-journal .journal-sidebar .toc li.page + li.page { margin-top: 7px; }
+.mtrol-character-journal .journal-sidebar .toc .page-heading {
+  align-items: center;
+  min-height: 43px;
+  padding: 0 12px;
+  background: none;
+  color: #efdcba;
+  font-size: 15px;
+}
+.mtrol-character-journal .journal-sidebar .toc .page-heading:hover { background: #74382c40; }
+.mtrol-character-journal .journal-sidebar .toc li.page.active > .page-heading {
+  background: #74382c80;
+  box-shadow: inset 3px 0 #cca366;
+}
+.mtrol-character-journal .journal-sidebar .toc .page-heading .page-index {
+  flex: none;
+  width: auto;
+  min-width: 8px;
+  margin-right: 18px;
+  color: #d6ac71;
+}
+.mtrol-character-journal .journal-sidebar .toc .page-heading .page-title { color: inherit; font-family: inherit; }
+.mtrol-character-journal .journal-sidebar .toc li.category > strong { color: var(--mtrol-journal-gold); }
+.mtrol-character-journal .journal-sidebar .toc .heading-link { color: #d9c3a0; }
+.mtrol-character-journal .journal-sidebar .toc .heading-link:hover { color: #fff3dc; }
+
+.mtrol-character-journal.expanded .journal-sidebar .action-buttons {
+  align-items: center;
+  height: 48px;
+  padding: 0 8px;
+  border: 1px solid #947351;
+  border-radius: 4px;
+}
+/* Sin permiso para añadir páginas, las flechas quedan en los extremos. */
+.mtrol-character-journal.expanded .journal-sidebar .action-buttons .next { margin-inline-start: auto; }
+.mtrol-character-journal .journal-sidebar :focus-visible { outline: 2px solid #dcc191; outline-offset: -2px; }
+
+/* ---------- Panel derecho: papiro ---------- */
+
+.mtrol-character-journal .journal-entry-content {
+  --color-text-primary: var(--mtrol-journal-ink);
+  --color-text-secondary: var(--mtrol-journal-ink-soft);
+  --color-text-subtle: var(--mtrol-journal-ink-soft);
+  --color-text-emphatic: #432015;
+  --color-text-hyperlink: #742720;
+  --color-text-selection-bg: #a5683f;
+  --table-background-color: #f7e8c566;
+  --table-border-color: #98673e;
+  --table-header-bg-color: #74382c26;
+  --table-header-border-color: #98673e;
+  --table-header-text-color: #432015;
+  --table-row-color-even: transparent;
+  --table-row-color-odd: #98673e1f;
+  --table-text-color: var(--mtrol-journal-ink);
+  color-scheme: light;
+  position: relative;
+  gap: 0;
+  padding: 35px 24px 28px;
+  border-radius: 0;
+  background: #ebd4a4 var(--mtrol-journal-paper) center / 100% 100% no-repeat;
+  box-shadow: inset 10px 0 17px #4c240d44, inset 0 0 0 1px #866032;
+  outline: 1px solid #87582c72;
+  outline-offset: -9px;
+  color: var(--mtrol-journal-ink);
+}
+.mtrol-character-journal .journal-entry-content::before {
+  content: "";
+  position: absolute;
+  inset: 17px;
+  border: 1px solid #93653677;
+  outline: 1px solid #95633340;
+  outline-offset: 4px;
+  pointer-events: none;
+}
+
+.mtrol-character-journal .journal-header {
+  flex: none;
+  margin: 0 clamp(8px, 4%, 33px);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.mtrol-character-journal .journal-header input.title,
+.mtrol-character-journal .journal-header input.title:disabled {
+  width: 100%;
+  height: 63px;
+  padding: 10px 0 17px;
+  border: 0;
+  border-bottom: 3px double #88563288;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: #44281c;
+  font: bold 1.85rem/1.2 var(--mtrol-journal-serif);
+  opacity: 1;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-shadow: none;
+}
+
+.mtrol-character-journal .journal-entry-pages {
+  margin: 0;
+  /* A la derecha descuenta la barra de desplazamiento. */
+  padding: 0 clamp(0px, 4% - 10px, 23px) 0 clamp(8px, 4%, 33px);
+  background: none;
+  scrollbar-color: #8d663f transparent;
+}
+.mtrol-character-journal .journal-entry-page {
+  --font-h1: var(--mtrol-journal-serif);
+  --font-h2: var(--mtrol-journal-serif);
+  --font-h3: var(--mtrol-journal-serif);
+  --font-h4: var(--mtrol-journal-serif);
+  --font-h5: var(--mtrol-journal-serif);
+  --font-h6: var(--mtrol-journal-serif);
+  background: none;
+  color: var(--mtrol-journal-ink);
+  font: 1.08rem/1.55 var(--mtrol-journal-serif);
+}
+.mtrol-character-journal .journal-entry-pages > .journal-entry-page { margin-top: 30px; }
+.mtrol-character-journal .journal-entry-page p { margin: 0 0 12px; }
+.mtrol-character-journal .journal-entry-page :is(h1, h2, h3, h4, h5, h6) {
+  border-color: #98673e83;
+  color: var(--mtrol-journal-ruby);
+  font-family: var(--mtrol-journal-serif);
+  font-weight: normal;
+  text-shadow: none;
+}
+.mtrol-character-journal .journal-page-header :is(h1, h2, h3) {
+  margin: 0 0 14px;
+  padding: 0 34px 6px 0;
+  border-bottom: 1px solid #98673e83;
+  line-height: 1.55;
+}
+.mtrol-character-journal .journal-page-header h1 { font-size: 26px; }
+.mtrol-character-journal .journal-page-header h2 { font-size: 23px; }
+.mtrol-character-journal .journal-page-header h3 { font-size: 20px; }
+
+.mtrol-character-journal .journal-entry-page blockquote {
+  margin: 20px 0;
+  padding: 0 0 0 18px;
+  border: 0;
+  border-left: 2px solid #95552b;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-style: italic;
+}
+.mtrol-character-journal .journal-entry-page hr { height: 1px; border: 0; background: #85402a8c; }
+.mtrol-character-journal .journal-entry-page :is(code, pre) { border-color: #98673e83; background: #f7e8c599; color: #432015; }
+.mtrol-character-journal .journal-entry-page :is(figcaption, .caption) { color: var(--mtrol-journal-ink-soft); }
+.mtrol-character-journal .journal-entry-page a { color: #742720; }
+.mtrol-character-journal .journal-entry-page a:not(.content-link, .inline-roll, .button) { text-decoration: underline; }
+.mtrol-character-journal .journal-entry-page :is(.content-link, .inline-roll) {
+  border: 1px solid #996d42;
+  background: #f6e6be;
+  color: #492716;
+}
+.mtrol-character-journal .journal-entry-page :is(.content-link, .inline-roll) > i { color: #7a5230; }
+.mtrol-character-journal .journal-entry-page .content-link.broken { border-style: dashed; color: #8a1f14; }
+.mtrol-character-journal .journal-entry-page section.secret {
+  border: 1px dashed #8d5a3a;
+  background: #74382c1a;
+  color: var(--mtrol-journal-ink);
+}
+.mtrol-character-journal .journal-entry-page section.secret.revealed { border-style: solid; background: #f7e8c566; }
+.mtrol-character-journal .journal-entry-page button {
+  border: 1px solid #875a30;
+  background: #f7e8c5b3;
+  color: #542918;
+  text-shadow: none;
+}
+.mtrol-character-journal .journal-entry-page button:hover { background: #fff3d6; color: #432015; }
+
+/* El lápiz está siempre a la vista, como en la maqueta y para el teclado. */
+.mtrol-character-journal .journal-entry-page .edit-container { right: 0; visibility: visible; }
+.mtrol-character-journal .journal-entry-page .edit-container button {
+  --fa: "\f303";
+  visibility: visible;
+  border-color: transparent;
+  background: none;
+  color: #815832;
+}
+.mtrol-character-journal .journal-entry-page .edit-container button:is(:hover, :focus-visible) {
+  border-color: #875a30;
+  background: #f7e8c5b3;
+  color: #542918;
+}
+
+/* Cierre ornamental después de la última página de texto o imagen. */
+.mtrol-character-journal .journal-entry-pages:has(> :is(.text, .image):last-child)::after {
+  content: "─── ◇ ───" / "";
+  display: block;
+  margin: 30px auto;
+  color: #916039;
+  font: 20px var(--mtrol-journal-serif);
+  letter-spacing: 5px;
+  text-align: center;
+}
+
+.mtrol-character-journal .journal-entry-content :focus-visible { outline: 2px solid #85402a; outline-offset: 1px; }

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 class MockActorSheet {
   constructor(actor) {
@@ -44,7 +45,6 @@ const { PersonajeSheet } = await import("../scripts/sheets/actors/personaje-shee
 const { buildInventoryViewModel } = await import("../scripts/items/inventory-view-model.js");
 
 const templatePath = new URL("../templates/actors/personaje-sheet.html", import.meta.url);
-const stylePath = new URL("../styles/sheets/inventory-workspace.css", import.meta.url);
 const sheetPath = new URL("../scripts/sheets/actors/personaje-sheet.js", import.meta.url);
 
 function createCollection(items = []) {
@@ -80,12 +80,11 @@ function createSelectable(itemId) {
   };
 }
 
-test("grid declara la geometria hibrida completa mediante areas semanticas", async () => {
-  const style = await readFile(stylePath, "utf8");
+test("grid declara laterales fijos y personaje central flexible", async () => {
+  const css = await readHojaCss();
 
-  assert.match(style, /grid-template-areas:\s*"slots-left character slots-right"/);
-  assert.match(style, /grid-template-columns:\s*minmax\(52px, \.72fr\) minmax\(0, 2\.35fr\) minmax\(52px, \.72fr\)/);
-  assert.match(style, /\.mtrol-equipment-slots\s*\{[\s\S]*?grid-template-rows:\s*repeat\(5,/);
+  assert.match(hojaRule(css, ".mt-equipo"), /display:grid;grid-template-columns:90px minmax\(0,1fr\) 90px/);
+  assert.match(hojaRule(css, ".mt-equipo .mt-lado"), /display:grid;grid-auto-rows:117px;row-gap:25px/);
 });
 
 test("ViewModel conserva diez IDs y perspectiva visual de ambas manos", () => {
@@ -97,9 +96,12 @@ test("ViewModel conserva diez IDs y perspectiva visual de ambas manos", () => {
     "cabeza", "cuello", "hombros", "brazos", "pecho",
     "piernas", "pies", "manoIzq", "manoDer", "extra"
   ]);
-  assert.equal(labels.manoDer, "Arma 1");
-  assert.equal(labels.manoIzq, "Arma 2");
+  assert.equal(labels.manoDer, "Arma I");
+  assert.equal(labels.manoIzq, "Arma II");
   assert.equal(labels.pies, "Botas");
+  assert.equal(labels.extra, "Capa");
+  assert.equal(labels.brazos, "Guantes");
+  assert.equal(labels.piernas, "Pantalón");
 });
 
 test("template itera slots y conserva vacio, ocupado, broken y fallback de imagen", async () => {
@@ -108,25 +110,22 @@ test("template itera slots y conserva vacio, ocupado, broken y fallback de image
   assert.match(template, /#each inventoryView\.slotsLeft as \|slot\|/);
   assert.match(template, /#each inventoryView\.slotsRight as \|slot\|/);
   assert.match(template, /data-slot="{{slot\.id}}"/);
-  assert.match(template, /mtrol-equipment-slot--{{slot\.id}}/);
   assert.match(template, /is-equipped[\s\S]*?is-empty[\s\S]*?is-broken/);
   assert.match(template, /src="{{slot\.item\.img}}"[\s\S]*?data-fallback="icons\/svg\/item-bag\.svg"/);
-  assert.match(template, /title="{{slot\.item\.name}}"/);
-  assert.match(template, /mtrol-equipment-slot-placeholder/);
-  assert.match(template, /Referencia rota/);
+  assert.equal((template.match(/title="{{slot\.tooltip}}/g) ?? []).length, 2);
+  assert.equal((template.match(/alt="{{slot\.item\.name}}"/g) ?? []).length, 2);
+  assert.equal((template.match(/inventario\/mt-inv-{{slot\.drawing}}\.svg/g) ?? []).length, 2);
+  assert.equal((template.match(/{{#if slot\.broken}}: referencia rota/g) ?? []).length, 2);
 });
 
 test("personaje central usa exclusivamente el contexto resuelto y no contiene controles", async () => {
   const template = await readFile(templatePath, "utf8");
-  const characterBlock = template.match(
-    /<figure class="mtrol-equipment-character"[^>]*>[\s\S]*?<\/figure>/
-  )?.[0] ?? "";
+  const characterBlock = template.match(/<figure title="Imagen recomendada[\s\S]*?<\/figure>/)?.[0] ?? "";
 
   assert.match(characterBlock, /equipmentCharacterImage\.src/);
   assert.doesNotMatch(characterBlock, /actor\.img|actorImg/);
   assert.doesNotMatch(characterBlock, /button|mtrol-equipment-character-controls/);
-  assert.match(template, /mtrol-equipment-header[\s\S]*?mtrol-equipment-character-change/);
-  assert.match(template, /mtrol-equipment-header[\s\S]*?mtrol-equipment-character-remove/);
+  assert.match(template, /class="mt-admin"[\s\S]*?mtrol-equipment-character-change[\s\S]*?mtrol-equipment-character-remove[\s\S]*?<figure/);
 });
 
 test("seleccion UI es unica, efimera y un slot vacio la limpia", () => {
@@ -181,19 +180,13 @@ test("seleccion ignora botones y no registra doble click ni abre ItemSheet", asy
   assert.doesNotMatch(sheetSource, /\.mtrol-inventory-selectable[\s\S]{0,240}_onEquipmentSlotOpen/);
 });
 
-test("responsive apila antes del colapso, limita el crecimiento por ancho y evita escalado", async () => {
-  const style = await readFile(stylePath, "utf8");
-  const stageBlock = style.match(
-    /\.mtrol-personaje-sheet \.mtrol-equipment-stage\s*\{[\s\S]*?\n\}/
-  )?.[0] ?? "";
+test("responsive apila antes del colapso y evita desbordes por transformación", async () => {
+  const css = await readHojaCss();
+  const stage = hojaRule(css, ".mt-equipo");
 
-  assert.match(style, /@container mtrol-inventory \(max-width: 720px\)/);
-  assert.match(style, /max-width:\s*clamp\(48px, 9cqi, 58px\)/);
-  assert.match(stageBlock, /height:\s*auto/);
-  assert.doesNotMatch(stageBlock, /height:\s*clamp\([^\n]*cqi/);
-  assert.match(style, /height:\s*clamp\(400px, 82cqi, 540px\)/);
-  assert.doesNotMatch(style, /\b\d+(?:\.\d+)?vh\b/);
-  assert.match(stageBlock, /overflow:\s*hidden/);
-  assert.doesNotMatch(stageBlock, /overflow-x:\s*(auto|scroll)/);
-  assert.doesNotMatch(style, /transform:\s*scale/);
+  assert.match(hojaRule(css, ".mt-inventario .mt-dos", "max-width:940px"), /minmax\(0,1fr\)/);
+  assert.match(hojaRule(css, ".mt-equipo figure"), /z-index:-1/);
+  assert.doesNotMatch(stage, /overflow/);
+  assert.doesNotMatch(css, /\b\d+(?:\.\d+)?vh\b/);
+  assert.doesNotMatch(css, /transform:\s*scale/);
 });

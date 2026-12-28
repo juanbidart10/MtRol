@@ -17,12 +17,12 @@
 @import url("./ui/base.css");
 @import url("./ui/panels.css");
 @import url("./ui/buttons.css");
-@import url("./ui/tabs.css");
 @import url("./ui/scrollbars.css");
 @import url("./ui/trade-dialog.css");
 @import url("./ui/dharma-selector.css");
 @import url("./ui/action-hud.css");
 @import url("./ui/action-hud-astrolabio.css");
+@import url("./ui/character-journal.css");
 
 @import url("./apps/ambient-fx.css");
 
@@ -38,23 +38,12 @@
 
 
 /* ========================================= */
-/* MTROL - CHARACTER SHEET */
-/* Hoja principal de personaje */
+/* MTROL - ITEM SHEETS */
+/* Hojas de competencia y de objeto */
 /* ========================================= */
 
-@import url("./sheets/personaje.css");
-
-@import url("./sheets/header.css");
-@import url("./sheets/vitales.css");
-
-@import url("./sheets/atributos.css");
-@import url("./sheets/competencias.css");
+@import url("./sheets/item-fields.css");
 @import url("./sheets/competencia.css");
-
-@import url("./sheets/equipamiento.css");
-@import url("./sheets/inventario.css");
-
-@import url("./sheets/progresion.css");
 @import url("./sheets/objeto.css");
 
 
@@ -71,10 +60,14 @@
 @import url("./combat/destiny-cards.css");
 @import url("./combat/consumable-card.css");
 
-/* Scoped Actor Sheet MVP overrides load last. */
-@import url("./sheets/personaje-premium.css");
-@import url("./sheets/inventory-workspace.css");
-@import url("./sheets/personaje-workspace.css");
+/* ========================================= */
+/* MTROL - CHARACTER SHEET */
+/* Hoja de personaje: el orden importa (base, piezas, pestañas) */
+/* ========================================= */
+
+@import url("./sheets/hoja-base.css");
+@import url("./sheets/hoja-componentes.css");
+@import url("./sheets/hoja.css");
 
 #hotbar {
   display: none !important;

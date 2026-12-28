@@ -17,7 +17,7 @@
         },
         "BurnDharma": {
           "Label": "Quemar Dharma",
-          "Description": "Arma Dharma para la siguiente acción: abre el mismo selector de dados que «Quemar/Gastar Dharma» de la hoja y luego ejecuta la acción."
+          "Description": "Arma Dharma para la siguiente acción: abre el mismo selector de dados que «Quemar Dharma» de la hoja y luego ejecuta la acción."
         },
         "EndTurn": {
           "Label": "Finalizar turno",

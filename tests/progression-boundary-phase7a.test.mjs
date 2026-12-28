@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { hojaRule, readHojaCss } from "./helpers/hoja-css.mjs";
 
 import {
   isProgressionCompetence
@@ -127,10 +128,7 @@ test("los cuatro selects de Progresión comparten contraste y foco legibles", as
     new URL("../templates/actors/personaje-sheet.html", import.meta.url),
     "utf8"
   );
-  const css = await readFile(
-    new URL("../styles/sheets/progresion.css", import.meta.url),
-    "utf8"
-  );
+  const css = await readHojaCss();
 
   for (const selectorClass of [
     "mtrol-pending-attribute-select",
@@ -138,11 +136,11 @@ test("los cuatro selects de Progresión comparten contraste y foco legibles", as
     "mtrol-orb-type",
     "mtrol-orb-level"
   ]) {
-    assert.match(template, new RegExp(`class="[^"]*${selectorClass}`));
+    assert.match(template, new RegExp(`<select[^>]*class="mt-campo [^"]*${selectorClass}`));
   }
-  assert.match(css, /\.mtrol-tab-progresion select\s*\{[\s\S]*?color:[\s\S]*?background:/);
-  assert.match(css, /\.mtrol-tab-progresion select:focus\s*\{[\s\S]*?outline:/);
-  assert.match(css, /\.mtrol-tab-progresion select option\s*\{[\s\S]*?color:[\s\S]*?background:/);
+  assert.match(hojaRule(css, ".mt-campo"), /background:#121213;color:var\(--mt-tinta-texto\)/);
+  assert.match(hojaRule(css, ".mt-escala :focus-visible"), /outline:/);
+  assert.match(hojaRule(css, "select option"), /background:#1a1919;color:#EFE7D6/);
 });
 
 test("Orbes otorgados conserva naming y pulido visual mínimo", async () => {
@@ -154,13 +152,11 @@ test("Orbes otorgados conserva naming y pulido visual mínimo", async () => {
     new URL("../templates/actors/personaje-sheet.html", import.meta.url),
     "utf8"
   );
-  const css = await readFile(
-    new URL("../styles/sheets/progresion.css", import.meta.url),
-    "utf8"
-  );
+  const css = await readHojaCss();
 
   assert.match(registry, /id:\s*"ignis"[\s\S]*?name:\s*"Ignis"/);
-  assert.match(template, /class="progresion-orb-empty"/);
-  assert.match(css, /\.progresion-orb-main,[\s\S]*?\.progresion-orb-add\s*\{[\s\S]*?align-items:\s*center/);
-  assert.match(css, /\.progresion-orb-empty\s*\{[\s\S]*?text-align:\s*center/);
+  assert.match(template, /Orbes otorgados/);
+  assert.match(template, /class="mt-vacio mt-sin-orbes">Este personaje no posee Orbes otorgados\./);
+  assert.match(hojaRule(css, ".mt-gm .mt-linea-gm"), /align-items:center/);
+  assert.match(hojaRule(css, ".mt-vacio"), /text-align:center/);
 });
