@@ -1,5 +1,5 @@
 <div class="mtrol-action-hud mtrol-astrolabio" data-theme="{{theme}}"{{#if hasActor}} data-family="{{astrolabio.family}}" role="region" aria-label="{{astrolabio.regionLabel}}"{{/if}}>
-  <div class="mtrol-action-hud__tooltip" id="mtrol-action-hud-tooltip" role="tooltip" hidden></div>
+  <div class="mtrol-action-hud__tooltip mt-ui mt-tooltip" id="mtrol-action-hud-tooltip" role="tooltip" popover="manual" hidden></div>
 
   {{#if hasActor}}
   {{!-- Astrolabio (Fase 2): contenedor 1280 × 400 con transformación uniforme. Cada hijo usa la geometría
@@ -72,40 +72,96 @@
   </div>
 
   {{#if configMode}}
-  <section class="mtrol-action-hud__config" id="mtrol-action-hud-config" aria-label="{{labels.configure}}">
-    <button type="button" class="mtrol-action-hud__config-close" data-action="toggleConfig" title="{{labels.closeConfig}}" aria-label="{{labels.closeConfig}}"><i class="fas fa-times" aria-hidden="true"></i></button>
-    <div class="mtrol-action-hud__config-row">
-      {{#each banks}}
-        <label>{{configLabel}} <input type="text" maxlength="24" value="{{editLabel}}" placeholder="{{label}}" data-bank-label="{{index}}"></label>
-        <button type="button" class="mtrol-action-hud__reset-label" data-action="resetBankLabel" data-bank-index="{{index}}" title="{{resetLabel}}" aria-label="{{resetLabel}}"{{#unless isCustom}} disabled{{/unless}}><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
-      {{/each}}
-      <label>{{labels.theme}}
-        <select data-hud-theme>
-          {{#each themeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
-        </select>
-      </label>
-    </div>
-    <div class="mtrol-action-hud__config-row mtrol-action-hud__scale">
-      <label>{{labels.hudSize}}
-        <input type="range" name="mtrol-hud-scale" data-hud-scale min="{{hudScale.min}}" max="{{hudScale.max}}" step="{{hudScale.step}}" value="{{hudScale.percent}}" aria-valuetext="{{hudScale.text}}">
-      </label>
-      <button type="button" class="mtrol-action-hud__reset-label" data-action="resetScale" title="{{labels.resetHudSize}}" aria-label="{{labels.resetHudSize}}"{{#if hudScale.isDefault}} disabled{{/if}}><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
-      <output data-hud-scale-value>{{hudScale.text}}</output>
-    </div>
-    <p class="mtrol-action-hud__config-hint">{{labels.configHint}}</p>
-    <div class="mtrol-action-hud__palette">
-      {{#each palette}}
-        <div class="mtrol-action-hud__palette-group" data-group="{{id}}">
-          <h4>{{label}}</h4>
-          <ul>
-            {{#each entries}}
-              <li class="mtrol-action-hud__palette-entry {{#if inert}}is-inert{{/if}}" draggable="true" data-hud-drag="{{dragData}}" title="{{label}}">
-                <img src="{{img}}" alt="" draggable="false"><span>{{label}}</span>
-              </li>
-            {{/each}}
-          </ul>
+  {{!-- HUD-CONFIG-02: cada acción de este panel pasa por el mismo controlador que el HUD. La búsqueda, la ranura
+       destino y las confirmaciones las maneja action-hud-configurator.js sin redibujar. --}}
+  <section class="mtrol-action-hud__config mt-ui" id="mtrol-action-hud-config" aria-label="{{labels.configTitle}}">
+    <div class="mt-escala mt-marco mt-config">
+      <header class="mt-config__cabeza">
+        <h2><img src="{{icons.estrella}}" alt="">{{labels.configTitle}}</h2>
+        <div class="mt-config__ajustes">
+          <div class="mt-config__tamano mtrol-action-hud__scale">
+            <label>{{labels.hudSize}}
+              <input type="range" name="mtrol-hud-scale" data-hud-scale min="{{hudScale.min}}" max="{{hudScale.max}}" step="{{hudScale.step}}" value="{{hudScale.percent}}" aria-valuetext="{{hudScale.text}}">
+            </label>
+            <output data-hud-scale-value>{{hudScale.text}}</output>
+            <button type="button" class="mt-boton-llano" data-action="resetScale" title="{{labels.resetHudSize}}" aria-label="{{labels.resetHudSize}}"{{#if hudScale.isDefault}} disabled{{/if}}><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
+          </div>
+          <label class="mt-config__tema">{{labels.theme}}
+            <select class="mt-campo" data-hud-theme>
+              {{#each themeOptions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+            </select>
+          </label>
         </div>
-      {{/each}}
+        <button type="button" class="mt-boton-llano mtrol-action-hud__config-close" data-action="toggleConfig" title="{{labels.closeConfig}}" aria-label="{{labels.closeConfig}}"><img src="{{icons.cerrar}}" alt="" width="22" height="22"></button>
+      </header>
+
+      <div class="mt-solapas mt-config__bancos" role="group" aria-label="{{labels.banks}}">
+        {{#each banks}}
+          <div class="mt-config__banco">
+            <button type="button" class="mt-solapa" data-action="selectBank" data-bank-index="{{index}}" aria-pressed="{{active}}" aria-label="{{ariaLabel}}. {{countAria}}">
+              {{#if tabIcon}}<img src="{{tabIcon}}" alt="" width="26" height="26">{{/if}}<span class="mt-config__banco-nombre">{{label}}</span><span class="mt-config__cuenta">{{occupied}}/{{total}}</span>
+            </button>
+            <button type="button" class="mt-boton-llano mt-config__lapiz" data-edit-bank="{{index}}" aria-expanded="false" title="{{editAria}}" aria-label="{{editAria}}"><img src="{{@root.icons.editar}}" alt="" width="18" height="18"></button>
+            <div class="mt-config__editor" data-bank-editor="{{index}}" hidden>
+              <input type="text" class="mt-campo" maxlength="24" value="{{editLabel}}" placeholder="{{label}}" data-bank-label="{{index}}" aria-label="{{inputAria}}">
+              <button type="button" class="mt-boton-llano mtrol-action-hud__reset-label" data-action="resetBankLabel" data-bank-index="{{index}}" title="{{resetLabel}}" aria-label="{{resetLabel}}"{{#unless isCustom}} disabled{{/unless}}><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
+            </div>
+          </div>
+        {{/each}}
+      </div>
+
+      <div class="mt-config__ranuras">
+        <ol aria-label="{{labels.slots}}">
+          {{#each slots}}
+            <li class="mt-casillero {{#if empty}}is-empty{{/if}} {{#if inert}}is-inert{{/if}}" data-slot-index="{{index}}" data-empty="{{empty}}" {{#unless empty}}draggable="true"{{/unless}}>
+              <button type="button" data-pick-slot aria-pressed="false" aria-label="{{ariaLabel}}. {{pickAria}}" {{#unless empty}}aria-describedby="mtrol-action-hud-tooltip"{{/unless}}>
+                <img src="{{#if empty}}{{@root.icons.mas}}{{else}}{{img}}{{/if}}" alt="" draggable="false">
+              </button>
+              {{#if keyLabel}}<span class="mt-tecla" aria-hidden="true">{{keyLabel}}</span>{{/if}}
+              {{#unless empty}}<button type="button" class="mt-config__quitar" data-action="clearSlot" title="{{@root.labels.clearSlot}}" aria-label="{{@root.labels.clearSlot}}: {{name}}"><i class="fas fa-times" aria-hidden="true"></i></button>{{/unless}}
+            </li>
+          {{/each}}
+        </ol>
+        {{#each banks}}{{#if active}}<button type="button" class="mt-btn mt-icono mt-config__vaciar" data-clear-bank title="{{@root.labels.clearBank}}" aria-label="{{@root.labels.clearBank}}"{{#if isBankEmpty}} disabled{{/if}}><img src="{{@root.icons.borrar}}" alt="" width="20" height="20"></button>{{/if}}{{/each}}
+      </div>
+
+      <div class="mt-divisor" aria-hidden="true"></div>
+
+      <div class="mt-aviso is-alerta mt-config__aviso" role="alert" data-config-notice hidden>
+        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span data-config-notice-text></span>
+        <button type="button" class="mt-btn mt-chico mt-borgona" data-config-confirm aria-label="{{labels.confirm}}"><span></span></button>
+        <button type="button" class="mt-btn mt-chico" data-config-dismiss aria-label="{{labels.cancel}}">{{labels.cancel}}</button>
+      </div>
+
+      <div class="mt-config__buscar">
+        <h3>{{labels.library}}</h3>
+        <label class="mt-busqueda"><i class="fas fa-magnifying-glass" aria-hidden="true"></i><input type="text" class="mt-campo" name="mtrol-hud-search" data-library-search placeholder="{{labels.search}}" aria-label="{{labels.search}}" autocomplete="off" spellcheck="false"></label>
+        <select class="mt-campo" data-library-state aria-label="{{labels.filterLabel}}">
+          <option value="all">{{labels.filterAll}}</option><option value="free">{{labels.filterFree}}</option><option value="assigned">{{labels.filterAssigned}}</option>
+        </select>
+      </div>
+
+      <div class="mt-config__biblioteca mtrol-action-hud__palette">
+        <nav class="mt-config__categorias mt-desplaza" aria-label="{{labels.categories}}">
+          <button type="button" data-library-category="all" aria-pressed="true" aria-label="{{labels.allCategories}}"><img src="{{allIcon}}" alt="">{{labels.allCategories}}</button>
+          {{#each palette}}<button type="button" data-library-category="{{id}}" aria-pressed="false" aria-label="{{pluralLabel}}"><img src="{{icon}}" alt="">{{pluralLabel}}</button>{{/each}}
+        </nav>
+        <div class="mt-config__lista mt-desplaza" data-library-list>
+          <ul>
+            {{#each palette}}{{#each entries}}
+              <li class="mt-ficha mtrol-action-hud__palette-entry" draggable="true" tabindex="-1" data-library-entry data-hud-drag="{{dragData}}" data-category="{{../id}}" data-search="{{searchText}}" data-assigned="{{assigned}}">
+                <img class="mt-ficha__icono" src="{{img}}" alt="" draggable="false">
+                <span class="mt-ficha__texto"><span class="mt-ficha__nombre">{{label}}</span><span class="mt-ficha__detalle">{{typeLabel}}{{#if elsewhereText}} · {{elsewhereText}}{{/if}}</span></span>
+                {{#if assignedHere}}<span class="mt-config__asignada" role="img" title="{{assignedText}}" aria-label="{{assignedText}}"><i class="fas fa-check" aria-hidden="true"></i></span>
+                {{else}}<button type="button" class="mt-btn mt-icono mt-chico" data-library-add title="{{addLabel}}" aria-label="{{addLabel}}"><img src="{{@root.icons.mas}}" alt="" width="16" height="16"></button>{{/if}}
+              </li>
+            {{/each}}{{/each}}
+          </ul>
+          <p class="mt-config__sin-resultados" data-library-empty hidden>{{labels.noResults}}</p>
+        </div>
+      </div>
+
+      <footer class="mt-config__pie">{{labels.configHint}}</footer>
     </div>
   </section>
   {{/if}}

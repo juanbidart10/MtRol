@@ -1,0 +1,82 @@
+/* Configurador del Astrolabio (HUD-CONFIG-02). Sólo disposición: materiales y piezas vienen de la biblioteca (.mt-ui). */
+.mtrol-action-hud .mtrol-action-hud__config {
+  position:absolute;
+  left:var(--mtrol-astrolabio-config-x,0px);
+  bottom:calc(100% - var(--mtrol-astrolabio-config-y,0px));
+  width:min(1000px,100vw);
+  height:var(--mtrol-astrolabio-config-max-height,600px);
+  container:mt-config/inline-size;
+  font-family:var(--mt-fuente);
+  pointer-events:auto;
+
+  .mt-config{height:100%;padding:16px 22px 12px;gap:10px;filter:drop-shadow(0 12px 30px rgb(0 0 0/.6))}
+  .mt-config::before{background:linear-gradient(rgb(18 17 18/.35),rgb(18 17 18/.35)),var(--mt-granite-color) var(--mt-texture-granite) 0 0/var(--mt-granite-size)}
+
+  .mt-config__cabeza{flex:none;display:flex;align-items:center;gap:20px}
+  .mt-config__cabeza h2{display:flex;align-items:center;gap:12px;font-size:24px;line-height:1.1;white-space:nowrap}
+  .mt-config__cabeza h2 img{width:26px;height:26px}
+  .mt-config__ajustes{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:22px;font-size:16px}
+  .mt-config__tamano,.mt-config__tamano label,.mt-config__tema{display:flex;align-items:center;gap:9px;white-space:nowrap}
+  .mt-config__tamano input[type=range]{width:112px;height:20px;margin:0;padding:0;border:0;box-shadow:none;appearance:none;cursor:pointer;background:linear-gradient(#6B6154,#6B6154) center/100% 3px no-repeat}
+  .mt-config__tamano input[type=range]::-webkit-slider-runnable-track{background:none;border:0;box-shadow:none}
+  .mt-config__tamano input[type=range]::-moz-range-track{background:none;border:0;box-shadow:none}
+  .mt-config__tamano input[type=range]::-webkit-slider-thumb{appearance:none;box-sizing:border-box;width:14px;height:14px;margin:0;border:1px solid #7A5526;border-radius:50%;background:#D9AE62;box-shadow:none}
+  .mt-config__tamano input[type=range]::-moz-range-thumb{box-sizing:border-box;width:14px;height:14px;border:1px solid #7A5526;border-radius:50%;background:#D9AE62;box-shadow:none}
+  .mt-config__tamano output{min-width:46px;max-width:112px;font-size:14px;line-height:1.15;white-space:normal;color:var(--mt-tinta-valor)}
+  .mt-config__tema select{width:200px;text-overflow:ellipsis}
+
+  .mt-config__bancos{flex:none}
+  .mt-config__banco{position:relative;flex:1;min-width:0;display:flex}
+  .mt-config__banco .mt-solapa{padding-right:40px}
+  .mt-config__banco-nombre{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
+  .mt-config__cuenta{font-size:15px;color:var(--mt-tinta-suave)}
+  .mt-solapa[aria-pressed=true] .mt-config__cuenta{color:var(--mt-tinta-valor)}
+  .mt-config__lapiz{position:absolute;right:7px;top:8px}
+  .mt-config__editor{position:absolute;inset:4px 4px 6px;display:flex;align-items:center;gap:5px;background:#161617;z-index:1}
+  .mt-config__editor .mt-campo{flex:1}
+
+  .mt-config__ranuras{flex:none;display:flex;align-items:center;gap:14px}
+  .mt-config__ranuras ol{flex:1;min-width:0;list-style:none;margin:0;padding:3px;display:grid;grid-template-columns:repeat(10,minmax(0,78px));justify-content:space-between;gap:8px}
+  .mt-config__ranuras .mt-tecla{position:absolute;left:4px;top:4px;pointer-events:none}
+  .mt-config__quitar{position:absolute;right:-4px;top:-4px;display:grid;place-items:center;width:22px;height:22px;border:1px solid #8E3A33;border-radius:50%;background:#351417;color:#F6DAD2;font-size:12px;cursor:pointer;opacity:0}
+  .mt-casillero:hover .mt-config__quitar,.mt-casillero:focus-within .mt-config__quitar{opacity:1}
+  .mt-config__quitar:hover{background:#5A1E20}
+
+  .mt-config .mt-divisor{flex:none;margin:-3px 0}
+  .mt-config__aviso{flex:none}
+  .mt-config__buscar{flex:none;display:flex;align-items:center;gap:14px}
+  .mt-config__buscar h3{font-size:20px;white-space:nowrap}
+  .mt-config__buscar select{width:150px}
+
+  .mt-config__biblioteca{flex:1;min-height:0;display:grid;grid-template-columns:206px minmax(0,1fr);gap:16px}
+  .mt-config__categorias{display:flex;flex-direction:column;gap:2px;padding-right:10px;border-right:1px solid var(--mt-hilo)}
+  .mt-config__categorias button{flex:none;display:flex;align-items:center;gap:11px;min-height:36px;padding:0 10px;box-sizing:border-box;border-radius:4px;font-size:16px;line-height:1.1;color:#D8CBAE;cursor:pointer}
+  .mt-config__categorias button img{width:22px;height:22px;object-fit:contain;flex:none}
+  .mt-config__categorias button:hover{background:rgb(217 174 98/.08);color:#FFE9B4}
+  .mt-config__categorias button[aria-pressed=true]{background:rgb(120 84 34/.36);color:#FFE9B4;box-shadow:inset 2px 0 #C79B52}
+  .mt-config__lista{min-width:0;padding-right:8px}
+  .mt-config__lista ul{list-style:none;margin:0;padding:2px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .mt-config__asignada{flex:none;display:grid;place-items:center;width:32px;height:30px;color:#EBCB87;font-size:17px}
+  .mt-config__sin-resultados{padding:34px 10px;text-align:center;font-size:17px;color:var(--mt-tinta-suave)}
+  .mt-config__pie{flex:none;font-size:15px;font-style:italic;text-align:center;color:var(--mt-tinta-suave)}
+
+  /* Mientras se ajusta el tamaño sólo queda la cabecera, para ver el HUD detrás. */
+  .is-previewing &,&.is-previewing{
+    .mt-config>:not(.mt-config__cabeza){visibility:hidden}
+    .mt-config::before,.mt-config::after{visibility:hidden}
+    .mt-config__cabeza{background:#161617;outline:1px solid #6D5631;outline-offset:8px}
+  }
+
+  @container mt-config (max-width:860px){
+    .mt-config{padding-inline:16px}
+    .mt-config__ajustes{gap:12px}
+    .mt-config__tema select{width:130px}
+    .mt-config__tamano label{font-size:0;gap:0}
+    .mt-config__biblioteca{grid-template-columns:168px minmax(0,1fr)}
+    .mt-config__lista ul{grid-template-columns:minmax(0,1fr)}
+  }
+}
+
+@media (max-height:640px) {
+  .mtrol-action-hud .mtrol-action-hud__config .mt-config{gap:6px;padding-block:12px 8px;.mt-config__pie{display:none}}
+}

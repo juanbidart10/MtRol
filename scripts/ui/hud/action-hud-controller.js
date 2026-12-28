@@ -4,10 +4,12 @@ import {
   ACTION_HUD_SLOT_KINDS,
   ACTION_HUD_THEME_OVERRIDES,
   ACTION_HUD_UTILITIES,
+  clearBank as clearBankInConfig,
   clearSlot as clearSlotInConfig,
   cycleBank as cycleBankInConfig,
   keyLabelForSlot,
   moveSlot,
+  normalizeSlotDescriptor,
   parseHudDropData,
   renameBank as renameBankInConfig,
   resetBankLabel as resetBankLabelInConfig,
@@ -43,6 +45,8 @@ import { hudFormat, hudLocalize } from "./action-hud-i18n.js";
 import { ASTROLABIO_GEOMETRY } from "./astrolabio/astrolabio-geometry.js";
 import { ASTROLABIO_COMMON_ASSETS, projectAstrolabioSlots } from "./astrolabio/astrolabio-theme.js";
 import { describeResourceBar, resolveSlotOverlay } from "./astrolabio/astrolabio-gauges.js";
+import { MT_ACTION_CATEGORY_ICONS, MT_ICONS } from "../library/mt-icons.js";
+import { normalizeSearchText } from "./action-hud-library-filter.js";
 
 // ── Astrolabio Fase 2 (presentación) ─────────────────────────────────────────────────────────────
 // Estilo absoluto de cada hijo del contenedor 1280 × 400, tomado tal cual de geometria.json (vía
@@ -87,6 +91,10 @@ function slotStateAria(base, overlay) {
   return base;
 }
 
+const descriptorKey = descriptor => JSON.stringify(normalizeSlotDescriptor(descriptor));
+const sameDescriptor = (left, right) => descriptorKey(left) === descriptorKey(right);
+const CATEGORY_PLURAL = id => `MTROL.ActionHud.CategoryPlural.${id.charAt(0).toUpperCase()}${id.slice(1)}`;
+
 const themeOverrideLabel = value => hudLocalize(value === "auto" ? ACTION_HUD_THEME_AUTO_LABEL_KEY : ACTION_HUD_THEME_LABEL_KEYS[value]);
 
 // Textos fijos de la plantilla, resueltos con el idioma activo (o respaldo español) en cada render.
@@ -106,7 +114,20 @@ function buildLabels() {
     hudSize: hudLocalize("MTROL.ActionHud.UI.HudSize"),
     resetHudSize: hudLocalize("MTROL.ActionHud.UI.ResetHudSize"),
     configHint: hudLocalize("MTROL.ActionHud.UI.ConfigHint"),
-    closeConfig: hudLocalize("MTROL.ActionHud.UI.CloseConfig")
+    closeConfig: hudLocalize("MTROL.ActionHud.UI.CloseConfig"),
+    configTitle: hudLocalize("MTROL.ActionHud.UI.ConfigTitle"),
+    clearBank: hudLocalize("MTROL.ActionHud.UI.ClearBank"),
+    library: hudLocalize("MTROL.ActionHud.UI.Library"),
+    categories: hudLocalize("MTROL.ActionHud.UI.Categories"),
+    allCategories: hudLocalize("MTROL.ActionHud.CategoryPlural.All"),
+    search: hudLocalize("MTROL.ActionHud.UI.Search"),
+    filterLabel: hudLocalize("MTROL.ActionHud.UI.FilterLabel"),
+    filterAll: hudLocalize("MTROL.ActionHud.UI.FilterAll"),
+    filterFree: hudLocalize("MTROL.ActionHud.UI.FilterFree"),
+    filterAssigned: hudLocalize("MTROL.ActionHud.UI.FilterAssigned"),
+    noResults: hudLocalize("MTROL.ActionHud.UI.NoResults"),
+    confirm: hudLocalize("MTROL.ActionHud.UI.Replace"),
+    cancel: hudLocalize("MTROL.ActionHud.UI.Cancel")
   };
 }
 
@@ -451,6 +472,27 @@ export function createActionHudController({
     return updateConfig(config => setSlot(config, bank, index, descriptor));
   }
 
+  // Qué pasaría al soltar algo en una ranura, sin escribir. El configurador pide confirmación sólo cuando una acción
+  // de la biblioteca o un objeto taparía otra acción ("occupied"); entre ranuras se intercambian y nada se pierde.
+  function planDrop(bank, index, rawText) {
+    const actor = getActor();
+    const parsed = parseHudDropData(rawText);
+    if (!actor || !parsed) return { kind: "invalid" };
+    if (parsed.type === "slot") return { kind: "move" };
+    const next = service.descriptorFromDrop(actor, parsed);
+    if (!next) return { kind: "invalid" };
+    const current = getConfig(actor).banks[bank]?.slots?.[index] ?? null;
+    if (!current) return { kind: "free" };
+    if (sameDescriptor(current, next)) return { kind: "same" };
+    return {
+      kind: "occupied",
+      currentKey: descriptorKey(current),
+      currentName: service.resolveSlot(actor, current).label,
+      nextName: service.resolveSlot(actor, next).label
+    };
+  }
+
+  const clearBank = bank => updateConfig(config => clearBankInConfig(config, bank));
   const clearSlot = (bank, index) => updateConfig(config => clearSlotInConfig(config, bank, index));
   const renameBank = (bank, label) => updateConfig(config => renameBankInConfig(config, bank, label));
   const resetBankLabel = bank => updateConfig(config => resetBankLabelInConfig(config, bank));
@@ -516,6 +558,40 @@ export function createActionHudController({
     };
   }
 
+  // Biblioteca: mismas entradas y categorías que ya daba el servicio, más dónde está asignada cada una.
+  function buildPalette(actor, config) {
+    const places = new Map();
+    config.banks.forEach((bank, bankIndex) => bank.slots.forEach((descriptor, index) => {
+      if (!descriptor) return;
+      const key = descriptorKey(descriptor);
+      if (!places.has(key)) places.set(key, []);
+      places.get(key).push({ bank: bankIndex, index });
+    }));
+    return service.listPaletteEntries(actor).map(group => ({
+      ...group,
+      icon: MT_ACTION_CATEGORY_ICONS[group.id],
+      pluralLabel: hudLocalize(CATEGORY_PLURAL(group.id)),
+      count: group.entries.length,
+      entries: group.entries.map(entry => {
+        const found = places.get(descriptorKey(entry.descriptor)) ?? [];
+        const here = found.find(place => place.bank === config.activeBank) ?? null;
+        const others = [...new Set(found.filter(place => place.bank !== config.activeBank).map(place => place.bank))]
+          .map(bank => bankDisplayLabel(config.banks[bank], bank));
+        return {
+          ...entry,
+          typeLabel: group.label,
+          searchText: normalizeSearchText(entry.label),
+          assigned: found.length > 0,
+          assignedHere: here !== null,
+          assignedText: here ? hudFormat("MTROL.ActionHud.UI.AssignedHere", { key: slotKeyPlate(here.index) || here.index + 1 }) : "",
+          elsewhereText: others.length ? hudFormat("MTROL.ActionHud.UI.AssignedElsewhere", { banks: others.join(", ") }) : "",
+          addLabel: hudFormat("MTROL.ActionHud.UI.AddAction", { name: entry.label }),
+          dragData: JSON.stringify({ type: ACTION_HUD_DRAG_TYPES.ACTION, descriptor: entry.descriptor })
+        };
+      })
+    }));
+  }
+
   function buildContext() {
     const actor = getActor();
     if (!actor) {
@@ -528,7 +604,7 @@ export function createActionHudController({
     const slots = config.banks[activeBank].slots.map((descriptor, index) => {
       const keyLabel = slotKeyPlate(index);
       const ariaKey = keyLabel || hudLocalize("MTROL.ActionHud.UI.NoShortcut");
-      const base = { index, bank: activeBank, keyLabel, empty: !descriptor, style: geometryStyle(GEOMETRY_INDEX.slot0 + index) };
+      const base = { index, bank: activeBank, keyLabel, pickAria: hudFormat("MTROL.ActionHud.UI.PickSlot", { key: ariaKey }), empty: !descriptor, style: geometryStyle(GEOMETRY_INDEX.slot0 + index) };
       if (!descriptor) {
         return { ...base, overlay: slotOverlay({ empty: true }), ariaLabel: hudFormat("MTROL.ActionHud.UI.SlotEmptyAria", { key: ariaKey }) };
       }
@@ -574,6 +650,12 @@ export function createActionHudController({
           index, number: index + 1, label, active: index === activeBank,
           labelSource: bank.labelSource,
           isCustom: bank.labelSource === "custom",
+          occupied: bank.slots.filter(Boolean).length,
+          total: bank.slots.length,
+          isBankEmpty: !bank.slots.some(Boolean),
+          countAria: hudFormat("MTROL.ActionHud.UI.BankCountAria", { used: bank.slots.filter(Boolean).length, total: bank.slots.length }),
+          editAria: hudFormat("MTROL.ActionHud.UI.EditBankLabel", { label }),
+          inputAria: hudFormat("MTROL.ActionHud.UI.BankLabelInput", { number: index + 1 }),
           // El campo de edición muestra solo el rótulo explícito; vacío = default por índice.
           editLabel: bank.labelSource === "custom" ? bank.label : "",
           ariaLabel: hudFormat("MTROL.ActionHud.UI.BankAria", { number: index + 1, label }),
@@ -585,21 +667,18 @@ export function createActionHudController({
       }),
       astrolabio,
       slots: slots.map((slot, index) => ({ ...slot, astro: astrolabio.slots[index] })),
-      palette: configMode ? service.listPaletteEntries(actor).map(group => ({
-        ...group,
-        entries: group.entries.map(entry => ({
-          ...entry,
-          dragData: JSON.stringify({ type: ACTION_HUD_DRAG_TYPES.ACTION, descriptor: entry.descriptor })
-        }))
-      })) : []
+      icons: MT_ICONS,
+      allIcon: MT_ACTION_CATEGORY_ICONS.all,
+      palette: configMode ? buildPalette(actor, config) : []
     };
   }
 
+  // Clave del tooltip: índice de una ranura del banco activo o descriptor de una acción de la biblioteca.
   function describeSlot(index) {
     const actor = getActor();
     if (!actor) return null;
     const config = getConfig(actor);
-    return service.describe(actor, config.banks[config.activeBank].slots[index]);
+    return service.describe(actor, Number.isInteger(index) ? config.banks[config.activeBank].slots[index] : index);
   }
 
   // ── Fase 3A · layout del Astrolabio por usuario + actor (D-04, AST-01) ──────────────────────────
@@ -665,7 +744,7 @@ export function createActionHudController({
   const controller = Object.freeze({
     isEnabled, setEnabled, toggle: () => setEnabled(!isEnabled()), getActor, getConfig, refresh, rerender, refreshTooltip,
     activateSlot, handleSlotKey, handleBankKey, handleCycleKey, handleToggleKey, handleSettingsKey, slotKeyPlate,
-    assignFromDrop, clearSlot, renameBank, resetBankLabel, setTheme, selectBank, cycleBank, toggleConfigMode,
+    planDrop, assignFromDrop, clearSlot, clearBank, renameBank, resetBankLabel, setTheme, selectBank, cycleBank, toggleConfigMode,
     isConfigMode: () => configMode, toggleDharma, isDharmaArmed: dharmaArmed, buildContext, describeSlot,
     getDharmaState: () => dharma, isIntentInvalidated: id => invalidatedIntents.has(id),
     observeDharmaIdentity, invalidateDharma, clearDharmaEvidence,
