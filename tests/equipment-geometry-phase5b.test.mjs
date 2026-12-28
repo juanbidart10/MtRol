@@ -114,7 +114,7 @@ test("template itera slots y conserva vacio, ocupado, broken y fallback de image
   assert.match(template, /src="{{slot\.item\.img}}"[\s\S]*?data-fallback="icons\/svg\/item-bag\.svg"/);
   assert.equal((template.match(/title="{{slot\.tooltip}}/g) ?? []).length, 2);
   assert.equal((template.match(/alt="{{slot\.item\.name}}"/g) ?? []).length, 2);
-  assert.equal((template.match(/inventario\/mt-inv-{{slot\.drawing}}\.svg/g) ?? []).length, 2);
+  assert.equal((template.match(/inventario\/mt-inv-{{slot\.drawing}}\.webp/g) ?? []).length, 2);
   assert.equal((template.match(/{{#if slot\.broken}}: referencia rota/g) ?? []).length, 2);
 });
 

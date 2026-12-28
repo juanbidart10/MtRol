@@ -47,7 +47,7 @@ export const MTROL_EQUIPMENT_PRESENTATION_LABELS = Object.freeze({
   extra: "Capa"
 });
 
-/** Dibujo genérico de la ranura vacía: assets/ui/hoja/inventario/mt-inv-<dibujo>.svg */
+/** Dibujo genérico de la ranura vacía: assets/ui/hoja/inventario/mt-inv-<dibujo>.webp */
 const MTROL_EQUIPMENT_SLOT_DRAWINGS = Object.freeze({
   cabeza: "cabeza",
   cuello: "cuello",

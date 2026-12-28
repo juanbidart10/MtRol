@@ -247,7 +247,7 @@ export async function mountHud({ config = false, scale = 1, blocked = false, ful
       id, uuid: `Actor.hero.Item.${id}`, type: "competencia", name, img: encodeURI(`${ART}/${file}`),
       system: { categoria: CATEGORY[category], nivel: 1, descripcion: id === "muro" ? "Levanta una cortina de llamas que corta el paso y quema a quien la cruza." : "" }
     })),
-    { id: "pocion", uuid: "Actor.hero.Item.pocion", type: "objeto", name: "Poción de vida", img: `${LIB}/recursos/mt-res-vida.svg`, system: { tipoObjeto: "consumible", cantidad: 3, consumible: { operacion: "restore", recurso: "hp", valor: 10 } } }
+    { id: "pocion", uuid: "Actor.hero.Item.pocion", type: "objeto", name: "Poción de vida", img: `${LIB}/recursos/mt-res-vida.webp`, system: { tipoObjeto: "consumible", cantidad: 3, consumible: { operacion: "restore", recurso: "hp", valor: 10 } } }
   ]);
   const actor = {
     id: "hero", uuid: "Actor.hero", type: "personaje", name: "Lerathiel", img: `${ART}/Lerathiel.png`, isOwner: true, items,
@@ -287,9 +287,9 @@ export async function mountHud({ config = false, scale = 1, blocked = false, ful
 
 /* ---------- Objetos ---------- */
 const OBJECTS = {
-  pocion: { name: "Poción de vida", img: `${LIB}/recursos/mt-res-vida.svg`, system: { tipoObjeto: "consumible", material: "consumibles_libros", cantidad: 1, peso: 1, valor: 0, slot: "", equipable: false, danio: 0, defensa: 0, defensaBase: 0, descripcion: "Un frasco tibio con gusto a hierro.", consumible: { operacion: "restore", recurso: "hp", valor: 10 } } },
-  espada: { name: "Espada corta", img: `${LIB}/inventario/mt-inv-arma-1.svg`, system: { tipoObjeto: "arma", material: "hierro", cantidad: 1, peso: 3, valor: 40, slot: "manoDer", equipable: true, equipado: true, danio: 6, defensa: 0, defensaBase: 0, descripcion: "Hoja recta de un solo filo." } },
-  coraza: { name: "Coraza de placas", img: `${LIB}/inventario/mt-inv-pecho.svg`, system: { tipoObjeto: "armadura", material: "titanio", cantidad: 1, peso: 5, valor: 220, slot: "pecho", equipable: true, danio: 0, defensa: 12, defensaBase: 14, descripcion: "" } }
+  pocion: { name: "Poción de vida", img: `${LIB}/recursos/mt-res-vida.webp`, system: { tipoObjeto: "consumible", material: "consumibles_libros", cantidad: 1, peso: 1, valor: 0, slot: "", equipable: false, danio: 0, defensa: 0, defensaBase: 0, descripcion: "Un frasco tibio con gusto a hierro.", consumible: { operacion: "restore", recurso: "hp", valor: 10 } } },
+  espada: { name: "Espada corta", img: `${LIB}/inventario/mt-inv-arma-1.webp`, system: { tipoObjeto: "arma", material: "hierro", cantidad: 1, peso: 3, valor: 40, slot: "manoDer", equipable: true, equipado: true, danio: 6, defensa: 0, defensaBase: 0, descripcion: "Hoja recta de un solo filo." } },
+  coraza: { name: "Coraza de placas", img: `${LIB}/inventario/mt-inv-pecho.webp`, system: { tipoObjeto: "armadura", material: "titanio", cantidad: 1, peso: 5, valor: 220, slot: "pecho", equipable: true, danio: 0, defensa: 12, defensaBase: 14, descripcion: "" } }
 };
 
 export async function mountObject({ kind = "pocion", gm = true } = {}) {
@@ -303,11 +303,11 @@ export async function mountObject({ kind = "pocion", gm = true } = {}) {
 /* ---------- Comercio ---------- */
 const TRADE_ITEMS = {
   a: [
-    ["pocion", "Poción de vida", "recursos/mt-res-vida.svg", 7, { tipoObjeto: "consumible" }], ["mana", "Poción de maná", "recursos/mt-res-mana.svg", 3, { tipoObjeto: "consumible" }],
-    ["hierro", "Mineral de hierro", "inventario/mt-inv-carga.svg", 8, { tipoObjeto: "material", material: "hierro" }], ["cuero", "Cuero", "inventario/mt-inv-capa.svg", 5, { tipoObjeto: "material" }],
-    ["baston", "Bastón de fresno", "inventario/mt-inv-arma-2.svg", 1, { tipoObjeto: "arma", equipado: true }]
+    ["pocion", "Poción de vida", "recursos/mt-res-vida.webp", 7, { tipoObjeto: "consumible" }], ["mana", "Poción de maná", "recursos/mt-res-mana.webp", 3, { tipoObjeto: "consumible" }],
+    ["hierro", "Mineral de hierro", "inventario/mt-inv-carga.webp", 8, { tipoObjeto: "material", material: "hierro" }], ["cuero", "Cuero", "inventario/mt-inv-capa.webp", 5, { tipoObjeto: "material" }],
+    ["baston", "Bastón de fresno", "inventario/mt-inv-arma-2.webp", 1, { tipoObjeto: "arma", equipado: true }]
   ],
-  b: [["espada", "Espada corta", "inventario/mt-inv-arma-1.svg", 1, { tipoObjeto: "arma", danio: 6, material: "hierro", descripcion: "Hoja recta de un solo filo, con el pomo gastado por el uso." }], ["esmeralda", "Esmeralda", "progresion/mt-pro-orbes.svg", 4, { tipoObjeto: "general", valor: 90 }]]
+  b: [["espada", "Espada corta", "inventario/mt-inv-arma-1.webp", 1, { tipoObjeto: "arma", danio: 6, material: "hierro", descripcion: "Hoja recta de un solo filo, con el pomo gastado por el uso." }], ["esmeralda", "Esmeralda", "progresion/mt-pro-orbes.webp", 4, { tipoObjeto: "general", valor: 90 }]]
 };
 
 /* ---------- Hoja de personaje ---------- */
@@ -355,8 +355,8 @@ export async function mountSheet({ gm = false, tab = "personaje" } = {}) {
       cooldown: data.cooldown ? 3 : 0, rol: { attack: "offensive", spell: "control" }[category] ?? "utility"
     })),
     ...GEAR.map(([id, name, img, system, worn]) => item(id, "objeto", name, `${LIB}/inventario/${img}.svg`, { ...object(), equipable: true, equipado: worn, cantidad: 1, ...system })),
-    item("pocion", "objeto", "Poción de vida", `${LIB}/recursos/mt-res-vida.svg`, { ...object(), tipoObjeto: "consumible", cantidad: 3, peso: 1, consumible: { operacion: "restore", recurso: "hp", valor: 10 }, descripcion: "Un frasco tibio con gusto a hierro." }),
-    item("hierro", "objeto", "Mineral de hierro", `${LIB}/inventario/mt-inv-carga.svg`, { ...object(), tipoObjeto: "material", material: "hierro", cantidad: 8, peso: 1 })
+    item("pocion", "objeto", "Poción de vida", `${LIB}/recursos/mt-res-vida.webp`, { ...object(), tipoObjeto: "consumible", cantidad: 3, peso: 1, consumible: { operacion: "restore", recurso: "hp", valor: 10 }, descripcion: "Un frasco tibio con gusto a hierro." }),
+    item("hierro", "objeto", "Mineral de hierro", `${LIB}/inventario/mt-inv-carga.webp`, { ...object(), tipoObjeto: "material", material: "hierro", cantidad: 8, peso: 1 })
   ]);
   const worn = Object.fromEntries(GEAR.filter(entry => entry[4]).map(([id, , , { slot }]) => [slot, id]));
   actor.system.equipamiento = { ...actor.system.equipamiento, ...Object.fromEntries(slots.MTROL_BODY_SLOTS.map(slot => [slot, worn[slot] ?? ""])) };
