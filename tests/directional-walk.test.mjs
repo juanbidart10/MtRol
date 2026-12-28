@@ -371,6 +371,17 @@ test("un redibujado a mitad de camino sigue animando", async () => {
   assert.equal(at(200), frame("right", 3));
 });
 
+test("si Foundry descartó un cuadro, el redibujado vuelve a pedir las texturas y sigue animando", async () => {
+  const { layer, document, token, loads, at } = await ready();
+  walk(layer, document, [{ x: 900, y: 0 }], { facing: "right" });
+  at(0); at(100);
+  token.mesh.texture.valid = false;
+  layer.onDraw(token);
+  await flush();
+  assert.equal(loads.length, 56);
+  assert.equal(at(200), frame("right", 3));
+});
+
 // ---------- Configuración ----------
 
 test("el formulario ofrece animar, cuatro primeros cuadros, cantidad y velocidad", () => {
