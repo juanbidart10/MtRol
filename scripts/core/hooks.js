@@ -36,6 +36,7 @@ import { logger } from "../utils/logger.js";
 import { registerGroundCanvasHooks } from "../ground/ground-canvas-renderer.js";
 import { registerGroundDropAdapterHooks } from "../ground/ground-drop-adapter.js";
 import { registerCharacterJournalHooks } from "../ui/character-journal.js";
+import { registerDirectionalTokenHooks } from "../tokens/directional-token-layer.js";
 
 let actorRuntimeCacheHooksRegistered = false;
 
@@ -74,6 +75,7 @@ export function registerHooks() {
   registerMtrolAmbientFxHooks();
   registerTradeLifecycleHooks();
   registerCharacterJournalHooks();
+  registerDirectionalTokenHooks();
   registerMtrolTurnHooks();
   installSpecialAbilityAuthorityHooks();
   installMtrolInitiativeAdapter();

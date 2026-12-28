@@ -1,5 +1,14 @@
 {
   "MTROL": {
+    "DirectionalToken": {
+      "Legend": "Token direccional",
+      "Enabled": "Token direccional",
+      "Hint": "Cambia la imagen según hacia dónde se mueve el token y conserva la última orientación al detenerse. Necesita las cuatro imágenes; si falta alguna se usa la imagen convencional. Al activarla se marca «Bloquear rotación» para que la imagen no gire.",
+      "Front": "Frente (hacia abajo)",
+      "Back": "Espalda (hacia arriba)",
+      "Left": "Izquierda",
+      "Right": "Derecha"
+    },
     "ActionHud": {
       "Category": {
         "Attack": "Ataque",
