@@ -152,6 +152,14 @@ export function clearSlot(config, bank, index) {
   return normalizeActionHudConfig(next);
 }
 
+/** Vacía las diez ranuras de un banco. El nombre del banco y los otros dos bancos no cambian. */
+export function clearBank(config, bank) {
+  assertPosition(bank);
+  const next = toPlain(config);
+  next.banks[bank].slots = next.banks[bank].slots.map(() => null);
+  return normalizeActionHudConfig(next);
+}
+
 export function moveSlot(config, from, to) {
   assertPosition(from?.bank, from?.index);
   assertPosition(to?.bank, to?.index);

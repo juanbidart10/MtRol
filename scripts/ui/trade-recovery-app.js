@@ -36,7 +36,7 @@ export class MtrolTradeRecoveryApp extends ApplicationClass {
   }
 
   static DEFAULT_OPTIONS = {
-    classes: ["mtrol", "mtrol-trade-audit-history", "mtrol-trade-recovery"],
+    classes: ["mtrol", "mt-ui", "mtrol-trade-audit-history", "mtrol-trade-recovery"],
     position: { width: 1000, height: 640 },
     window: { title: "Comercios en revisión", resizable: true }
   };

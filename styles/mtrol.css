@@ -18,7 +18,6 @@
 @import url("./ui/panels.css");
 @import url("./ui/buttons.css");
 @import url("./ui/scrollbars.css");
-@import url("./ui/trade-dialog.css");
 @import url("./ui/dharma-selector.css");
 @import url("./ui/action-hud.css");
 @import url("./ui/action-hud-astrolabio.css");
@@ -39,12 +38,11 @@
 
 /* ========================================= */
 /* MTROL - ITEM SHEETS */
-/* Hojas de competencia y de objeto */
+/* Hoja de competencia */
 /* ========================================= */
 
 @import url("./sheets/item-fields.css");
 @import url("./sheets/competencia.css");
-@import url("./sheets/objeto.css");
 
 
 /* ========================================= */
@@ -68,6 +66,16 @@
 @import url("./sheets/hoja-base.css");
 @import url("./sheets/hoja-componentes.css");
 @import url("./sheets/hoja.css");
+
+/* ========================================= */
+/* MTROL - BIBLIOTECA COMPARTIDA (.mt-ui) */
+/* Tooltip, configurador, objetos y comercio: usan los materiales y piezas de la hoja */
+/* ========================================= */
+
+@import url("./ui/biblioteca.css");
+@import url("./ui/action-hud-config.css");
+@import url("./sheets/objeto.css");
+@import url("./ui/trade-dialog.css");
 
 #hotbar {
   display: none !important;

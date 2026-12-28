@@ -185,7 +185,7 @@
         "HudSizeValue": "{percent} %",
         "HudSizeLimited": "{percent} % · en esta ventana entra al {effective} %",
         "ResetHudSize": "Restablecer tamaño (100 %)",
-        "ConfigHint": "Arrastrá una acción a una ranura. Arrastrá entre ranuras para moverlas; clic derecho o × para vaciar.",
+        "ConfigHint": "Arrastrá una acción a una ranura o usá + para agregarla. Clic derecho o × para vaciar.",
         "CloseConfig": "Cerrar ajustes (Escape)",
         "TabCombat": "Combate",
         "TabCompetencies": "Competencias",
@@ -196,7 +196,32 @@
         "SlotLockedAria": "{slot}. No disponible: {reason}",
         "SlotLockedNoReason": "motivo no informado",
         "VitalHp": "Vida {value}",
-        "VitalMp": "Maná {value}"
+        "VitalMp": "Maná {value}",
+        "ShowDetails": "Ver desglose",
+        "ConfigTitle": "Configurar Astrolabio",
+        "BankCountAria": "{used} de {total} ranuras ocupadas",
+        "EditBankLabel": "Cambiar el nombre de {label}",
+        "BankLabelInput": "Nombre del banco {number}",
+        "ClearBank": "Vaciar banco",
+        "Library": "Biblioteca de acciones",
+        "Categories": "Categorías",
+        "Search": "Buscar acción…",
+        "FilterAll": "Todas",
+        "FilterFree": "Sin asignar",
+        "FilterAssigned": "Asignadas",
+        "FilterLabel": "Mostrar",
+        "AddAction": "Agregar {name}",
+        "AssignedHere": "En este banco, ranura {key}",
+        "AssignedElsewhere": "También en {banks}",
+        "NoResults": "Ninguna acción coincide con la búsqueda.",
+        "PickSlot": "Elegir la ranura {key} como destino",
+        "BankFull": "El banco {label} está lleno. Elegí una ranura y volvé a tocar + para reemplazarla.",
+        "Understood": "Entendido",
+        "ConfirmReplace": "La ranura {key} tiene {current}. ¿Reemplazarla por {next}?",
+        "ConfirmClear": "¿Vaciar {label}? Se quitan {count} acciones de sus ranuras; los otros bancos no cambian.",
+        "Replace": "Reemplazar",
+        "Clear": "Vaciar",
+        "Cancel": "Cancelar"
       },
       "Restriction": {
         "Blocking": "Bloquea",
@@ -211,6 +236,20 @@
         "CriticalChain": "Cadena crítica",
         "Fumble": "Pifia (total 0)",
         "RollResultEffects": "Efectos sobre el resultado"
+      },
+      "Nature": {
+        "Magical": "Mágica",
+        "Physical": "Física"
+      },
+      "CategoryPlural": {
+        "All": "Todas",
+        "Attack": "Ataques",
+        "Special": "Habilidades especiales",
+        "Spell": "Hechizos",
+        "Competency": "Competencias",
+        "Consumable": "Consumibles",
+        "Attribute": "Atributos",
+        "Utility": "Utilidades"
       }
     }
   }

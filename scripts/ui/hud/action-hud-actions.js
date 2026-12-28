@@ -821,7 +821,12 @@ export function createActionHudService({ engine, notify = globalThis.ui?.notific
       allowed: detail.available,
       humanReason: humanReason ?? detail.unavailableReason ?? null
     });
-    return Object.freeze({ cooldown, availability });
+    // Resumen para la vista compacta del tooltip: naturaleza y costes totales tal como los devuelve el motor.
+    const total = cost => (cost ? Number(cost.total ?? 0) || 0 : null);
+    const summary = read
+      ? Object.freeze({ nature: read.damage?.nature ?? null, mpCost: total(read.costs?.mp), hpCost: total(read.costs?.hp) })
+      : null;
+    return Object.freeze({ cooldown, availability, summary });
   }
 
   function listPaletteEntries(actor) {

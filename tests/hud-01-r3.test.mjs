@@ -233,13 +233,15 @@ test("HUD-01 R3 a11y: botones con aria-label, ranuras descritas por el tooltip y
   const buttons = [...template.matchAll(/<button\b[^>]*>/g)].map(match => match[0]);
   assert.ok(buttons.length >= 8);
   for (const button of buttons) assert.match(button, /aria-label="/, button);
-  assert.match(template, /class="mtrol-action-hud__tooltip"[^>]*id="mtrol-action-hud-tooltip"|id="mtrol-action-hud-tooltip"[^>]*class="mtrol-action-hud__tooltip"/);
+  assert.match(template, /class="mtrol-action-hud__tooltip[^"]*"[^>]*id="mtrol-action-hud-tooltip"|id="mtrol-action-hud-tooltip"[^>]*class="mtrol-action-hud__tooltip[^"]*"/);
   assert.match(template, /aria-describedby="mtrol-action-hud-tooltip"/);
   assert.match(template, /class="mtrol-action-hud__handle"[^>]*aria-label=/);
   assert.match(template, /<ol class="mtrol-action-hud__slots"[^>]*aria-label=/);
-  const app = source("scripts/ui/hud/action-hud-app.js");
-  assert.match(app, /"focusin"/);
-  assert.match(app, /"focusout"/);
+  // El enganche con mouse y foco es el mismo para todas las interfaces.
+  assert.match(source("scripts/ui/hud/action-hud-app.js"), /bindMtTooltip\(this\.tooltip, slot/);
+  const tooltip = source("scripts/ui/library/mt-tooltip.js");
+  assert.match(tooltip, /"focusin"/);
+  assert.match(tooltip, /"focusout"/);
   assert.match(source("styles/ui/action-hud.css"), /:focus-visible/);
 });
 

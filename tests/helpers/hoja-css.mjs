@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 
 const HOJA_FILES = ["hoja-base.css", "hoja-componentes.css", "hoja.css"];
-const HOJA_ROOT = ".mtrol-personaje";
+// La hoja sola, o la hoja junto con las interfaces que comparten la biblioteca.
+const HOJA_ROOTS = [".mtrol-personaje", ":is(.mtrol-personaje,.mt-ui)"];
 
 /** CSS de la hoja de personaje, en el orden en que lo carga styles/mtrol.css. */
 export async function readHojaCss() {
@@ -53,7 +54,7 @@ export function parseHojaRules(css) {
       token = "";
       if (!closed.prelude.startsWith("@") && closed.body) {
         const ancestors = stack.map(level => level.prelude).filter(Boolean);
-        const parents = ancestors.filter(level => !level.startsWith("@") && level !== HOJA_ROOT);
+        const parents = ancestors.filter(level => !level.startsWith("@") && !HOJA_ROOTS.includes(level));
         rules.push({
           selectors: splitSelectors([...parents, closed.prelude].join(" ")),
           body: closed.body,

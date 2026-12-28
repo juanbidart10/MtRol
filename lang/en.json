@@ -185,7 +185,7 @@
         "HudSizeValue": "{percent}%",
         "HudSizeLimited": "{percent}% · this window fits {effective}%",
         "ResetHudSize": "Reset size (100%)",
-        "ConfigHint": "Drag an action onto a slot. Drag between slots to move them; right-click or × to clear.",
+        "ConfigHint": "Drag an action onto a slot or use + to add it. Right click or × to clear.",
         "CloseConfig": "Close settings (Escape)",
         "TabCombat": "Combat",
         "TabCompetencies": "Competencies",
@@ -196,7 +196,32 @@
         "SlotLockedAria": "{slot}. Unavailable: {reason}",
         "SlotLockedNoReason": "no reason given",
         "VitalHp": "Health {value}",
-        "VitalMp": "Mana {value}"
+        "VitalMp": "Mana {value}",
+        "ShowDetails": "Show details",
+        "ConfigTitle": "Configure Astrolabe",
+        "BankCountAria": "{used} of {total} slots in use",
+        "EditBankLabel": "Rename {label}",
+        "BankLabelInput": "Name of bank {number}",
+        "ClearBank": "Clear bank",
+        "Library": "Action library",
+        "Categories": "Categories",
+        "Search": "Search action…",
+        "FilterAll": "All",
+        "FilterFree": "Not assigned",
+        "FilterAssigned": "Assigned",
+        "FilterLabel": "Show",
+        "AddAction": "Add {name}",
+        "AssignedHere": "In this bank, slot {key}",
+        "AssignedElsewhere": "Also in {banks}",
+        "NoResults": "No action matches your search.",
+        "PickSlot": "Choose slot {key} as the target",
+        "BankFull": "Bank {label} is full. Choose a slot and press + again to replace it.",
+        "Understood": "Got it",
+        "ConfirmReplace": "Slot {key} holds {current}. Replace it with {next}?",
+        "ConfirmClear": "Clear {label}? {count} actions leave their slots; the other banks do not change.",
+        "Replace": "Replace",
+        "Clear": "Clear",
+        "Cancel": "Cancel"
       },
       "Restriction": {
         "Blocking": "Blocks",
@@ -211,6 +236,20 @@
         "CriticalChain": "Critical chain",
         "Fumble": "Fumble (total 0)",
         "RollResultEffects": "Effects on the result"
+      },
+      "Nature": {
+        "Magical": "Magical",
+        "Physical": "Physical"
+      },
+      "CategoryPlural": {
+        "All": "All",
+        "Attack": "Attacks",
+        "Special": "Special abilities",
+        "Spell": "Spells",
+        "Competency": "Competencies",
+        "Consumable": "Consumables",
+        "Attribute": "Attributes",
+        "Utility": "Utilities"
       }
     }
   }

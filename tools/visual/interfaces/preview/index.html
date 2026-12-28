@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>MtRol: vista previa de interfaces</title>
+<meta name="claude:search" content="Vista previa interactiva de las interfaces de MtRol: ficha de personaje, HUD con tooltip, configurador del Astrolabio, editor de objetos y comercio. Granito oscuro con marcos dorados. Usa datos de ejemplo y no es Foundry.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:"MT Serif";src:url(systems/mtrol/assets/ui/hoja/tipografias/mt-pt-serif-400.woff2) format("woff2");font-display:swap}
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;overflow:hidden;background:#121112 url(systems/mtrol/assets/ui/hoja/texturas/mt-bg-panel-granite.webp);color:#EFE7D6;font:16px/1.3 "MT Serif",Georgia,serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid #EBCB87;outline-offset:-3px}
+#vistas{flex:none;display:grid;grid-template-columns:repeat(5,auto);border-bottom:1px solid #8E6A35}
+#vistas button{min-height:46px;padding:0 4px;color:#CDBE9E;border-bottom:3px solid transparent}
+#vistas [aria-pressed=true]{color:#FFE9B4;background:#471010;border-color:#D9AE62}
+#opciones{flex:none;display:flex;align-items:center;gap:6px;min-height:46px;padding:0 8px;overflow-x:auto}
+#opciones button{flex:none;min-height:44px;padding:0 10px;color:#CDBE9E}
+#opciones [aria-pressed=true]{color:#FFE9B4;text-decoration:underline;text-decoration-color:#D9AE62;text-decoration-thickness:2px;text-underline-offset:7px}
+#pc{margin-left:auto}
+#escena{flex:1;min-height:0;position:relative;overflow:auto hidden;background:#1a1b1e}
+iframe{display:block;width:100%;height:100%;border:0;transform-origin:0 0}
+#nota{flex:none;margin:0;padding:5px 10px;text-align:center;font-size:13px;color:#B9AF9E}
+@media(max-width:480px){#vistas button{font-size:14.5px}}
+</style>
+</head>
+<body>
+<nav id="vistas" aria-label="Interfaces"></nav>
+<div id="opciones"></div>
+<main id="escena"><iframe id="marco" src="vista.html" title="Interfaz de MtRol"></iframe></main>
+<p id="nota">Vista previa con datos de ejemplo. No es Foundry.</p>
+<script>
+{
+  const VISTAS = [
+    ["ficha", "Ficha", [["jugador", "Jugador"], ["gm", "GM"]]],
+    ["hud", "HUD", [["compacto", "Compacto"], ["desglose", "Con Shift"], ["bloqueado", "Bloqueado"]]],
+    ["astrolabio", "Astrolabio", [["parcial", "Con lugar"], ["lleno", "Banco lleno"]]],
+    ["objetos", "Objetos", [["pocion", "Consumible"], ["espada", "Arma"], ["coraza", "Armadura"]]],
+    ["comercio", "Comercio", [["pending", "Negociando"], ["invalid", "Invalidado"]]]
+  ];
+  const marco = document.getElementById("marco");
+  const escena = document.getElementById("escena");
+  const elegido = Object.fromEntries(VISTAS.map(([id, , opciones]) => [id, opciones[0][0]]));
+  let vista = VISTAS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : "ficha";
+  let pc = false;
+  const boton = (texto, activo, alTocar) => {
+    const nodo = document.createElement("button");
+    nodo.type = "button";
+    nodo.textContent = texto;
+    nodo.setAttribute("aria-pressed", activo);
+    nodo.addEventListener("click", alTocar);
+    return nodo;
+  };
+  const medir = () => {
+    const alto = escena.clientHeight;
+    Object.assign(marco.style, pc
+      ? { width: "1366px", height: "768px", transform: `scale(${alto / 768})` }
+      : { width: "100%", height: "100%", transform: "none" });
+  };
+  const enviar = () => marco.contentWindow.postMessage({ vista, opcion: elegido[vista] }, "*");
+  const dibujar = () => {
+    document.getElementById("vistas").replaceChildren(...VISTAS.map(([id, texto]) => boton(texto, id === vista, () => { vista = id; history.replaceState(null, "", `#${id}`); dibujar(); enviar(); })));
+    const actual = VISTAS.find(([id]) => id === vista);
+    const tamano = boton("Tamaño PC", pc, () => { pc = !pc; medir(); escena.scrollLeft = pc ? 100 : 0; dibujar(); enviar(); });
+    tamano.id = "pc";
+    document.getElementById("opciones").replaceChildren(...actual[2].map(([id, texto]) => boton(texto, id === elegido[vista], () => { elegido[vista] = id; dibujar(); enviar(); })), tamano);
+  };
+  addEventListener("message", event => { if (event.source === marco.contentWindow && event.data === "lista") enviar(); });
+  addEventListener("resize", medir);
+  dibujar();
+  medir();
+}
+</script>
+</body>
+</html>

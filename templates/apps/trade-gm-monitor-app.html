@@ -1,16 +1,16 @@
 {{#if forbidden}}
   <p class="trade-gm-error">Acceso exclusivo para GM.</p>
 {{else if unavailable}}
-  <section class="trade-gm-terminal">
+  <section class="trade-gm-terminal mt-escala">
     <h2>Sesión finalizada o no disponible</h2>
     <p>{{error}}</p>
     {{#if terminal}}<p><strong>{{terminal.state}}</strong> — {{terminal.id}}</p>{{/if}}
-    <button type="button" data-action="history"><i class="fas fa-book"></i> Ver historial</button>
+    <button type="button" class="mt-btn" data-action="history"><i class="fas fa-book"></i> Ver historial</button>
   </section>
 {{else}}
-  <section class="trade-gm-shell">
+  <section class="trade-gm-shell mt-escala">
     <header class="trade-gm-header">
-      <div><h2>SUPERVISIÓN DE COMERCIO</h2><code>{{view.sessionId}}</code></div>
+      <div><h2>Supervisión de comercio</h2><code>{{view.sessionId}}</code></div>
       <div class="trade-gm-status"><span>{{view.state}}</span><small>Revisión {{view.revision}}</small></div>
     </header>
 
@@ -27,7 +27,7 @@
             <img src="{{side.participant.actorImg}}" alt="">
             <div><h3>{{side.participant.actorName}}</h3><small>{{side.participant.actorUuid}}</small><small>{{side.participant.tokenUuid}}</small></div>
             <div class="trade-gm-confirm {{#if side.confirmation.current}}is-confirmed{{/if}}">
-              {{#if side.confirmation.current}}✓ CONFIRMADO{{else}}PENDIENTE{{/if}}
+              {{#if side.confirmation.current}}<i class="fas fa-circle-check" aria-hidden="true"></i> CONFIRMADO{{else}}PENDIENTE{{/if}}
               <small>rev. {{#if side.confirmation.revision}}{{side.confirmation.revision}}{{else}}—{{/if}}</small>
             </div>
           </header>
@@ -61,11 +61,11 @@
     </details>
 
     <footer class="trade-gm-actions">
-      <button type="button" data-action="history"><i class="fas fa-book"></i> Historial</button>
-      {{#if view.canPause}}<button type="button" data-action="pause"><i class="fas fa-pause"></i> Pausar</button>{{/if}}
-      {{#if view.canResume}}<button type="button" data-action="resume"><i class="fas fa-play"></i> Reanudar</button>{{/if}}
-      {{#if view.canReview}}<button type="button" data-action="review"><i class="fas fa-scale-balanced"></i> Ver en revisión</button>{{/if}}
-      <button type="button" class="trade-gm-cancel" data-action="cancel" {{#unless view.canCancel}}disabled{{/unless}} title="{{view.cancelDisabledReason}}"><i class="fas fa-ban"></i> Cancelar comercio</button>
+      <button type="button" class="mt-btn" data-action="history"><i class="fas fa-book"></i> Historial</button>
+      {{#if view.canPause}}<button type="button" class="mt-btn" data-action="pause"><i class="fas fa-pause"></i> Pausar</button>{{/if}}
+      {{#if view.canResume}}<button type="button" class="mt-btn" data-action="resume"><i class="fas fa-play"></i> Reanudar</button>{{/if}}
+      {{#if view.canReview}}<button type="button" class="mt-btn" data-action="review"><i class="fas fa-scale-balanced"></i> Ver en revisión</button>{{/if}}
+      <button type="button" class="mt-btn mt-borgona trade-gm-cancel" data-action="cancel" {{#unless view.canCancel}}disabled{{/unless}} title="{{view.cancelDisabledReason}}"><i class="fas fa-ban"></i> Cancelar comercio</button>
     </footer>
   </section>
 {{/if}}

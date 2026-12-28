@@ -1,0 +1,188 @@
+/* Biblioteca visual compartida de MtRol: piezas que la hoja no tenía y necesitan el tooltip, el configurador del
+   Astrolabio, el editor de objetos y Comercio. Materiales, marcos, botones, campos y separadores salen de
+   sheets/hoja-base.css y sheets/hoja-componentes.css: un cambio ahí llega a todas las interfaces.
+   Uso: contenedor con .mt-ui y, adentro, .mt-escala. Catálogo de piezas: docs/ui/biblioteca-visual.md. */
+.mt-ui {
+  --mt-tinta-suave:#B9AF9E;
+  --mt-tinta-alerta:#F0A79A;
+  --mt-tinta-exito:#A9CF72;
+  --mt-tinta-mana:#8FBBF5;
+  --mt-tinta-tipo:#B9A2DE;
+  --mt-hilo:rgb(184 137 74/.42);
+
+  /* ---------- Ventanas ApplicationV2 ---------- */
+  &.application {
+    container:mt-ventana/inline-size;
+    color:var(--mt-tinta-texto);
+    border:1px solid #4D4336;
+    border-radius:5px;
+    box-shadow:0 10px 34px rgb(0 0 0/.55);
+    background:var(--mt-granite-color) var(--mt-texture-granite) 0 0/var(--mt-granite-size);
+  }
+  &.application .window-header{padding:0 10px 0 20px}
+  &.application .window-header button{color:#D9AE62}
+  &.application .window-header button:focus-visible{outline:1.5px solid #E6DFD0}
+  &.application .window-resize-handle{filter:sepia(1) saturate(2)}
+
+  .mt-escala :where(h2,h3,h4){text-shadow:none;color:var(--mt-tinta-titulo);font-family:var(--mt-fuente)}
+  .mt-escala :where(button,select,input,textarea):disabled{cursor:not-allowed}
+  .mt-escala .mt-solo-lector{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+
+:is(.mtrol-personaje,.mt-ui) {
+  /* ---------- Desplazamiento ---------- */
+  .mt-desplaza{overflow:hidden auto;scrollbar-width:thin;scrollbar-color:#8E4632 #141212;overscroll-behavior:contain}
+
+  /* ---------- Campos ---------- */
+  .mt-rotulo{display:flex;flex-direction:column;gap:5px;min-width:0;font:400 16px/1.2 var(--mt-fuente);color:var(--mt-tinta-titulo)}
+  .mt-rotulo>.mt-campo{width:100%}
+  .mt-campo:focus,.mt-area:focus{outline:1.5px solid #E6DFD0;outline-offset:1px;border-color:#B88F4E}
+  .mt-campo:disabled,.mt-area:disabled{color:#CFC5B3;-webkit-text-fill-color:#CFC5B3;opacity:1;border-color:#4B443B}
+  .mt-campo:disabled:hover{border-color:#4B443B}
+  .mt-area{box-sizing:border-box;width:100%;min-height:96px;padding:9px 11px;resize:vertical;border:1px solid #6B6154;border-radius:5px;background:#121213;color:var(--mt-tinta-texto);font:400 16px/1.45 var(--mt-fuente);box-shadow:none}
+  .mt-area:hover{border-color:#B88F4E}
+  .mt-busqueda{position:relative;display:flex;flex:1;min-width:0}
+  .mt-busqueda>.mt-campo{flex:1;padding-left:36px}
+  .mt-busqueda>i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#D9AE62;font-size:15px;pointer-events:none}
+  .mt-campo::placeholder{color:#A39C8F;opacity:1}
+
+  /* ---------- Interruptor y casilla ---------- */
+  .mt-interruptor{display:inline-flex;align-items:center;gap:10px;cursor:pointer;font:400 16px/1.2 var(--mt-fuente);color:var(--mt-tinta-texto)}
+  .mt-interruptor>input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:42px;height:22px;margin:0;padding:0;border:1px solid #6B6154;border-radius:11px;background:#121213;box-shadow:none;cursor:inherit;transition:background .15s}
+  .mt-interruptor>input[type=checkbox]::before,.mt-interruptor>input[type=checkbox]::after{content:none}
+  .mt-interruptor>input[type=checkbox]::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#9C9284;transition:transform .15s,background .15s}
+  .mt-interruptor>input[type=checkbox]:checked{border-color:#B88F4E;background:#4A2F17}
+  .mt-interruptor>input[type=checkbox]:checked::after{transform:translateX(20px);background:#EBCB87}
+  .mt-interruptor:has(input:disabled){cursor:not-allowed;color:var(--mt-tinta-suave,#B9AF9E)}
+
+  /* ---------- Botones: variantes que faltaban ---------- */
+  .mt-btn.mt-dorado{--a:#8A6027;--z:#523510;color:#FFF3D6}
+  .mt-btn.mt-dorado:hover{--a:#A17332;--z:#654316}
+  .mt-btn.mt-dorado:disabled{--a:#1B1A19;--z:#121211;color:#8A857B}
+  .mt-btn.mt-chico{height:30px;font-size:16px;padding:0 10px}
+  .mt-btn.mt-icono.mt-chico{width:32px;height:30px;padding:0}
+  .mt-boton-llano{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:4px;color:#D9AE62;cursor:pointer}
+  .mt-boton-llano:hover:not(:disabled){background:rgb(217 174 98/.14);color:#FFE3A2}
+  .mt-boton-llano:disabled{opacity:.35}
+
+  /* ---------- Solapas (bancos y vistas) ---------- */
+  .mt-solapas{display:flex;gap:6px;border-bottom:1px solid var(--mt-hilo,rgb(184 137 74/.42))}
+  .mt-solapa{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;flex:1;min-width:0;height:44px;padding:0 12px;cursor:pointer;color:#D8CBAE;font:400 18px/1 var(--mt-fuente);border-radius:4px 4px 0 0;box-sizing:border-box}
+  .mt-solapa:hover{background:rgb(217 174 98/.08);color:#FFE9B4}
+  .mt-solapa[aria-pressed=true],.mt-solapa.is-active{color:#FFE9B4;background:linear-gradient(rgb(120 84 34/.16),rgb(120 84 34/.42))}
+  .mt-solapa[aria-pressed=true]::after,.mt-solapa.is-active::after{content:"";position:absolute;inset:auto 0 -2px;height:3px;background:var(--mt-texture-gold) 0 0/var(--mt-gold-size) var(--mt-gold-color)}
+
+  /* ---------- Fichas (objeto y acción) ---------- */
+  .mt-ficha{position:relative;box-sizing:border-box;display:flex;align-items:center;gap:11px;min-width:0;min-height:54px;padding:6px 9px;border:1px solid #453E35;border-radius:5px;background:rgb(12 12 12/.46);font:400 16px/1.25 var(--mt-fuente);color:var(--mt-tinta-texto)}
+  .mt-ficha:hover{border-color:#A98147}
+  .mt-ficha[draggable=true]{cursor:grab}
+  .mt-ficha__icono{flex:none;box-sizing:border-box;width:42px;height:42px;padding:2px;border:1px solid #6D5631;border-radius:4px;background:#101010;object-fit:cover}
+  .mt-ficha__texto{flex:1;min-width:0;display:grid;gap:2px}
+  .mt-ficha__nombre{font-weight:400;font-size:17px;color:#F6E3B4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mt-ficha__detalle{font-size:14px;color:var(--mt-tinta-suave,#B9AF9E);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mt-ficha__acciones{flex:none;display:flex;align-items:center;gap:7px}
+  .mt-ficha.is-apagada .mt-ficha__icono{filter:saturate(.3) brightness(.65)}
+  .mt-ficha.is-apagada .mt-ficha__nombre{color:#A79E8E}
+  .mt-ficha.is-invalid{border-color:#A2453B;background:rgb(92 21 20/.34)}
+
+  /* ---------- Selector de cantidad ---------- */
+  .mt-cantidad{display:inline-flex;align-items:stretch;height:32px;border:1px solid #6B6154;border-radius:5px;background:#121213;overflow:hidden}
+  .mt-cantidad>button{display:grid;place-items:center;width:28px;cursor:pointer}
+  .mt-cantidad>button:hover:not(:disabled){background:rgb(217 174 98/.16)}
+  .mt-cantidad>button:disabled img{opacity:.3}
+  .mt-cantidad>input{width:44px;height:auto;margin:0;padding:0;border:0;border-inline:1px solid #453E35;border-radius:0;background:none;box-shadow:none;text-align:center;font:400 17px/1 var(--mt-fuente);color:var(--mt-tinta-texto);appearance:textfield;-moz-appearance:textfield}
+  .mt-cantidad>input::-webkit-inner-spin-button{appearance:none}
+  .mt-cantidad>input:focus{outline:1.5px solid #E6DFD0;outline-offset:-2px}
+
+  /* ---------- Avisos e insignias ---------- */
+  .mt-aviso{display:flex;align-items:center;gap:11px;box-sizing:border-box;padding:9px 13px;border:1px solid #7A6236;border-radius:5px;background:#1D1712;color:var(--mt-tinta-texto);font:400 16px/1.35 var(--mt-fuente)}
+  .mt-aviso>i{flex:none;color:#D9AE62}
+  .mt-aviso>span{flex:1;min-width:0}
+  .mt-aviso.is-alerta{border-color:#8E3A33;background:#351417;color:#F6DAD2}
+  .mt-aviso.is-alerta>i{color:var(--mt-tinta-alerta,#F0A79A)}
+  .mt-insignia{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font:400 15px/1 var(--mt-fuente);color:var(--mt-tinta-suave,#B9AF9E)}
+  .mt-insignia.is-lista{color:var(--mt-tinta-exito,#A9CF72)}
+  .mt-insignia.is-alerta{color:var(--mt-tinta-alerta,#F0A79A)}
+
+  /* ---------- Casillero de acción ---------- */
+  .mt-casillero{position:relative;box-sizing:border-box;aspect-ratio:1;min-width:0}
+  .mt-casillero>button{position:relative;display:grid;place-items:center;box-sizing:border-box;width:100%;height:100%;cursor:pointer;border:16px solid transparent;border-image:url("../../assets/ui/hoja/marcos/mt-frame-equipment.svg") 16 stretch;background:#101010;background-clip:border-box}
+  .mt-casillero>button>img:first-child{position:absolute;inset:-11px;width:calc(100% + 22px);height:calc(100% + 22px);object-fit:cover;z-index:0;clip-path:polygon(5px 0,calc(100% - 5px) 0,100% 5px,100% calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,0 calc(100% - 5px),0 5px)}
+  .mt-casillero.is-empty>button>img:first-child{position:static;width:22px;height:22px;object-fit:contain;opacity:.6;clip-path:none}
+  .mt-casillero>button:hover{filter:brightness(1.18)}
+  .mt-casillero.is-selected::after,.mt-casillero.is-drop-target::after{content:"";position:absolute;inset:-3px;border:2px solid #EBCB87;border-radius:6px;pointer-events:none}
+  .mt-casillero.is-drop-target::after{border-style:dashed}
+  .mt-casillero.is-inert>button>img:first-child{filter:grayscale(.9) brightness(.55)}
+  .mt-tecla{display:inline-grid;place-items:center;box-sizing:border-box;min-width:22px;height:20px;padding:0 6px;border:1px solid #8A6A38;border-radius:3px;background:#1B1712;color:#F2DDAA;font:400 13px/1 var(--mt-fuente)}
+}
+
+/* ---------- Tooltip compartido ----------
+   Vive dentro de la interfaz que lo usa, pero se dibuja en la capa superior del navegador (popover):
+   no lo recorta ninguna ventana ni lo escala el Astrolabio. mt-tooltip.js calcula --mt-tooltip-*. */
+.mt-tooltip.mt-ui {
+  position:fixed;
+  inset:auto;
+  left:var(--mt-tooltip-x,0);
+  top:var(--mt-tooltip-y,0);
+  z-index:9999;
+  box-sizing:border-box;
+  width:max-content;
+  min-width:250px;
+  max-width:min(340px,calc(100vw - 16px));
+  margin:0;
+  padding:0;
+  border:0;
+  overflow:visible;
+  background:none;
+  color:var(--mt-tinta-texto);
+  font:400 16px/1.35 var(--mt-fuente);
+  pointer-events:none;
+
+  &[data-view=expanded]{max-width:min(460px,calc(100vw - 16px));width:460px}
+  .mt-tooltip__ficha{--e:16px;--n:16;--m:3px;--img:url("../../assets/ui/hoja/marcos/mt-frame-equipment.svg");position:relative;isolation:isolate;height:auto;max-height:calc(100vh - 16px);padding:15px 19px 13px;gap:9px}
+  .mt-tooltip__ficha::before{filter:brightness(1.45);clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 9px,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px),0 9px)}
+  .mt-tooltip__cabeza{display:flex;align-items:center;gap:13px}
+  .mt-tooltip__cabeza>img{width:50px;height:50px;padding:2px;border:1px solid #8A6A38;border-radius:4px;background:#101010;object-fit:cover;box-sizing:border-box;flex:none}
+  .mt-tooltip__cabeza strong{display:block;font:400 21px/1.15 var(--mt-fuente);color:var(--mt-tinta-titulo);overflow-wrap:anywhere}
+  .mt-tooltip__cabeza span{display:block;margin-top:3px;font-size:15px;color:var(--mt-tinta-tipo)}
+  .mt-tooltip__ficha>.mt-divisor{height:14px;background-size:100% 20px;margin:0}
+  .mt-tooltip__datos{display:flex;flex-wrap:wrap;gap:7px 16px;list-style:none;padding:0}
+  .mt-tooltip__datos>li{flex:1 1 100%;display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:center;font-size:17px;overflow-wrap:anywhere}
+  .mt-tooltip__datos>li>:first-child{justify-self:center}
+  .mt-tooltip__datos img{width:20px;height:20px;object-fit:contain}
+  .mt-tooltip__datos i{color:#D9AE62;font-size:16px}
+  /* La fórmula y su coste, en un mismo renglón si entran. */
+  .mt-tooltip__datos>[data-fact=formula]:has(+[data-fact=mpCost]){flex:1 1 auto}
+  .mt-tooltip__datos>[data-fact=mpCost]{flex:0 1 auto;gap:6px}
+  .mt-tooltip__datos .is-mana{color:var(--mt-tinta-mana)}
+  .mt-tooltip__datos .is-blocked{color:var(--mt-tinta-alerta)}
+  .mt-tooltip__texto{font-size:15px;line-height:1.4;white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7;overflow:hidden}
+  .mt-tooltip__campos{display:grid;gap:5px;font-size:15px}
+  .mt-tooltip__campos>div{display:grid;grid-template-columns:132px minmax(0,1fr);gap:10px;padding-top:5px;border-top:1px solid rgb(184 137 74/.2)}
+  .mt-tooltip__campos>div:first-child{border:0;padding-top:0}
+  /* Pantallas bajas: el desglose va en dos columnas para entrar entero. */
+  @media (max-height:850px) and (min-width:760px){
+    &[data-view=expanded]{width:720px;max-width:calc(100vw - 16px)}
+    .mt-tooltip__campos{display:block;columns:2;column-gap:26px}
+    .mt-tooltip__campos>div{break-inside:avoid;padding-block:5px}
+    .mt-tooltip__campos>div:first-child{padding-top:5px;border-top:1px solid rgb(184 137 74/.2)}
+  }
+  .mt-tooltip__campos dt{color:var(--mt-tinta-suave)}
+  .mt-tooltip__campos dd{overflow-wrap:anywhere}
+  .mt-tooltip__campos .is-blocked>dd{color:var(--mt-tinta-alerta)}
+  .mt-tooltip__campos .is-pending>dd{font-style:italic;color:var(--mt-tinta-suave)}
+  .mt-tooltip__campos ul{list-style:none;display:grid;gap:2px;margin-top:3px;padding:0}
+  .mt-tooltip__campos li{display:flex;flex-wrap:wrap;gap:2px 10px;color:var(--mt-tinta-texto);font-size:14px}
+  .mt-tooltip__campos li>:nth-child(2){margin-left:auto;color:var(--mt-tinta-valor)}
+  .mt-tooltip__campos li.is-blocking>:nth-child(2){color:var(--mt-tinta-alerta)}
+  .mt-tooltip__campos li>small{flex:1 0 100%;font-size:13px;color:var(--mt-tinta-suave)}
+  .mt-tooltip__pie{display:flex;align-items:center;gap:9px;font-size:14px;color:var(--mt-tinta-suave)}
+  .mt-tooltip__flecha{position:absolute;left:calc(var(--mt-tooltip-flecha,50%) - 9px);width:18px;height:18px;z-index:-1;transform:rotate(45deg);background:#2A2928;border:1.5px solid #C58630;clip-path:polygon(100% 0,100% 100%,0 100%)}
+  &[data-side=top] .mt-tooltip__flecha{bottom:-8px}
+  &[data-side=bottom] .mt-tooltip__flecha{top:-8px;clip-path:polygon(0 0,100% 0,0 100%)}
+  &:not([data-side=top],[data-side=bottom]) .mt-tooltip__flecha{display:none}
+}
+
+@media (prefers-reduced-motion:reduce) {
+  :is(.mtrol-personaje,.mt-ui) .mt-interruptor>input[type=checkbox]{&,&::after{transition:none}}
+}

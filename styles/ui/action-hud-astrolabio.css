@@ -222,30 +222,6 @@
 .mtrol-astrolabio .mtrol-astrolabio__slot.is-armed .mtrol-action-hud__slot-button { box-shadow: 0 0 10px 3px rgba(255, 140, 40, 0.8); }
 .mtrol-astrolabio .mtrol-astrolabio__slot .mtrol-action-hud__slot-clear { z-index: 1; pointer-events: auto; }
 
-/* Ajustes (modo configuración): panel sobre el Astrolabio, fuera del contenedor 1280 × 400. */
-.mtrol-astrolabio .mtrol-action-hud__config {
-  position: absolute;
-  left: var(--mtrol-astrolabio-config-x, 0px);
-  bottom: calc(100% - var(--mtrol-astrolabio-config-y, 0px));
-  width: min(760px, 100vw);
-  max-height: var(--mtrol-astrolabio-config-max-height, 50vh);
-  overflow: auto;
-  padding: 8px 10px;
-  background: #161523f2;
-  border: 1px solid #b89055;
-  border-radius: 12px;
-  font: 13px system-ui, sans-serif;
-  pointer-events: auto;
-}
-.mtrol-astrolabio .mtrol-action-hud__config-close { float: right; width: 24px; height: 24px; padding: 0; }
-.mtrol-astrolabio .mtrol-action-hud__reset-label { width: 24px; height: 24px; padding: 0; }
-.mtrol-astrolabio .mtrol-action-hud__scale { margin-top: 6px; }
-.mtrol-astrolabio .mtrol-action-hud__scale label { display: flex; align-items: center; gap: 8px; }
-.mtrol-astrolabio .mtrol-action-hud__scale input[type="range"] { width: 240px; accent-color: #e6b461; }
-.mtrol-astrolabio .mtrol-action-hud__config button:focus-visible,
-.mtrol-astrolabio .mtrol-action-hud__config input:focus-visible,
-.mtrol-astrolabio .mtrol-action-hud__config select:focus-visible { outline: 2px solid var(--mtrol-astrolabio-focus); }
-
 @media (prefers-reduced-motion: reduce) {
   .mtrol-astrolabio *,
   .mtrol-astrolabio *::before,

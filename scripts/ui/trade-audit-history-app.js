@@ -12,7 +12,7 @@ export class MtrolTradeAuditHistoryApp extends ApplicationClass {
   }
 
   static DEFAULT_OPTIONS = {
-    classes: ["mtrol", "mtrol-trade-audit-history"],
+    classes: ["mtrol", "mt-ui", "mtrol-trade-audit-history"],
     position: { width: 920, height: 700 },
     window: { title: "Historial de Comercio", resizable: true }
   };

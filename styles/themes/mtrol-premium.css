@@ -1,10 +1,11 @@
 /* =========================================================
    MTROL - PREMIUM THEME
    Sobrio, oscuro y dorado
+   Las reglas generales de etiquetas no entran en .mt-ui: esas interfaces usan la biblioteca visual
+   (styles/ui/biblioteca.css). :where() mantiene la especificidad de siempre.
 ========================================================= */
 
-.mtrol.sheet.personaje,
-.mtrol.sheet.objeto {
+.mtrol.sheet.personaje {
   color: var(--mtrol-silver);
 
   background:
@@ -13,8 +14,7 @@
     url("../../assets/ui/mtrol-arcane-bg.webp") center center / cover no-repeat !important;
 }
 
-.mtrol.sheet.personaje .window-content,
-.mtrol.sheet.objeto .window-content {
+.mtrol.sheet.personaje .window-content {
   background:
     radial-gradient(circle at 50% 0%, rgba(212, 175, 55, .05), transparent 34%),
     linear-gradient(180deg, rgba(8, 7, 6, .76), rgba(0, 0, 0, .90)) !important;
@@ -48,9 +48,9 @@
   backdrop-filter: blur(4px);
 }
 
-.mtrol h1,
-.mtrol h2,
-.mtrol h3 {
+.mtrol h1:where(:not(.mt-ui *)),
+.mtrol h2:where(:not(.mt-ui *)),
+.mtrol h3:where(:not(.mt-ui *)) {
   font-family: var(--mtrol-font-title) !important;
   color: var(--mtrol-gold-light) !important;
   letter-spacing: .3px;
@@ -60,9 +60,9 @@
     0 2px 5px rgba(0, 0, 0, 1) !important;
 }
 
-.mtrol input,
-.mtrol select,
-.mtrol textarea {
+.mtrol input:where(:not(.mt-ui *)),
+.mtrol select:where(:not(.mt-ui *)),
+.mtrol textarea:where(:not(.mt-ui *)) {
   color: #fff4dc !important;
 
   background:
@@ -75,15 +75,15 @@
   text-shadow: 0 0 4px rgba(0, 0, 0, 1);
 }
 
-.mtrol input:hover,
-.mtrol select:hover,
-.mtrol textarea:hover {
+.mtrol input:where(:not(.mt-ui *)):hover,
+.mtrol select:where(:not(.mt-ui *)):hover,
+.mtrol textarea:where(:not(.mt-ui *)):hover {
   border-color: rgba(255, 220, 120, .66) !important;
 }
 
-.mtrol input:focus,
-.mtrol select:focus,
-.mtrol textarea:focus {
+.mtrol input:where(:not(.mt-ui *)):focus,
+.mtrol select:where(:not(.mt-ui *)):focus,
+.mtrol textarea:where(:not(.mt-ui *)):focus {
   outline: none !important;
   border-color: rgba(255, 235, 170, .88) !important;
 
@@ -92,13 +92,13 @@
     inset 0 0 9px rgba(0, 0, 0, .82) !important;
 }
 
-.mtrol button {
+.mtrol button:where(:not(.mt-ui *)) {
   position: relative;
   overflow: hidden;
   font-family: var(--mtrol-font-title) !important;
 }
 
-.mtrol button::before {
+.mtrol button:where(:not(.mt-ui *))::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 -100%;
@@ -110,7 +110,7 @@
   transition: left .35s ease;
 }
 
-.mtrol button:hover::before {
+.mtrol button:where(:not(.mt-ui *)):hover::before {
   left: 100%;
 }
 

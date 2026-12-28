@@ -1,14 +1,14 @@
 {{#if forbidden}}
   <p class="trade-gm-error">Acceso exclusivo para GM.</p>
 {{else if unavailable}}
-  <section class="trade-gm-terminal">
+  <section class="trade-gm-terminal mt-escala">
     <h2>No se pudo leer el registro de comercios</h2>
     <p>{{error}}</p>
-    <button type="button" data-recovery-action="reevaluate"><i class="fas fa-rotate"></i> Reintentar</button>
+    <button type="button" class="mt-btn" data-recovery-action="reevaluate"><i class="fas fa-rotate"></i> Reintentar</button>
   </section>
 {{else}}
-  <section class="trade-gm-shell">
-    <header class="trade-gm-header"><div><h2>COMERCIOS EN REVISIÓN</h2></div><small>{{countText}}</small></header>
+  <section class="trade-gm-shell mt-escala">
+    <header class="trade-gm-header"><div><h2>Comercios en revisión</h2></div><small>{{countText}}</small></header>
     {{#if notice}}<p class="trade-recovery-notice {{#if notice.ok}}is-proven{{else}}is-insufficient{{/if}}" role="status">{{notice.text}}</p>{{/if}}
     <div class="trade-recovery-layout">
       <nav class="trade-recovery-list">
@@ -53,9 +53,9 @@
           </details>
 
           <footer class="trade-recovery-actions">
-            <button type="button" data-recovery-action="reevaluate" {{#if busy}}disabled{{/if}}>Reevaluar evidencia</button>
-            <button type="button" data-recovery-action="export" {{#if busy}}disabled{{/if}}>Exportar informe</button>
-            {{#if view.action}}<button type="button" class="is-main" data-recovery-action="recover" {{#if busy}}disabled{{/if}}>{{view.action.label}}</button>{{else}}<span>{{view.actionNotice}}</span>{{/if}}
+            <button type="button" class="mt-btn" data-recovery-action="reevaluate" {{#if busy}}disabled{{/if}}>Reevaluar evidencia</button>
+            <button type="button" class="mt-btn" data-recovery-action="export" {{#if busy}}disabled{{/if}}>Exportar informe</button>
+            {{#if view.action}}<button type="button" class="mt-btn mt-dorado is-main" data-recovery-action="recover" {{#if busy}}disabled{{/if}}>{{view.action.label}}</button>{{else}}<span>{{view.actionNotice}}</span>{{/if}}
           </footer>
         {{else if reviews.length}}<p>Elegí un comercio para ver su detalle.</p>{{/if}}
       </article>

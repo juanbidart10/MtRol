@@ -120,23 +120,24 @@ export function legacyPositionToAstrolabioLayout(legacy, { viewport, insets } = 
   };
 }
 
-export const ASTROLABIO_CONFIG_PANEL = Object.freeze({ width: 760, minHeight: 180, viewportHeight: 0.5 });
+export const ASTROLABIO_CONFIG_PANEL = Object.freeze({ width: 1000, minHeight: 600, idealHeight: 700, margin: 8 });
 
 /**
- * HUD-SIZE-01: rectángulo en pantalla del panel de ajustes. Va apoyado sobre el HUD, pero siempre completo dentro de
- * la ventana: con el HUD grande, arriba o contra un borde, el control de tamaño tiene que seguir al alcance.
- * `bottom` es la coordenada y del borde inferior del panel.
+ * Rectángulo en pantalla del configurador: centrado, apoyado sobre el HUD cuando hay lugar y, si no, a media altura.
+ * Siempre completo dentro de la ventana. `bottom` es la coordenada y del borde inferior del panel.
  */
 export function computeAstrolabioConfigPanel({ viewport, hud } = {}) {
   const width = Math.max(0, finiteOr(viewport?.width, 0));
   const height = Math.max(0, finiteOr(viewport?.height, 0));
-  const hudTop = finiteOr(hud?.top, 0);
-  const panelWidth = Math.min(ASTROLABIO_CONFIG_PANEL.width, width);
-  const preferred = Math.min(height * ASTROLABIO_CONFIG_PANEL.viewportHeight, hudTop);
-  const maxHeight = Math.min(height, Math.max(ASTROLABIO_CONFIG_PANEL.minHeight, preferred));
+  const { minHeight, idealHeight, margin } = ASTROLABIO_CONFIG_PANEL;
+  const above = Math.min(finiteOr(hud?.top, 0), height) - margin;
+  const fitsAbove = above >= minHeight;
+  const maxHeight = fitsAbove
+    ? Math.min(idealHeight, above)
+    : Math.min(height, Math.max(minHeight, Math.min(idealHeight, height - margin * 2)));
   return {
-    left: Math.min(Math.max(0, finiteOr(hud?.left, 0)), width - panelWidth),
-    bottom: Math.max(hudTop, maxHeight),
+    left: (width - Math.min(ASTROLABIO_CONFIG_PANEL.width, width)) / 2,
+    bottom: fitsAbove ? above : (height + maxHeight) / 2,
     maxHeight
   };
 }
