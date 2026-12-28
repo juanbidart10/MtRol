@@ -22,6 +22,7 @@ export function createActionHudConfigurator({ controller, tooltip } = {}) {
   // ---------- Aviso con confirmación, dentro del panel ----------
   function setNotice(notice) {
     view.notice = notice;
+    if (notice) tooltip.hide();
     syncNotice();
     if (notice) panel()?.querySelector(notice.confirm ? "[data-config-confirm]" : "[data-config-dismiss]")?.focus();
   }
@@ -153,7 +154,7 @@ export function createActionHudConfigurator({ controller, tooltip } = {}) {
     const list = box.querySelector("[data-library-list]");
     for (const card of box.querySelectorAll("[data-library-entry]")) {
       const { descriptor } = JSON.parse(card.dataset.hudDrag);
-      bindMtTooltip(tooltip, card, descriptor, () => findCard(card.dataset.hudDrag));
+      bindMtTooltip(tooltip, card, descriptor, () => findCard(card.dataset.hudDrag), { allowed: () => !view.notice });
       card.querySelector("[data-library-add]")?.addEventListener("click", event => {
         // Con teclado, el foco vuelve a la misma acción cuando el HUD se redibuja.
         if (event.detail === 0) focusDrag = card.dataset.hudDrag;

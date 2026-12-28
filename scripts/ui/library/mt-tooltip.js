@@ -142,12 +142,24 @@ export function createMtTooltipPresenter({ describe, render, keyTarget = () => g
 }
 
 /**
- * Engancha el tooltip a un elemento, igual con mouse y con foco de teclado. Al arrastrar se cierra.
+ * Engancha el tooltip a un elemento, igual con mouse y con foco de teclado. Al arrastrar o activar se cierra, para no
+ * tapar lo que la acción abra. Si después el contenido se mueve bajo un mouse quieto, no vuelve a aparecer.
+ * `allowed` permite a la interfaz no mostrarlo por un rato (por ejemplo, mientras hace una pregunta).
  */
-export function bindMtTooltip(presenter, target, key, anchor = target) {
-  const show = event => presenter.show(key, anchor, { shiftKey: event.shiftKey === true });
+let activatedAt = null;
+export function bindMtTooltip(presenter, target, key, anchor = target, { allowed = () => true } = {}) {
+  const show = event => { if (allowed()) presenter.show(key, anchor, { shiftKey: event.shiftKey === true }); };
   const hide = () => presenter.hide();
-  target.addEventListener("pointerenter", show);
+  target.addEventListener("pointerenter", event => {
+    if (activatedAt && event.clientX === activatedAt.x && event.clientY === activatedAt.y) return;
+    activatedAt = null;
+    show(event);
+  });
+  target.addEventListener("click", event => {
+    // Con el teclado no hay posición de mouse que recordar.
+    if (event.detail > 0) activatedAt = { x: event.clientX, y: event.clientY };
+    hide();
+  });
   target.addEventListener("pointerleave", hide);
   target.addEventListener("focusin", show);
   target.addEventListener("focusout", hide);

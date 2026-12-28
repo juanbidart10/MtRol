@@ -75,6 +75,20 @@
     .mt-config__biblioteca{grid-template-columns:168px minmax(0,1fr)}
     .mt-config__lista ul{grid-template-columns:minmax(0,1fr)}
   }
+  @container mt-config (max-width:560px){
+    .mt-config__cabeza{flex-wrap:wrap;gap:8px 12px}
+    .mt-config__cabeza h2{flex:1;font-size:21px}
+    .mt-config__ajustes{order:1;flex:1 0 100%;flex-wrap:wrap;gap:6px 12px;justify-content:space-between}
+    .mt-config__tamano{flex:1 0 100%}.mt-config__tamano output{flex:1;max-width:none}.mt-config__tema{flex:1}.mt-config__tema select{flex:1;width:auto}
+    .mt-config__banco .mt-solapa{padding-inline:8px 34px;gap:6px}
+    .mt-config__banco-nombre{display:none}
+    .mt-config__ranuras ol{grid-template-columns:repeat(5,minmax(0,62px))}
+    .mt-config__buscar{flex-wrap:wrap;gap:8px}.mt-config__buscar h3{flex:1 0 100%}.mt-config__buscar .mt-busqueda{flex:1}.mt-config__buscar select{width:120px}
+    .mt-config__biblioteca{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:8px}
+    .mt-config__categorias{flex-direction:row;overflow:auto hidden;padding:0 0 4px;border-right:0;border-bottom:1px solid var(--mt-hilo)}
+    .mt-config__categorias button{white-space:nowrap}
+    .mt-config__pie{display:none}
+  }
 }
 
 @media (max-height:640px) {
