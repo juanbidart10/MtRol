@@ -48,3 +48,8 @@ Una sola fuente de materiales y piezas para la hoja de personaje, el tooltip, el
 Monta el código real en Chromium sobre una imitación mínima de Foundry, captura cada estado y comprueba que nada quede cortado, más seis recorridos de comportamiento. No reemplaza la prueba en Foundry.
 
 Vista previa para el teléfono (ficha e interfaces en una página): `node tools/visual/interfaces/preview/build.mjs <carpeta nueva>`.
+
+## Rendimiento
+- Los íconos de `assets/ui/hoja/{atributos,iconos,inventario,progresion,recursos}` se usan en `.webp`. El `.svg` es el original y no se dibuja en pantalla: su ruido y sus desenfoques se recalculan en cada redibujo. Al agregar o cambiar uno: `node tools/visual/interfaces/iconos.mjs`.
+- La ventana de la hoja es una capa propia (`transform:translateZ(0)`) y cada pestaña se desplaza como capa (`will-change:scroll-position`). No usar `will-change:transform` en la ventana: desactiva el suavizado nítido del texto.
+- Para comparar dos versiones en la misma máquina: `node tools/visual/interfaces/rendimiento.mjs [--root <otra copia>]`.

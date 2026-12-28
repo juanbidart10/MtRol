@@ -51,7 +51,7 @@
     .header-button{flex:none;display:flex;align-items:center;gap:8px;margin:0;padding:5px 4px;font-size:19px;color:var(--mt-tinta-texto);text-shadow:none}
     .header-button>i{margin:0;font-size:19px;color:#D9AE62}
     .header-button:hover{color:#FFE3A2;text-shadow:none}
-    .header-button.close>i::before{content:"";display:block;width:24px;height:24px;background:url("../../assets/ui/hoja/iconos/mt-ico-cerrar.svg") center/contain no-repeat}
+    .header-button.close>i::before{content:"";display:block;width:24px;height:24px;background:url("../../assets/ui/hoja/iconos/mt-ico-cerrar.webp") center/contain no-repeat}
     :focus-visible{outline:1.5px solid #E6DFD0}
   }
   .window-content{position:relative;flex:1;min-height:0;margin:0;padding:0;overflow:hidden;color:inherit;background:none;font:400 16px/1.3 var(--mt-fuente)}
@@ -77,6 +77,9 @@
 
 /* ---------- Sólo la hoja: escala por ancho de ventana y pestañas ---------- */
 .mtrol-personaje {
+  /* Capa propia: al arrastrar la ventana el navegador mueve la imagen ya dibujada en vez de redibujarla en cada cuadro. */
+  &.window-app{transform:translateZ(0)}
+
   @container mt-ventana (min-width:1500px){.window-header,.mt-escala{zoom:1.1}}
   @container mt-ventana (max-width:1290px){.window-header,.mt-escala{zoom:.92}}
   @container mt-ventana (max-width:1190px){.window-header,.mt-escala{zoom:.85}}
@@ -85,7 +88,7 @@
 
   .mt-pestanas{flex:none;display:grid;grid-template-columns:1.08fr 1fr 1.2fr 1.08fr 1.08fr;padding:19px 22px 0;margin:0 0 12px}
   .mt-cuerpo{flex:1;min-height:0;position:relative}
-  .mt-cuerpo>.tab{display:none;height:100%;margin:0;overflow:hidden auto;padding:16px 14px 26px 20px;scrollbar-gutter:stable;outline:0;position:relative}
+  .mt-cuerpo>.tab{display:none;height:100%;margin:0;overflow:hidden auto;padding:16px 14px 26px 20px;scrollbar-gutter:stable;outline:0;position:relative;will-change:scroll-position}
   .mt-cuerpo>.tab.active{display:block}
   .mt-cuerpo>.tab::-webkit-scrollbar{width:10px}
   .mt-cuerpo>.tab::-webkit-scrollbar-track{background:#141212;border-radius:5px}
