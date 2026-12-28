@@ -24,9 +24,10 @@ ALCANCE: `scripts/tokens/` (nuevo), una línea de registro en `scripts/core/hook
 ## Política de orientación
 1. Un tramo va entre dos puntos no intermedios (igual que la rotación automática de Foundry). Decide el último tramo con desplazamiento en el plano.
 2. Diagonal: eje dominante. En empate (≤ 2 px) se conserva el eje previo y el sentido lo da el movimiento.
-3. Conservan la orientación: acciones de teletransporte (`blink`, `displace`: teletransporte, pegar, editar X/Y), cambios sólo de elevación, deshacer, rollback de movimiento y reversión por comercio.
+3. Conservan la orientación: acciones de teletransporte (`blink`, `displace`: teletransporte, pegar, editar X/Y), cambios sólo de elevación, rollback de movimiento y reversión por comercio.
+4. Deshacer (Ctrl+Z) no calcula una orientación nueva: Foundry restaura los datos previos de esa actualización, posición y orientación juntas.
 
-Los puntos 2 y 3 son la propuesta de MASTER.md, informada a Juan en el hilo; se cambian en `directional-facing.js`.
+Los puntos 2 a 4 siguen la propuesta de MASTER.md; se informan a Juan en el hilo; se cambian en `directional-facing.js`.
 
 ## Lerathiel: alineación
 Sólo se agregó espacio transparente alrededor de cada original (1024 × 1536); los píxeles originales están intactos y se recuperan recortando 1024 × 1536 desde el desplazamiento. El lienzo cuadrado evita deformaciones con cualquier ajuste de imagen de Foundry. Lienzos distintos dan la misma altura de cabeza a suela (89 % de la casilla) y los pies en el mismo punto.
