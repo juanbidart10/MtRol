@@ -10,7 +10,7 @@ import {
   resolveFacing
 } from "../scripts/tokens/directional-facing.js";
 import { DirectionalTokenLayer } from "../scripts/tokens/directional-token-layer.js";
-import { buildDirectionalFieldset, injectDirectionalFieldset } from "../scripts/tokens/directional-token-config.js";
+import { buildDirectionalFieldset, injectDirectionalFieldset, loadDirectionalFolder, matchFolderViews } from "../scripts/tokens/directional-token-config.js";
 
 const VIEWS = { front: "a/front.png", back: "a/back.png", left: "a/left.png", right: "a/right.png" };
 const isTeleport = action => action === "displace" || action === "blink";
@@ -444,6 +444,80 @@ test("el formulario usa los campos de flags, escapa rutas y no se duplica", () =
   assert.equal(injectDirectionalFieldset(app, { querySelector: () => null }, { localize: labels }), false);
 });
 
+// ---------- Cargar carpeta ----------
+
+const FOLDER = ["front", "back", "left", "right"].map(view => `worlds/mesa/Mi%20h%C3%A9roe/${view}.webp`);
+
+test("una carpeta se reconoce por el nombre de cada imagen, sin importar mayúsculas ni otros archivos", () => {
+  const { views, missing, repeated } = matchFolderViews([
+    "a/retrato.png", "a/front.txt", "a/FRONT.PNG", "a/back.webp", "a/Left.jpg", "a/right.png?v=2", "a/right-old.png"
+  ]);
+  assert.deepEqual(views, { front: "a/FRONT.PNG", back: "a/back.webp", left: "a/Left.jpg", right: "a/right.png?v=2" });
+  assert.deepEqual([missing, repeated], [[], []]);
+});
+
+test("una carpeta incompleta o con una vista repetida dice cuál es el problema", () => {
+  assert.deepEqual(matchFolderViews(["a/front.png", "a/back.png"]).missing, ["left", "right"]);
+  assert.deepEqual(matchFolderViews([...FOLDER, "x/left.png"]).repeated, ["left"]);
+  assert.deepEqual(matchFolderViews(undefined).missing, ["front", "back", "left", "right"]);
+});
+
+function createFolderForm({ enabled = false } = {}) {
+  const fields = Object.fromEntries(Object.keys(VIEWS).map(view => [view, { value: `antes/${view}.png` }]));
+  const changes = [];
+  const toggle = { checked: enabled, dispatchEvent: event => { changes.push(event.type); } };
+  return {
+    fields, toggle, changes,
+    fieldset: {
+      isConnected: true,
+      querySelector: selector => selector.includes("directional.enabled")
+        ? toggle
+        : fields[selector.match(/views\.(\w+)"/)?.[1]] ?? null
+    }
+  };
+}
+
+const folderOptions = (files, warnings = []) => ({
+  browse: async () => ({ files }),
+  notify: message => { warnings.push(message); },
+  localize: labels,
+  log: { warn() {} }
+});
+
+test("cargar una carpeta completa los cuatro campos y activa la opción; guardar queda en manos del usuario", async () => {
+  const form = createFolderForm();
+  const warnings = [];
+  assert.equal(await loadDirectionalFolder(form.fieldset, folderOptions(FOLDER, warnings)), true);
+  assert.deepEqual(Object.keys(VIEWS).map(view => form.fields[view].value).sort(), [...FOLDER].sort());
+  assert.equal(form.toggle.checked, true);
+  assert.deepEqual(form.changes, ["change"], "avisa el cambio para que se marque «Bloquear rotación»");
+  assert.deepEqual(warnings, []);
+});
+
+test("si falta una vista, está repetida o la carpeta no abre, avisa y no cambia ningún campo", async () => {
+  const cases = [
+    [folderOptions(FOLDER.slice(0, 3)), /FolderMissing.*Right/],
+    [folderOptions([...FOLDER, "x/front.png"]), /FolderRepeated.*Front/],
+    [{ ...folderOptions([]), browse: async () => { throw new Error("sin permiso"); } }, /FolderError/]
+  ];
+  for (const [options, expected] of cases) {
+    const form = createFolderForm();
+    const warnings = [];
+    assert.equal(await loadDirectionalFolder(form.fieldset, { ...options, notify: message => { warnings.push(message); } }), false);
+    assert.deepEqual(Object.values(form.fields).map(field => field.value), Object.keys(form.fields).map(view => `antes/${view}.png`));
+    assert.equal(form.toggle.checked, false);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], expected);
+  }
+});
+
+test("si la ventana se cerró mientras se leía la carpeta, no toca nada", async () => {
+  const form = createFolderForm();
+  form.fieldset.isConnected = false;
+  assert.equal(await loadDirectionalFolder(form.fieldset, folderOptions(FOLDER)), false);
+  assert.equal(form.fields.front.value, "antes/front.png");
+});
+
 // ---------- Integración y fronteras ----------
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -459,7 +533,10 @@ test("la capa no escribe documentos ni usa temporizadores o hooks por frame", ()
 test("los textos existen en español e inglés", () => {
   for (const lang of ["es", "en"]) {
     const group = JSON.parse(source(`lang/${lang}.json`)).MTROL.DirectionalToken;
-    for (const key of ["Legend", "Enabled", "Hint", "Front", "Back", "Left", "Right"]) assert.ok(group[key], `${lang}.${key}`);
+    for (const key of [
+      "Legend", "Enabled", "Hint", "Front", "Back", "Left", "Right",
+      "Folder", "FolderHint", "FolderMissing", "FolderRepeated", "FolderError"
+    ]) assert.ok(group[key], `${lang}.${key}`);
   }
   assert.equal(JSON.parse(source("lang/es.json")).MTROL.DirectionalToken.Enabled, "Token direccional");
 });
