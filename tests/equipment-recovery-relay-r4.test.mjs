@@ -299,3 +299,52 @@ test("R4 F1 relevo real preserva reservas Trade/Ground ajenas al Item reconcilia
   assert.deepEqual(sharedReservationLedger.list(), before);
   assert.equal(item.system.cantidad, 3);
 });
+
+// RUNTIME-CRYPTO-01 M9b: GM-B pide la operación, GM-A muere a mitad y GM-B
+// hereda la autoridad mientras todavía espera la respuesta de GM-A.
+async function gmBRequestInterrupted({ pendingItem = "shield" } = {}) {
+  const extra = pendingItem === "shield" ? [] : [{ id: pendingItem, slot: "cabeza" }];
+  const actor = makeActor({ items: [{ id: "shield", slot: "manoIzq" }, ...extra] });
+  let slotWritten;
+  let answer;
+  let counter = 0;
+  const slotPersisted = new Promise(done => { slotWritten = done; });
+  actor.hooks.afterSlots = () => { slotWritten(); return new Promise(() => {}); };
+  engine.configureEquipmentAuthorityForTests({
+    resolveActor: async uuid => documents.get(uuid) ?? null,
+    createTransactionId: () => `gm-b-tx-${actorCounter}-${++counter}`,
+    requestPrimaryGM: (_action, payload) => {
+      if (pendingItem === "shield") {
+        void oldGmEngine.runEquipmentTransitionCommand(payload, { requestingUserId: "gm2", isPrimaryGM: true });
+      }
+      return new Promise(done => { answer = done; });
+    }
+  });
+  if (pendingItem !== "shield") void oldGmEngine.equiparObjeto(actor, actor.items.get("shield"));
+  const request = engine.equiparObjeto(actor, actor.items.get(pendingItem));
+  await slotPersisted;
+  await settle();
+  const [receipt] = receipts(actor);
+  assert.equal(receipt.status, "applying");
+  actor.hooks.afterSlots = null;
+  return {
+    actor, transactionId: receipt.transactionId, writes: actor.log.length,
+    timeout: () => { answer({ ok: false, reasonCode: "SOCKET_TIMEOUT" }); return request; }
+  };
+}
+
+for (const [pendingItem, label] of [["shield", "la misma operación"], ["helmet", "otra operación del mismo Actor"]]) {
+  test(`RUNTIME-CRYPTO-01 M9b: GM-B hereda la autoridad mientras espera ${label} → reconcilia sin otra acción`, async () => {
+    const state = await gmBRequestInterrupted({ pendingItem });
+    gmADisconnects();
+    await assertReconciled(state); // sin esperar el timeout del pedido
+    const writes = state.actor.log.length;
+
+    assert.equal(engine.isEquipmentTransitionInFlight(state.actor), true, "la recuperación no libera la espera ajena");
+    assert.equal(await state.timeout(), false);
+    assert.equal(engine.isEquipmentTransitionInFlight(state.actor), false);
+    assert.equal(state.actor.log.length, writes, "el timeout tardío no escribe");
+    assert.equal(await engine.desequiparObjeto(state.actor, state.actor.items.get("shield")), true, warnings.join(" | "));
+    assertConsistent(state.actor);
+  });
+}
