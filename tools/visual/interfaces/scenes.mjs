@@ -57,6 +57,8 @@ export const SCENES = [
   { id: "21-comercio-solicitud", run: mount("mountTrade", { mode: "requested" }), check: fits(".mtrol-trade-app") },
   { id: "22-tooltip-objeto", run: steps(mount("mountTrade", {}), hover("[data-trade-list='other'] .mt-ficha"), shift), check: fits(TOOLTIP) },
 
+  ...["personaje", "combate", "competencias", "inventario", "progresion"].map((tab, index) => ({ id: `${23 + index}-hoja-${tab}`, run: mount("mountSheet", { tab }) })),
+
   // ---------- Comportamiento ----------
   { id: "50-agregar-reemplazar-vaciar", run: mount("mountHud", { config: true }), async check(page) {
     await page.locator("[data-library-search]").fill("orbe aum");
@@ -100,6 +102,24 @@ export const SCENES = [
     await page.waitForTimeout(100);
     await page.mouse.move(5, 5);
     assert.equal(await page.locator(TOOLTIP).count(), 0);
+  } },
+  { id: "56-tooltip-no-tapa", run: mount("mountHud", { config: true }), async check(page) {
+    const tooltip = page.locator(TOOLTIP);
+    await page.locator(`${PANEL} [data-slot-index='0'] [data-pick-slot]`).click();
+    assert.equal(await tooltip.count(), 0, "activar una ranura lo cierra");
+    await page.locator("[data-library-entry]", { hasText: "Orbe Aumentado" }).locator("[data-library-add]").click();
+    await page.locator("[data-config-confirm]").waitFor();
+    await page.waitForTimeout(150);
+    assert.equal(await tooltip.count(), 0, "el aviso corre la lista bajo el mouse quieto");
+    await page.locator("[data-library-entry]").nth(1).hover();
+    assert.equal(await tooltip.count(), 0, "con la pregunta abierta no aparece");
+    await page.locator("[data-config-dismiss]").click();
+    await page.locator("[data-library-entry]").nth(1).hover();
+    assert.equal(await tooltip.count(), 1, "después vuelve");
+  } },
+  { id: "57-hoja-arrastrar", run: mount("mountSheet", { tab: "inventario" }), async check(page) {
+    await page.locator(".mtrol-inventory-item-row[data-item-id='guantes']").dragTo(page.locator("[data-slot='brazos']"));
+    await page.waitForFunction(() => globalThis.__app.actor.system.equipamiento.brazos === "guantes");
   } },
   { id: "53-objeto-conserva-campos", run: mount("mountObject", { kind: "pocion" }), async check(page) {
     const read = () => page.evaluate(() => Object.fromEntries(new FormData(document.querySelector(".mtrol-objeto-sheet"))));

@@ -38,7 +38,7 @@ Una sola fuente de materiales y piezas para la hoja de personaje, el tooltip, el
 | Desplazamiento | `.mt-desplaza` | |
 
 ## Tooltip
-`createMtTooltipPresenter({ describe, render })` guarda qué está abierto; `attach(elemento)` se llama en cada render; `bindMtTooltip(presenter, nodo, clave, ancla)` lo engancha con mouse y teclado. Al cerrar la ventana hay que llamar a `hide()`: retira sus oyentes. Mantener Shift muestra el desglose y no consume la tecla, así que Shift+clic del GM sigue abriendo el ajuste por diferencia de nivel. Se dibuja en la capa superior del navegador: no lo recorta ninguna ventana ni lo escala el HUD.
+`createMtTooltipPresenter({ describe, render })` guarda qué está abierto; `attach(elemento)` se llama en cada render; `bindMtTooltip(presenter, nodo, clave, ancla)` lo engancha con mouse y teclado. Un clic lo cierra, para no tapar lo que se abra. Al cerrar la ventana hay que llamar a `hide()`: retira sus oyentes. Mantener Shift muestra el desglose y no consume la tecla, así que Shift+clic del GM sigue abriendo el ajuste por diferencia de nivel. Se dibuja en la capa superior del navegador: no lo recorta ninguna ventana ni lo escala el HUD.
 
 `describeObjectItem(item)` ya describe un Item cualquiera; el inventario de la hoja puede usarlo sin código nuevo. Todavía no está conectado ahí.
 
@@ -46,3 +46,5 @@ Una sola fuente de materiales y piezas para la hoja de personaje, el tooltip, el
 `npm ci --prefix tools/visual/interfaces && node tools/visual/interfaces/run.mjs --out <carpeta> [--only <texto>] [--size 1366x768,1920x1080]`
 
 Monta el código real en Chromium sobre una imitación mínima de Foundry, captura cada estado y comprueba que nada quede cortado, más seis recorridos de comportamiento. No reemplaza la prueba en Foundry.
+
+Vista previa para el teléfono (ficha e interfaces en una página): `node tools/visual/interfaces/preview/build.mjs <carpeta nueva>`.

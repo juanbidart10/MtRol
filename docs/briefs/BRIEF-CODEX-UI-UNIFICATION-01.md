@@ -4,9 +4,9 @@
 BRANCH: claude/project-thread-w2jebs → develop (borrador)
 DEPENDE DE: PR #76 (hoja nueva), sin integrar. No integrar antes que #76.
 BASE_SHA: c77082b1ab8a2a65fe6645f2fba6355b0715940d (cabeza de #76)
-HEAD_SHA: 4d58387 (código; después sólo documentación)
+HEAD_SHA: el de la cabeza del PR #77
 RIESGO: MEDIO (presentación; Comercio toca su ventana y su modelo de vista)
-STATUS: automatizado completo; falta Foundry real (ver «Evidencia»)
+STATUS: automatizado y Foundry real; falta repetir ahí dos correcciones visuales (ver «Evidencia»)
 ```
 Delta propio: `git diff c77082b..HEAD`. El PR contra develop muestra también #75 y #76 hasta que se integren.
 
@@ -30,7 +30,7 @@ Delta propio: `git diff c77082b..HEAD`. El PR contra develop muestra también #7
 
 ## Pruebas
 - PASS AUTOMATIZADO: `npm test` 3530 / 3529 / 0 / 1 omitida (la de siempre). Base #76: 3507 / 3506 / 0 / 1.
-- PASS AUTOMATIZADO en Chromium: `tools/visual/interfaces`, 27 escenas en 1280×720, 1366×768, 1920×1080 y 2560×1440. Usa el código real sobre una imitación de Foundry.
+- PASS AUTOMATIZADO en Chromium: `tools/visual/interfaces`, escenas en 1280×720, 1366×768, 1920×1080 y 2560×1440. Usa el código real sobre una imitación de Foundry.
 - Pruebas existentes adaptadas al diseño nuevo, a revisar: `trade-polish-phase9` 9-01 a 9-04, 9-06 y 9-07 (arte, tipografía y clases viejas), `trade-ui-phase7` 7-06 (`max` del campo), `hud-01-r3` (clases del tooltip y archivo donde vive `focusin`), `personaje-premium-mvp` (raíz `:is(.mtrol-personaje,.mt-ui)`).
 
 ## Evidencia
@@ -38,11 +38,13 @@ Delta propio: `git diff c77082b..HEAD`. El PR contra develop muestra también #7
 | --- | --- |
 | PASS AUTOMATIZADO | Tooltip compacto, ampliado, bloqueado y con enfriamiento; configurador, búsqueda, banco completo; HUD al 50 %; consumible, arma, armadura, equipamiento desplegado; Comercio pendiente, confirmado, invalidado, inspección, solicitud; supervisión, historial y revisión del GM |
 | PASS AUTOMATIZADO | Agregar, reemplazar, vaciar, arrastrar, Shift, conservar campos plegados, juntar cantidades, cierre sin oyentes |
-| NOT RUN | Todo en Foundry real: marco nativo de ventanas, dos sesiones comerciando, guardado real de objetos, tema claro de Foundry, módulos externos |
-| NOT RUN | Hoja de personaje después de integrar. Su CSS sólo amplía el selector raíz y agrega la regla de arrastre |
+| PASS RUNTIME (3c6450c, un GM y dos jugadores) | Hoja: cinco pestañas idénticas píxel a píxel a #76, y equipar arrastrando. HUD, configurador, objetos (sólo cambian los campos tocados), comercio (inventarios finales exactos en las tres sesiones), ventanas del GM, temas claro y oscuro |
+| FAIL corregido, falta repetir en Foundry | Un tooltip tapaba «Reemplazar» y «Cancelar» del configurador, y el diálogo de diferencia de nivel tras Shift+clic. Ahora un clic lo cierra, no reaparece bajo un mouse quieto y no se muestra mientras hay una pregunta (escena 56) |
+| FAIL en #76 solo (c77082b) | Equipar arrastrando no empieza. Corregido en esta rama (escena 57) |
+| NOT RUN | Pausar, Reanudar, Cancelar, Reevaluar y Exportar del GM; comercio completo a 1920×1080; Comercios en revisión en tema claro |
 
 ## Defectos encontrados y corregidos en esta rama
-- El reinicio `all: revert` de la hoja anula el efecto de `draggable="true"`: arrastrar seleccionaba texto. Corregido en `hoja-base.css`. **También alcanza a las filas de inventario de #76** (`tr.mtrol-draggable-objeto`): conviene verificarlo en Foundry sobre #76 solo.
+- El reinicio `all: revert` de la hoja anula el efecto de `draggable="true"`: arrastrar seleccionaba texto. Corregido en `hoja-base.css`. Alcanza a las filas de inventario de #76, confirmado en Foundry: no integrar #76 sin esta regla.
 - El configurador fallaba al abrirse si alguna acción del banco activo ya estaba asignada (la ficha no tiene botón +). Lo encontró el arnés, no las pruebas de Node.
 - En 1280×720 el texto del tamaño del HUD pisaba el título. En pantallas bajas el desglose no entraba: ahora usa dos columnas.
 

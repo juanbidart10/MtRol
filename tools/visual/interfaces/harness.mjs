@@ -1,10 +1,15 @@
 // Arnés visual de las interfaces unificadas. Monta en Chromium las aplicaciones, plantillas, hojas de estilo y modelos
 // de vista REALES del sistema sobre una imitación mínima de Foundry. Los personajes y objetos son inventados.
-const SYSTEM = "/systems/mtrol";
+// Las imágenes van con la ruta que usa Foundry; los módulos y archivos, con la dirección completa.
+const ASSETS = "systems/mtrol/assets";
+const SYSTEM = new URL("systems/mtrol", document.baseURI).href;
 const Handlebars = globalThis.Handlebars;
-const url = path => (/^(systems|icons)\//.test(path) ? `/${path}` : path);
+const url = path => new URL(path, document.baseURI).href;
+// La vista previa publicada trae los módulos en un solo archivo.
+const load = path => globalThis.MTROL_MODULES?.[path]?.() ?? import(`${SYSTEM}/${path}`);
 const texts = {};
-const readText = path => (texts[path] ??= fetch(url(path)).then(reply => reply.text()));
+// La vista previa publicada trae las plantillas juntas en un solo archivo.
+const readText = path => (texts[path] ??= globalThis.MTROL_TEXTS?.[path] ?? fetch(url(path)).then(reply => reply.text()));
 const json = async path => (await fetch(path)).json();
 const lang = { es: await json(`${SYSTEM}/lang/es.json`), en: await json(`${SYSTEM}/lang/en.json`) };
 const translate = key => key.split(".").reduce((node, part) => node?.[part], lang.es) ?? lang.es[key] ?? key;
@@ -80,16 +85,7 @@ class ApplicationV2 {
   async close() { await this._onClose({}); this.element?.remove(); this.element = null; }
 }
 
-// Lo justo de jQuery que usa la hoja de objetos.
-function $(nodes) {
-  const list = [...nodes];
-  return Object.assign(list, {
-    find: selector => $(list.flatMap(node => [...node.querySelectorAll(selector)])),
-    on(type, handler) { list.forEach(node => node.addEventListener(type.split(".")[0], handler)); return this; },
-    off() { return this; },
-    val(value) { list.forEach(node => { node.value = value; }); return this; }
-  });
-}
+const $ = globalThis.jQuery;
 
 class ItemSheet {
   constructor(item) { this.item = item; this.object = item; this.options = this.constructor.defaultOptions; this.position = {}; }
@@ -117,13 +113,77 @@ class ItemSheet {
   async close() { this.element[0].remove(); }
 }
 
+class ActorSheet {
+  constructor(actor) { this.actor = actor; this.object = actor; this.options = this.constructor.defaultOptions; this.position = {}; this.tab = this.options.tabs[0].initial; }
+  static get defaultOptions() { return { classes: [], width: 800, height: 600 }; }
+  get title() { return this.actor.name; }
+  get rendered() { return Boolean(this.element); }
+  getData() { return { cssClass: "editable" }; }
+  setPosition(position = {}) {
+    Object.assign(this.position, position);
+    for (const key of ["left", "top", "width", "height"]) if (Number.isFinite(position[key])) this.element[0].style[key] = `${position[key]}px`;
+    return this.position;
+  }
+  _saveScrollPositions() {}
+  _restoreScrollPositions() {}
+  activateListeners(html) {
+    const show = name => {
+      this.tab = name;
+      html.find("[data-group='primary'][data-tab], .sheet-tabs [data-tab]").each((_, node) => { node.classList.toggle("active", node.dataset.tab === name); });
+    };
+    html.find(".sheet-tabs [data-tab]").on("click", event => show(event.currentTarget.dataset.tab));
+    show(this.tab);
+    html.find("input[name], select[name], textarea[name]").on("change", ({ currentTarget: field }) => {
+      this.actor.update({ [field.name]: field.type === "checkbox" ? field.checked : field.type === "number" ? Number(field.value) : field.value });
+    });
+    html.find(this.options.dragDrop[0].dragSelector).each((_, node) => {
+      node.draggable = true;
+      node.addEventListener("dragstart", event => this._onDragStart(event));
+    });
+    this.element[0].ondragover = event => event.preventDefault();
+    this.element[0].ondrop = event => this._onDrop(event);
+  }
+  async close() { this.element?.remove(); this.element = null; }
+  // Foundry devuelve la hoja en el acto y dibuja después.
+  render(force = false, options = {}) {
+    this.drawing = (this.drawing ?? Promise.resolve()).then(() => this.draw(force, options));
+    return this;
+  }
+  async draw(force, options) {
+    if (!this.element && !force) return;
+    const html = $(Handlebars.compile(await readText(this.options.template))(this.getData()).trim());
+    if (!this.element) {
+      this.element = $(`<div class="app window-app ${this.options.classes.join(" ")}"><header class="window-header"><h4 class="window-title"></h4><a class="header-button close"><i class="fas fa-times"></i>Cerrar</a></header><section class="window-content"></section></div>`);
+      this.element.find(".window-title").text(this.title);
+      $(document.body).append(this.element);
+      const width = Math.min(options.width ?? this.options.width, innerWidth);
+      this.setPosition({ width, height: Math.min(options.height ?? this.options.height, innerHeight), left: (innerWidth - width) / 2, top: Math.min(options.top ?? 0, 40) });
+    }
+    const content = this.element.find(".window-content");
+    const scroll = content.find(".tab.active")[0]?.scrollTop ?? 0;
+    content.empty().append(html);
+    this.activateListeners(html);
+    const active = content.find(".tab.active")[0];
+    if (active) active.scrollTop = scroll;
+  }
+}
+
+/** Valores iniciales de un modelo de datos del sistema: alcanza con leer su esquema. */
+class Field { constructor(options = {}) { this.options = options; } get start() { return structuredClone(this.options.initial); } }
+class SchemaField { constructor(shape) { this.shape = shape; } get start() { return initial(this.shape); } }
+class ArrayField { get start() { return []; } }
+const initial = shape => Object.fromEntries(Object.entries(shape).map(([key, field]) => [key, field.start]));
+
 const notices = [];
-const notify = level => message => notices.push({ level, message });
+const notify = level => message => { notices.push({ level, message }); globalThis.dispatchEvent(new CustomEvent("mtrol-aviso", { detail: { level, message } })); };
 globalThis.foundry = {
   applications: { api: { ApplicationV2, HandlebarsApplicationMixin: Base => Base, DialogV2: { confirm: async () => false } } },
-  appv1: { sheets: { ItemSheet } },
+  appv1: { sheets: { ItemSheet, ActorSheet } },
+  abstract: { TypeDataModel: class {} },
+  data: { fields: new Proxy({ SchemaField, ArrayField }, { get: (known, name) => known[name] ?? Field }) },
   utils: {
     mergeObject: (a, b) => merge({ ...a }, b), deepClone: value => structuredClone(value), duplicate: value => structuredClone(value),
+    randomID: () => Math.random().toString(36).slice(2, 18).padEnd(16, "0"), getProperty: (object, path) => path.split(".").reduce((node, part) => node?.[part], object),
     escapeHTML: value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`)
   }
 };
@@ -132,11 +192,12 @@ globalThis.game = {
   user: { id: "jugador", isGM: false }, users: [], system: { id: "mtrol", version: "1.4.5" },
   settings: { get: () => undefined }, i18n: { lang: "es", localize: translate, format: (key, data) => translate(key).replace(/\{(\w+)\}/g, (_, name) => data[name]) }
 };
+Math.clamp ??= (value, min, max) => Math.min(Math.max(value, min), max);
 globalThis.CONFIG ??= {};
 globalThis.Hooks ??= { on() {}, once() {}, callAll() {} };
 
-const ART = `${SYSTEM}/assets/skills/banners`;
-const LIB = `${SYSTEM}/assets/ui/hoja`;
+const ART = `${ASSETS}/skills/banners`;
+const LIB = `${ASSETS}/ui/hoja`;
 const collection = list => Object.assign([...list], { get: id => list.find(item => item.id === id) ?? null });
 
 /* ---------- Astrolabio ---------- */
@@ -178,9 +239,9 @@ function readAbility([, , , , data], blockedReason) {
 }
 
 export async function mountHud({ config = false, scale = 1, blocked = false, full = false, y = null } = {}) {
-  const { createActionHudController } = await import(`${SYSTEM}/scripts/ui/hud/action-hud-controller.js`);
-  const { createActionHudService } = await import(`${SYSTEM}/scripts/ui/hud/action-hud-actions.js`);
-  const { MtrolActionHudApp } = await import(`${SYSTEM}/scripts/ui/hud/action-hud-app.js`);
+  const { createActionHudController } = await load("scripts/ui/hud/action-hud-controller.js");
+  const { createActionHudService } = await load("scripts/ui/hud/action-hud-actions.js");
+  const { MtrolActionHudApp } = await load("scripts/ui/hud/action-hud-app.js");
   const items = collection([
     ...ABILITIES.map(([id, name, category, file]) => ({
       id, uuid: `Actor.hero.Item.${id}`, type: "competencia", name, img: encodeURI(`${ART}/${file}`),
@@ -232,7 +293,7 @@ const OBJECTS = {
 };
 
 export async function mountObject({ kind = "pocion", gm = true } = {}) {
-  const { ObjetoSheet } = await import(`${SYSTEM}/scripts/sheets/items/objeto-sheet.js`);
+  const { ObjetoSheet } = await load("scripts/sheets/items/objeto-sheet.js");
   globalThis.game.user.isGM = gm;
   const sheet = new ObjetoSheet({ id: kind, uuid: `Item.${kind}`, type: "objeto", updates: [], async update(data) { this.updates.push(data); }, ...structuredClone(OBJECTS[kind]) });
   await sheet.render();
@@ -249,9 +310,79 @@ const TRADE_ITEMS = {
   b: [["espada", "Espada corta", "inventario/mt-inv-arma-1.svg", 1, { tipoObjeto: "arma", danio: 6, material: "hierro", descripcion: "Hoja recta de un solo filo, con el pomo gastado por el uso." }], ["esmeralda", "Esmeralda", "progresion/mt-pro-orbes.svg", 4, { tipoObjeto: "general", valor: 90 }]]
 };
 
+/* ---------- Hoja de personaje ---------- */
+const GEAR = [
+  ["yelmo", "Yelmo de cuero", "mt-inv-cabeza", { tipoObjeto: "armadura", slot: "cabeza", peso: 2, defensa: 3, defensaBase: 4 }, true],
+  ["coraza", "Coraza de placas", "mt-inv-pecho", { tipoObjeto: "armadura", slot: "pecho", peso: 5, defensa: 12, defensaBase: 14, material: "titanio" }, true],
+  ["botas", "Botas de viaje", "mt-inv-botas", { tipoObjeto: "armadura", slot: "pies", peso: 1, defensa: 2, defensaBase: 2 }, true],
+  ["espada", "Espada corta", "mt-inv-arma-1", { tipoObjeto: "arma", slot: "manoDer", peso: 3, danio: 6, material: "hierro", valor: 40, descripcion: "Hoja recta de un solo filo." }, true],
+  ["guantes", "Guantes de herrero", "mt-inv-guantes", { tipoObjeto: "armadura", slot: "brazos", peso: 1, defensa: 2, defensaBase: 2 }, false],
+  ["capa", "Capa gris", "mt-inv-capa", { tipoObjeto: "armadura", slot: "hombros", peso: 1, defensa: 1, defensaBase: 1, descripcion: "Lana gruesa, con olor a humo." }, false]
+];
+
+export async function mountSheet({ gm = false, tab = "personaje" } = {}) {
+  const [{ PersonajeSheet }, equipment, slots, ...models] = await Promise.all([
+    "scripts/sheets/actors/personaje-sheet.js", "scripts/items/equipment-engine.js", "scripts/constants/body-slots.js", "models/personaje-model.js", "models/objeto-model.js", "models/competencia-model.js"
+  ].map(path => load(path)));
+  const [person, object, competence] = [models[0].PersonajeDataModel, models[1].ObjetoDataModel, models[2].CompetenciaDataModel].map(model => () => initial(model.defineSchema()));
+  globalThis.game.user.isGM = gm;
+  const actor = {
+    id: "hero", uuid: "Actor.hero", documentName: "Actor", type: "personaje", name: "Lerathiel", img: `${ART}/Lerathiel.png`, isOwner: true, effects: [], flags: {},
+    testUserPermission: () => true, getFlag: () => undefined, getActiveTokens: () => [],
+    system: merge(person(), {
+      vitales: { hp: { value: 42, max: 55 }, mp: { value: 31, max: 80 } },
+      atributos: { resistencia: 3, fuerza: 3, destreza: 4, inteligencia: 5, voluntad: 4, percepcion: 4, carisma: 2, aura: 3, suerte: 1 },
+      identidad: { titulo: "La que escucha el fuego", classId: "bruja", raceId: "elfo", profesion: "Herborista", edad: 124 },
+      recursos: { nivel: 3, exp: 640, doblones: 215, dharma: 3, karma: 1, mvp: 2, estres: 4, corrupcion: 2 },
+      progression: { missionsCompleted: 7, dungeonsCompleted: 2, meritCredits: 1 },
+      orbs: [{ id: "o1", type: "ignis", level: 4 }, { id: "o2", type: "aqua", level: 2 }]
+    }),
+    async update(data) {
+      for (const [path, value] of Object.entries(data)) {
+        const parts = path.split(".");
+        const last = parts.pop();
+        parts.reduce((node, part) => (node[part] ??= {}), actor)[last] = value;
+      }
+      sheet.render(false);
+      return actor;
+    }
+  };
+  const item = (id, type, name, img, system) => ({ id, uuid: `Actor.hero.Item.${id}`, documentName: "Item", type, name, img, system, actor, parent: actor, effects: [], isOwner: true, getFlag: () => undefined, flags: {}, testUserPermission: () => true });
+  const level = { muro: 4, aliento: 3, cadenas: 2, explosion: 5, simbologia: 3, meditar: 2, ojo: 1 };
+  actor.items = collection([
+    ...ABILITIES.map(([id, name, category, file, data]) => item(id, "competencia", name, encodeURI(`${ART}/${file}`), {
+      ...competence(), nivel: level[id] ?? 1, categoria: CATEGORY[category], formula: data.formula ?? `1d10 + ${level[id] ?? 1}`, equipadaCombate: ["attack", "spell"].includes(category), damageType: data.nature ?? null,
+      cooldown: data.cooldown ? 3 : 0, rol: { attack: "offensive", spell: "control" }[category] ?? "utility"
+    })),
+    ...GEAR.map(([id, name, img, system, worn]) => item(id, "objeto", name, `${LIB}/inventario/${img}.svg`, { ...object(), equipable: true, equipado: worn, cantidad: 1, ...system })),
+    item("pocion", "objeto", "Poción de vida", `${LIB}/recursos/mt-res-vida.svg`, { ...object(), tipoObjeto: "consumible", cantidad: 3, peso: 1, consumible: { operacion: "restore", recurso: "hp", valor: 10 }, descripcion: "Un frasco tibio con gusto a hierro." }),
+    item("hierro", "objeto", "Mineral de hierro", `${LIB}/inventario/mt-inv-carga.svg`, { ...object(), tipoObjeto: "material", material: "hierro", cantidad: 8, peso: 1 })
+  ]);
+  const worn = Object.fromEntries(GEAR.filter(entry => entry[4]).map(([id, , , { slot }]) => [slot, id]));
+  actor.system.equipamiento = { ...actor.system.equipamiento, ...Object.fromEntries(slots.MTROL_BODY_SLOTS.map(slot => [slot, worn[slot] ?? ""])) };
+  const sheet = new PersonajeSheet(actor);
+  // En lugar del GM: aplica el cambio ya validado por la hoja.
+  equipment.configureEquipmentAuthorityForTests({
+    authority: { isPrimaryGM: () => false },
+    async requestPrimaryGM(_action, { itemId, operation }) {
+      const moved = actor.items.get(itemId);
+      const { slot } = moved.system;
+      const previous = actor.items.get(actor.system.equipamiento[slot]);
+      if (previous) previous.system.equipado = false;
+      moved.system.equipado = operation === "equip";
+      actor.system.equipamiento[slot] = moved.system.equipado ? itemId : "";
+      return { ok: true, result: { ok: true } };
+    }
+  });
+  sheet.tab = tab;
+  sheet.render(true);
+  await sheet.drawing;
+  return { sheet, actor, equipment };
+}
+
 export async function mountTrade({ mode = "pending" } = {}) {
-  const view = await import(`${SYSTEM}/scripts/trade/trade-view-model.js`);
-  const { MtrolTradeApp } = await import(`${SYSTEM}/scripts/ui/trade-app.js`);
+  const view = await load("scripts/trade/trade-view-model.js");
+  const { MtrolTradeApp } = await load("scripts/ui/trade-app.js");
   const actors = Object.fromEntries(["a", "b"].map(key => {
     const actor = { id: key, uuid: `Actor.${key}`, type: "personaje", isOwner: true, testUserPermission: () => true, system: { inventario: {}, equipamiento: {}, atributos: { fuerza: 5 } } };
     actor.items = collection(TRADE_ITEMS[key].map(([id, name, img, cantidad, system]) => ({
@@ -305,7 +436,7 @@ export async function mountGM({ kind = "monitor" } = {}) {
   globalThis.game.user.isGM = true;
   session.offers = Object.fromEntries(Object.entries(session.publicOffers).map(([key, list]) => [key, list.map(entry => ({ ...entry, actorUuid: session.participants[key].actorUuid }))]));
   session.reservations = Object.entries(session.offers).flatMap(([participantKey, list]) => list.map(entry => ({ ...entry, participantKey, sessionId: session.id })));
-  const gm = await import(`${SYSTEM}/scripts/trade/trade-gm-view-model.js`);
+  const gm = await load("scripts/trade/trade-gm-view-model.js");
   const at = "2026-12-27T21:14:00.000Z";
   const record = (auditId, finalState) => ({ auditId, finalState, state: finalState, startedAt: at, completedAt: at, completedText: at, participants: session.participants, participantA: session.participants.participantA, participantB: session.participants.participantB, offers: session.publicOffers, timeline: [{ at, type: "OFFER_SET", revision: 2, message: "" }], revision: 3 });
   const api = {
@@ -320,7 +451,7 @@ export async function mountGM({ kind = "monitor" } = {}) {
     })
   };
   const [file, name] = { monitor: ["trade-gm-monitor-app", "MtrolTradeGMMonitorApp"], history: ["trade-audit-history-app", "MtrolTradeAuditHistoryApp"], recovery: ["trade-recovery-app", "MtrolTradeRecoveryApp"] }[kind];
-  const App = (await import(`${SYSTEM}/scripts/ui/${file}.js`))[name];
+  const App = (await load(`scripts/ui/${file}.js`))[name];
   const gmApp = kind === "monitor" ? new App(session.id, { api }) : new App({ api });
   if (kind === "history") gmApp.selectedAuditId = "a1";
   await gmApp.render();
@@ -328,9 +459,10 @@ export async function mountGM({ kind = "monitor" } = {}) {
 }
 
 export async function settle() {
-  await Promise.all([...document.images].map(image => image.decode().catch(() => null)));
+  // Las imágenes diferidas que no se ven no terminan nunca de cargar.
+  await Promise.all([...document.images].filter(image => image.checkVisibility()).map(image => image.decode().catch(() => null)));
   await document.fonts.ready;
   await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
 }
 
-globalThis.__ui = { mountHud, mountObject, mountTrade, mountGM, settle, notices };
+globalThis.__ui = { mountSheet, mountHud, mountObject, mountTrade, mountGM, settle, notices };
