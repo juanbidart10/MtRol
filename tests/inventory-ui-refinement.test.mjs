@@ -173,7 +173,7 @@ test("slots exponen dibujo genérico y tooltip nativo con estadísticas reales",
 
   assert.equal(view.slots.find(slot => slot.id === "cabeza").drawing, "cabeza");
   await Promise.all(view.slots.map(slot =>
-    access(new URL(`../assets/ui/hoja/inventario/mt-inv-${slot.drawing}.svg`, import.meta.url))
+    access(new URL(`../assets/ui/hoja/inventario/mt-inv-${slot.drawing}.webp`, import.meta.url))
   ));
   assert.match(view.slots.find(slot => slot.id === "manoDer").tooltip, /Espada larga[\s\S]*Tipo: Arma[\s\S]*Peso: 2[\s\S]*Daño: 1d8/);
   assert.match(view.slots.find(slot => slot.id === "pecho").tooltip, /Defensa: 3/);

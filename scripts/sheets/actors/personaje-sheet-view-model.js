@@ -120,7 +120,7 @@ export function prepareProgressionEvaluationForSheet(evaluation, selectedKey = n
       ...requirement,
       label: visual.label,
       icon: visual.icon,
-      img: visual.drawing ? `${MTROL_PROGRESSION_ICON_PATH}${visual.drawing}.svg` : null,
+      img: visual.drawing ? `${MTROL_PROGRESSION_ICON_PATH}${visual.drawing}.webp` : null,
       imgSize: visual.imgSize ?? null,
       description: visual.description,
       valueText: isBoolean ? "—" : `${formatProgressionVisualNumber(requirement.current)} / ${formatProgressionVisualNumber(requirement.required)}`,

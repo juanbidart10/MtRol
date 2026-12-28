@@ -166,8 +166,8 @@ test("HP and MP share one clipped bar geometry driven by the real percentage", a
   assert.equal((template.match(/class="mt-barra mt-oro"/g) ?? []).length, 2);
   assert.match(template, /class="mt-vida mtrol-vital-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje\.hp}}%;"/);
   assert.match(template, /class="mt-mana mtrol-vital-fill" style="--mtrol-vital-percent: {{vitalesPorcentaje\.mp}}%;"/);
-  assert.match(template, /mt-res-vida\.svg/);
-  assert.match(template, /mt-res-mana\.svg/);
+  assert.match(template, /mt-res-vida\.webp/);
+  assert.match(template, /mt-res-mana\.webp/);
   assert.match(hojaRule(css, ".mt-vital .mtrol-vital-fill"), /--v:var\(--mtrol-vital-percent\)/);
   assert.match(hojaRule(css, ".mt-barra"), /clip-path:var\(--pico\)/);
   assert.match(hojaRule(css, ".mt-barra>div"), /clip-path:var\(--pico\)/);
@@ -200,11 +200,11 @@ test("attribute cards and actions use the approved MT artwork", async () => {
   const template = await readFile(templatePath, "utf8");
 
   for (const attribute of ["resistencia", "fuerza", "destreza", "inteligencia", "voluntad", "percepcion", "carisma", "aura", "suerte"]) {
-    assert.equal(template.split(`atributos/mt-attr-${attribute}.svg`).length - 1, 1, attribute);
+    assert.equal(template.split(`atributos/mt-attr-${attribute}.webp`).length - 1, 1, attribute);
   }
   assert.match(hojaRule(css, ".mt-marco.mt-atributo"), /mt-frame-attribute\.svg/);
   assert.match(hojaRule(css, ".mt-btn"), /mt-button\.svg/);
-  assert.equal((template.match(/mt-ico-dado\.svg/g) ?? []).length, 9);
+  assert.equal((template.match(/mt-ico-dado\.webp/g) ?? []).length, 9);
 });
 
 test("attributes form one ordered 3 by 3 visual grid without category headings", async () => {
