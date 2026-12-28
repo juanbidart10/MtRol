@@ -2,6 +2,26 @@
 
 `system.json` sigue en 1.4.7: el cambio de versión espera la autorización de Juan. Las pruebas automáticas usan dobles de Foundry; **no** son evidencia de runtime. Protocolo: `docs/runtime/release-1.4.8-qa-protocol.md`.
 
+## 0. R2 — HUD-148-01 (QA incremental de R07)
+
+```
+TASK: MTROL-1.4.8
+REVISION: R2
+BASE_SHA: be4ffa30c280093d8a913c7e53eba0ab42fb041e
+HEAD_SHA: el del PR #85
+STATUS: READY_FOR_INCREMENTAL_QA
+DELTA:
+- scripts/ui/hud.js:resolveActionHudActor. Con varios tokens, o uno sin Actor, el HUD caía en el personaje asignado.
+  Ahora: cero tokens → asignado; uno → sólo ese Actor o ninguno; dos o más → ninguno.
+- tests/release-148-hud-selection.test.mjs (RED bb58b92: 10 de 20 fallan → GREEN 20/20).
+CONTRACTS: sin cambios en pasivas, combate, inventario, autoridad, recibos ni recovery.
+RISKS: sin Actor activo el HUD no consume la tecla. Los números 1–0 llegan entonces a la barra de macros
+  de Foundry, como siempre que el HUD no aplica.
+NEXT: repetir R07 en Foundry.
+```
+
+Repetición de R07: con un personaje asignado, 1) sin tokens, el HUD muestra al asignado; 2) seleccionar K → K; 3) sumar P con Shift → HUD sin Actor, y ni el clic ni los atajos gastan MP, consumen la acción o crean mensajes de K, P o el asignado; 4) tres tokens → igual; 5) dejar sólo P → P; 6) un token sin Actor o ajeno → HUD sin Actor. Repetir con un asignado `character` y sin asignado. Vaciar antes la barra de macros o anotar qué contiene.
+
 ## 1. Causas raíz
 
 | Id | Causa | Dónde |

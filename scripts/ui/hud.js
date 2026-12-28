@@ -13,11 +13,12 @@ import { registerActionHudSettings, resolveUserSettingScope } from "./hud/action
 let controller = null;
 let engine = null;
 
-// Personaje del HUD: token controlado propio o, si no hay, el personaje asignado al usuario.
+// Personaje del HUD (R07). Sin tokens: el asignado al usuario. Con uno: sólo el Actor de ese token.
+// Con varios: ninguno. El asignado nunca reemplaza a una selección que no sirve.
 export function resolveActionHudActor() {
   const controlled = globalThis.canvas?.tokens?.controlled ?? [];
-  const tokenActor = controlled.length === 1 ? controlled[0]?.actor ?? null : null;
-  const candidate = tokenActor ?? globalThis.game?.user?.character ?? null;
+  if (controlled.length > 1) return null;
+  const candidate = controlled.length === 1 ? controlled[0]?.actor : globalThis.game?.user?.character;
   return isMtrolActor(candidate) && candidate.isOwner === true ? candidate : null;
 }
 

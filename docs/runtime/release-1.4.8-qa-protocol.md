@@ -21,7 +21,7 @@ Sólo en un mundo de QA aislado, nunca en el de campaña. Este documento no cont
 | R04 | token de P | seleccionar y atacar | igual que en 1.4.7 |
 | R05 | jugador 1, dueño de K | seleccionar K y actuar | HUD disponible |
 | R06 | jugador 2, sin permiso | intentar con K | sin HUD y sin acciones |
-| R07 | K y P en escena | alternar la selección, luego ambos, luego ninguno | sigue al token único; con dos no muestra Actor; sin tokens usa el personaje asignado |
+| R07 | K y P en escena | alternar la selección, luego ambos, luego ninguno | sigue al token único; con dos o más, o con uno sin Actor válido, el HUD queda sin Actor aunque haya personaje asignado; sin tokens usa el asignado. Pasos completos en el handoff, §0 |
 | R08 | dos tokens no vinculados de K en combate | turno de K1; probar K2; un enemigo ataca a K1 | K2 no puede actuar, finalizar turno ni responder; K1 sí. MP, HP y cooldown separados |
 | R09 | E en combate, golpe de D ≥ 21 en la cabeza | aplicar daño | casco destruido; HP perdido = max(0, D − 20 − 10). Con 45: 15 |
 | R10 | E sin armadura en la zona | aplicar daño D | HP perdido = max(0, D − 10) |
