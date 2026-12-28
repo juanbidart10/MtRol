@@ -21,6 +21,8 @@ ALCANCE: `scripts/tokens/` (nuevo), una línea de registro en `scripts/core/hook
 - **Carreras:** cada paso lleva número de secuencia y cada carga la firma de su configuración: ni una promesa ni una textura vieja pisan a una nueva.
 - **Textura faltante:** queda la última válida o la convencional, con un aviso por ruta.
 
+- **Cargar carpeta** (pedido de Juan, R2): abre el selector de carpetas de Foundry y completa los cuatro campos con las imágenes llamadas `front`, `back`, `left` y `right` (cualquier formato de imagen, sin distinguir mayúsculas; no busca en subcarpetas). Marca la opción y no guarda: guarda el formulario. Si falta una vista o hay dos imágenes para la misma, avisa y no cambia ningún campo, para no mezclar personajes. Sin permiso `FILES_BROWSE` el botón no aparece, igual que el de Foundry. La raíz de un origen no se puede elegir (límite de Foundry).
+
 ## Política de orientación
 1. Un tramo va entre dos puntos no intermedios (igual que la rotación automática de Foundry). Decide el último tramo con desplazamiento en el plano.
 2. Diagonal: eje dominante. En empate (≤ 2 px) se conserva el eje previo y el sentido lo da el movimiento.

@@ -450,9 +450,9 @@ const FOLDER = ["front", "back", "left", "right"].map(view => `worlds/mesa/Mi%20
 
 test("una carpeta se reconoce por el nombre de cada imagen, sin importar mayúsculas ni otros archivos", () => {
   const { views, missing, repeated } = matchFolderViews([
-    "a/retrato.png", "a/front.txt", "a/FRONT.PNG", "a/back.webp", "a/Left.jpg", "a/right.png?v=2", "a/right-old.png"
+    "a/retrato.png", "a/front/otra.png", "a/FRONT.PNG", "a/back.webp", "a/Left.jpg", "a/right.png", "a/right-old.png"
   ]);
-  assert.deepEqual(views, { front: "a/FRONT.PNG", back: "a/back.webp", left: "a/Left.jpg", right: "a/right.png?v=2" });
+  assert.deepEqual(views, { front: "a/FRONT.PNG", back: "a/back.webp", left: "a/Left.jpg", right: "a/right.png" });
   assert.deepEqual([missing, repeated], [[], []]);
 });
 
@@ -509,6 +509,47 @@ test("si falta una vista, está repetida o la carpeta no abre, avisa y no cambia
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], expected);
   }
+});
+
+test("el botón abre el selector de carpetas y pide las imágenes de la carpeta elegida", async () => {
+  const saved = { foundry: globalThis.foundry, CONST: globalThis.CONST, ui: globalThis.ui };
+  const opened = [];
+  const requests = [];
+  class FilePicker {
+    constructor(options) { opened.push(options); }
+    async browse() { return this; }
+    static async browse(...request) { requests.push(request); return { files: FOLDER }; }
+  }
+  globalThis.foundry = { applications: { apps: { FilePicker: { implementation: FilePicker } } } };
+  globalThis.CONST = { IMAGE_FILE_EXTENSIONS: { png: "image/png", webp: "image/webp" } };
+  globalThis.ui = { notifications: { warn: assert.fail } };
+  try {
+    const form = createFolderForm();
+    let click;
+    const button = { addEventListener: (name, fn) => { click = fn; }, closest: () => form.fieldset };
+    const tab = {
+      insertAdjacentHTML() {},
+      querySelector: selector => selector === "[data-mtrol-directional-folder]" ? button : null
+    };
+    injectDirectionalFieldset({ id: "app", token: createDocument() }, { querySelector: () => tab }, { localize: labels });
+    click();
+    assert.equal(opened[0].type, "folder");
+    assert.equal(opened[0].current, "antes/front.png");
+    const extensions = [".png", ".webp"];
+    opened[0].callback("worlds/mesa", { activeSource: "data", source: {} });
+    opened[0].callback("vistas", { activeSource: "s3", source: { bucket: "mesa" } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests, [["data", "worlds/mesa", { extensions }], ["s3", "vistas", { extensions, bucket: "mesa" }]]);
+    assert.equal(form.fields.back.value, FOLDER[1]);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
+
+test("sin permiso para explorar archivos no se ofrece el botón", () => {
+  const options = { enabled: false, views: VIEWS, localize: labels, idPrefix: "app" };
+  assert.match(buildDirectionalFieldset(options), /data-mtrol-directional-folder/);
+  assert.doesNotMatch(buildDirectionalFieldset({ ...options, canBrowse: false }), /data-mtrol-directional-folder/);
 });
 
 test("si la ventana se cerró mientras se leía la carpeta, no toca nada", async () => {

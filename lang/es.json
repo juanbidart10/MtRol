@@ -7,7 +7,12 @@
       "Front": "Frente (hacia abajo)",
       "Back": "Espalda (hacia arriba)",
       "Left": "Izquierda",
-      "Right": "Derecha"
+      "Right": "Derecha",
+      "Folder": "Cargar carpeta",
+      "FolderHint": "Completa las cuatro vistas si las imágenes de la carpeta se llaman front, back, left y right. Los cambios se aplican al guardar.",
+      "FolderMissing": "No se cargó la carpeta. Faltan estas vistas:",
+      "FolderRepeated": "No se cargó la carpeta. Hay más de una imagen para:",
+      "FolderError": "No se pudo abrir la carpeta."
     },
     "ActionHud": {
       "Category": {
