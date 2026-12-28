@@ -1,0 +1,20 @@
+/* Aproximación mínima del marco de ventanas de Foundry v14, sólo para el arnés. No reemplaza la prueba en Foundry. */
+@layer foundry {
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { overflow: hidden; color: #efe6d8; font: 14px/1.4 Signika, sans-serif; background: #23262b repeating-conic-gradient(#30343b 0 25%, #1c1e22 0 50%) 50% / 160px 160px; }
+  button { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 32px; padding: 0 8px; border: 1px solid #555; border-radius: 4px; background: #333; color: inherit; font: inherit; cursor: pointer; }
+  input[type="text"], input[type="number"], input[type="search"], select, textarea { width: 100%; height: 32px; padding: 0 8px; border: 1px solid #555; border-radius: 4px; background: #222; color: inherit; font: inherit; }
+  textarea { height: auto; }
+  h1, h2, h3, h4 { margin: 0 0 8px; border-bottom: 1px solid #555; }
+  p { margin: 8px 0; }
+  img { border: 1px solid #111; }
+  table { width: 100%; margin: 8px 0; border-collapse: collapse; background: rgb(0 0 0 / 10%); }
+  [hidden] { display: none; }
+  .application, .app.window-app { position: absolute; display: flex; flex-direction: column; min-width: 200px; max-width: 100vw; max-height: 100vh; border: 1px solid #111; border-radius: 6px; background: #1b1b1f; box-shadow: 0 0 20px #000; }
+  .application.sin-marco { display: block; border: 0; background: none; box-shadow: none; max-width: none; max-height: none; }
+  .window-header { flex: 0 0 36px; display: flex; align-items: center; gap: 4px; padding: 0 8px; }
+  .window-header .window-title { flex: 1; margin: 0; border: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  .window-header button.header-control { flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; background: none; }
+  .window-content { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 16px; overflow: hidden auto; }
+}
