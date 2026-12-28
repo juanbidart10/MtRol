@@ -271,16 +271,16 @@ for (const [hosting, remote] of [["gm-b", "gm-a"], ["gm-a", "gm-b"]]) {
   });
 }
 
-test("los commands idempotentes del registry (daño, MP, movimiento, comercio) aceptan replay entre GM con y sin Web Crypto", async () => {
+test("los commands idempotentes del registry (comercio, oposición, Ground) aceptan replay entre GM con y sin Web Crypto", async () => {
   createWorld({ secure: ["gm-b"] });
   const actor = createActor();
   let effects = 0;
   const dispatchFrom = (id, value) => world.clients[id].run(() => {
     const registry = new CommandRegistry({ receiptStore: world.clients[id].store, observability: null });
-    registry.register("resource.test", async payload => { effects += 1; return { value: payload.value }; }, {
+    registry.register("trade.test", async payload => { effects += 1; return { value: payload.value }; }, {
       scope: "world", receiptTarget: () => actor
     });
-    return registry.dispatch({ command: "resource.test", transactionId: "shared", payload: { value } },
+    return registry.dispatch({ command: "trade.test", transactionId: "shared", payload: { value } },
       { isPrimaryGM: true, requestingUserId: id });
   });
   const first = await dispatchFrom("gm-a", 7);

@@ -16,9 +16,11 @@ Base `9919296` (develop) · RED `5a3a29d` · GREEN `81c146d` · Riesgo CRÍTICO 
 | Consumidor | Usa SHA-256 | Efecto antes del arreglo con Primary sin Web Crypto |
 | --- | --- | --- |
 | `items/equipment-engine.js` | Sí, tras validar permisos y antes de abrir el receipt | Equipar/desequipar fallaba sin escribir nada |
-| `runtime/command-registry.js` | Sí, en todo command idempotente (daño, recursos, MP, movimiento, acciones, oposición, comercio, progresión, estados, Orbe) | Fallaba antes de ejecutar el handler |
+| `runtime/command-registry.js` | Sí, sólo en los commands registrados como idempotentes: `trade.*` (crear, aceptar, ofertar, confirmar, cancelar, pausar, reanudar, recuperar), `opposition.declare-response`, `opposition.resolve`, `opposition.cancel`, `opposition.reaction-complete` y `ground.reconcile` | Comercio, cierre de oposiciones y reconciliación Ground fallaban antes de ejecutar el handler |
 | `runtime/ground-commands.js` | Sí: payload, snapshot de origen e inspección en recovery | El drop fallaba antes del receipt; en recovery el origen quedaba `UNREADABLE` |
 | `runtime/recovery-coordinator.js`, `runtime/runtime-foundation.js`, `runtime/transaction-coordinator.js`, `ground/ground-receipt-scope.js`, `trade/trade-runtime-repository.js`, `trade/trade-execution-correspondence.js`, `trade/trade-recovery-diagnosis.js`, `actions/action-engine.js`, `actions/action-damage-engine.js`, `actions/action-lifecycle-evidence.js`, `actions/response-attempt.js` | No: claves, lectura, scopes o canonicalización | Sin efecto directo |
+
+No pasan por SHA-256 (no fallaban por esta causa): daño, MP, Dharma, consumibles, movimiento, turnos, estados, progresión, Forja y Orbe.
 
 Otros usos de `crypto` en `scripts/`: sólo `randomUUID`, que tampoco existe en contexto no seguro. Todos usan antes `foundry.utils.randomID` o acceden con `?.` y tienen esa alternativa: no bloquean.
 
