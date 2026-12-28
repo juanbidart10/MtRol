@@ -1,260 +1,49 @@
-/* =========================================================
-   MTROL - OBJETO SHEET
-========================================================= */
+/* Editor de objetos (ITEM-UI-02). Sólo disposición: materiales y piezas vienen de la biblioteca (.mt-ui). */
+.mtrol.mt-ui.objeto {
+  &.window-app{min-width:360px}
+  .window-title{line-height:1.4}
+  .window-content{display:flex;flex-direction:column;height:auto;min-height:0}
+  .mtrol-objeto-sheet{flex:1;min-height:0}
+  .mt-objeto{flex:1;min-height:0;display:flex;flex-direction:column;gap:13px;padding:18px 24px 26px;scrollbar-gutter:stable}
+  .mt-objeto>*{flex:none}
 
-.mtrol.sheet.objeto {
-  min-height: 0;
-  color: var(--mtrol-silver);
-  font-family: var(--mtrol-font-body);
-}
+  .mt-objeto__cabeza{display:grid;grid-template-columns:124px minmax(0,1fr);gap:22px;align-items:center}
+  .mt-objeto__imagen{width:124px;height:124px;padding:9px}
+  .mt-objeto__imagen .profile-img{display:block;width:100%;height:100%;object-fit:contain;cursor:pointer}
+  .mt-objeto__imagen:hover::after{filter:brightness(1.25)}
+  .mt-objeto__identidad{display:grid;gap:12px;min-width:0}
+  .mt-objeto__nombre{height:42px;font-size:22px;color:var(--mt-tinta-titulo)}
+  .mt-objeto__tipo{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--mt-tinta-suave)}
+  .mt-objeto__tipo img{width:22px;height:22px;object-fit:contain}
+  .mt-objeto__tipo .mt-insignia{margin-left:auto}
 
-.mtrol.sheet.objeto .window-content {
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
+  .mt-objeto__seccion{display:grid;gap:12px}
+  .mt-objeto__seccion h2{display:flex;align-items:center;gap:11px;font-size:22px;line-height:1.15}
+  .mt-objeto__seccion h2 .mt-fa{font-size:19px}
+  .mt-objeto__grilla{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 18px}
+  .mt-de-dos{grid-column:span 3}
+  .mt-de-tres{grid-column:span 2}
+  .mt-objeto__vista>img{width:24px;height:24px;flex:none}
 
-  display: flex;
-  flex-direction: column;
+  .mt-objeto__plegable{gap:0;border:1px solid #55483A;border-radius:6px;background:rgb(12 12 12/.4)}
+  .mt-objeto__plegable>header{display:flex;align-items:center;gap:16px;min-height:46px;padding:0 16px}
+  .mt-objeto__plegable h2{flex:1;font-size:20px}
+  .mt-objeto__plegable h2 button{flex:1;display:flex;align-items:center;gap:12px;height:44px;cursor:pointer;color:inherit;font:inherit}
+  .mt-objeto__plegable h2 button:hover{color:#FFE9B4}
+  .mt-objeto__plegable h2 button img{width:24px;height:24px;object-fit:contain}
+  .mt-objeto__plegable h2 button i{margin-left:auto;font-size:14px;color:#D9AE62;transition:transform .15s}
+  .mt-objeto__plegable h2 button[aria-expanded=true] i{transform:rotate(180deg)}
+  .mt-objeto__plegable [data-seccion-contenido]{padding:4px 16px 16px}
 
-  background:
-    radial-gradient(circle at 50% 0%, rgba(212, 175, 55, .10), transparent 32%),
-    linear-gradient(180deg, rgba(8, 7, 6, .94), rgba(0, 0, 0, .96));
-}
+  /* Lo primero para cada tipo: el arma por su daño, la armadura y el escudo por su defensa. */
+  .mt-objeto:has([name="system.tipoObjeto"] option[value=arma]:checked) .mt-rotulo:has([name="system.danio"]){order:-1}
+  .mt-objeto:has([name="system.tipoObjeto"] option:is([value=armadura],[value=escudo]):checked) .mt-rotulo:has([name="system.danio"]){order:1}
 
-.mtrol-objeto-sheet {
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: 10px;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-/* =========================
-   HEADER
-========================= */
-
-.mtrol.sheet.objeto .sheet-header {
-  flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-
-  padding: 10px;
-
-  background:
-    radial-gradient(circle at top left, rgba(216, 194, 122, .10), transparent 36%),
-    linear-gradient(180deg, rgba(18, 15, 10, .92), rgba(3, 3, 4, .96));
-
-  border: 1px solid rgba(216, 194, 122, .42);
-  border-radius: var(--mtrol-radius-md);
-
-  box-shadow:
-    inset 0 0 18px rgba(0, 0, 0, .78),
-    var(--mtrol-shadow-soft);
-}
-
-.mtrol.sheet.objeto .header-left,
-.mtrol.sheet.objeto .header-right {
-  min-width: 0;
-}
-
-.mtrol.sheet.objeto .profile-img {
-  width: 78px;
-  height: 78px;
-  object-fit: cover;
-
-  background: rgba(0, 0, 0, .50);
-  border: 1px solid rgba(255, 226, 140, .72);
-  border-radius: var(--mtrol-radius-md);
-
-  box-shadow:
-    inset 0 0 12px rgba(0, 0, 0, .76),
-    0 0 12px rgba(216, 194, 122, .14);
-}
-
-.mtrol.sheet.objeto .charname {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.mtrol.sheet.objeto .charname label {
-  color: rgba(242, 210, 122, .72);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-
-.mtrol.sheet.objeto .charname input {
-  width: 100%;
-  height: 36px;
-
-  color: var(--mtrol-gold-light);
-  font-family: var(--mtrol-font-title);
-  font-size: var(--mtrol-title-md);
-  font-weight: 900;
-}
-
-/* =========================
-   SECCIONES
-========================= */
-
-.mtrol.sheet.objeto .sheet-section {
-  margin-top: 10px;
-  padding: 12px;
-
-  background:
-    radial-gradient(circle at top, rgba(216, 194, 122, .07), transparent 34%),
-    linear-gradient(180deg, rgba(16, 13, 9, .90), rgba(2, 2, 3, .94));
-
-  border: 1px solid rgba(216, 194, 122, .34);
-  border-radius: var(--mtrol-radius-md);
-
-  box-shadow:
-    inset 0 0 16px rgba(0, 0, 0, .72),
-    var(--mtrol-shadow-soft);
-}
-
-.mtrol.sheet.objeto .sheet-section h2 {
-  margin: 0 0 12px;
-  padding: 0 0 9px;
-
-  color: var(--mtrol-gold-light);
-  font-size: 20px;
-  line-height: 1;
-  text-decoration: none;
-
-  border: 0;
-  border-bottom: 1px solid rgba(216, 194, 122, .20);
-}
-
-.mtrol.sheet.objeto .sheet-section h2::before,
-.mtrol.sheet.objeto .sheet-section h2::after {
-  content: none !important;
-}
-
-/* =========================
-   CAMPOS
-========================= */
-
-.mtrol.sheet.objeto .objeto-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 12px;
-}
-
-.mtrol.sheet.objeto .objeto-field {
-  min-width: 0;
-
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.mtrol.sheet.objeto .objeto-field label {
-  color: rgba(242, 210, 122, .78);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-
-.mtrol.sheet.objeto input,
-.mtrol.sheet.objeto select,
-.mtrol.sheet.objeto textarea {
-  width: 100%;
-
-  color: #f4ead2;
-  background:
-    linear-gradient(180deg, rgba(12, 11, 9, .96), rgba(0, 0, 0, .94));
-
-  border: 1px solid rgba(216, 194, 122, .34);
-  border-radius: var(--mtrol-radius-sm);
-
-  box-shadow:
-    inset 0 0 9px rgba(0, 0, 0, .70);
-}
-
-.mtrol.sheet.objeto input,
-.mtrol.sheet.objeto select {
-  height: 34px;
-}
-
-.mtrol.sheet.objeto input:focus,
-.mtrol.sheet.objeto select:focus,
-.mtrol.sheet.objeto textarea:focus {
-  outline: none;
-  border-color: rgba(255, 226, 140, .72);
-  box-shadow:
-    inset 0 0 9px rgba(0, 0, 0, .76),
-    0 0 10px rgba(216, 194, 122, .18);
-}
-
-.mtrol.sheet.objeto select {
-  color-scheme: dark;
-  cursor: pointer;
-}
-
-.mtrol.sheet.objeto select option {
-  color: #f4ead2;
-  background-color: #090806;
-}
-
-.mtrol.sheet.objeto select option:checked {
-  color: #ffe28c;
-  background-color: #231907;
-}
-
-.mtrol.sheet.objeto input:disabled,
-.mtrol.sheet.objeto select:disabled,
-.mtrol.sheet.objeto textarea:disabled {
-  color: rgba(244, 234, 210, .62);
-  opacity: 1;
-  cursor: default;
-}
-
-.mtrol.sheet.objeto input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  accent-color: var(--mtrol-gold);
-}
-
-.mtrol.sheet.objeto .objeto-toggle-row {
-  min-height: 46px;
-  padding: 10px;
-
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-
-  background:
-    linear-gradient(180deg, rgba(10, 9, 7, .72), rgba(0, 0, 0, .78));
-
-  border: 1px solid rgba(216, 194, 122, .22);
-  border-radius: var(--mtrol-radius-sm);
-}
-
-.mtrol.sheet.objeto textarea {
-  min-height: 96px;
-  padding: 10px;
-  resize: vertical;
-}
-
-@media (max-width: 560px) {
-  .mtrol.sheet.objeto .sheet-header {
-    grid-template-columns: 1fr;
+  @container mt-ventana (max-width:470px){
+    .mt-objeto{padding-inline:14px}
+    .mt-objeto__cabeza{grid-template-columns:88px minmax(0,1fr);gap:14px}
+    .mt-objeto__imagen{width:88px;height:88px}
+    .mt-de-dos,.mt-de-tres{grid-column:1/-1}
   }
-
-  .mtrol.sheet.objeto .profile-img {
-    width: 68px;
-    height: 68px;
-  }
-
-  .mtrol.sheet.objeto .objeto-grid {
-    grid-template-columns: 1fr;
-  }
+  @media (prefers-reduced-motion:reduce){.mt-objeto__plegable h2 button i{transition:none}}
 }

@@ -6,6 +6,15 @@ import {
   installMtrolCustomResizeHandle
 } from "../mtrol-resize-handle.js";
 import { logger } from "../../utils/logger.js";
+import { MT_ICONS } from "../../ui/library/mt-icons.js";
+import {
+  MTROL_MATERIAL_LABELS,
+  describeConsumableEffect,
+  getObjectTypeIcon,
+  getObjectTypeLabel,
+  isSectionOpen,
+  withCurrentOption
+} from "./objeto-presentation.js";
 
 const { ItemSheet } =
   foundry.appv1.sheets;
@@ -43,24 +52,6 @@ export const MTROL_MATERIAL_WEIGHTS = {
   astralitio: 7
 };
 
-const MTROL_MATERIAL_LABELS = {
-  papiros_bitacoras: "Papiros / Bitácoras",
-  consumibles_libros: "Consumibles / Libros",
-  tela_cuero: "Tela / Cuero",
-  madera: "Madera",
-  hierro: "Hierro",
-  plata: "Plata",
-  oro: "Oro",
-  obsidiana: "Obsidiana",
-  platino: "Platino",
-  titanio: "Titanio",
-  zafiro: "Zafiro",
-  rubi: "Rubí",
-  diamante: "Diamante",
-  dragonil: "Dragonil",
-  astralitio: "Astralitio"
-};
-
 export class ObjetoSheet extends ItemSheet {
 
   static get defaultOptions() {
@@ -68,15 +59,20 @@ export class ObjetoSheet extends ItemSheet {
     return foundry.utils.mergeObject(
       super.defaultOptions,
       {
-        classes: ["mtrol", "sheet", "objeto"],
+        classes: ["mtrol", "mt-ui", "sheet", "objeto"],
         template: `systems/${game.system.id}/templates/items/objeto-sheet.html`,
-        width: 600,
-        height: 620,
+        width: 620,
+        height: 700,
+        scrollY: ["[data-objeto-scroll]"],
         minHeight: 300,
         resizable: true
       }
     );
 
+  }
+
+  get title() {
+    return `${game.user.isGM ? "Editar objeto" : "Objeto"}: ${this.item.name}`;
   }
 
   getData(options) {
@@ -115,7 +111,7 @@ export class ObjetoSheet extends ItemSheet {
       { value: "mp", label: "MP", selected: recursoConsumible === "mp" }
     ];
 
-    context.slotsCorporales = [
+    context.slotsCorporales = withCurrentOption([
       { value: "", label: "-", selected: slotActual === "" },
       { value: "cabeza", label: "Cabeza", selected: slotActual === "cabeza" },
       { value: "cuello", label: "Cuello", selected: slotActual === "cuello" },
@@ -127,9 +123,9 @@ export class ObjetoSheet extends ItemSheet {
       { value: "manoIzq", label: "Mano Izquierda", selected: slotActual === "manoIzq" },
       { value: "manoDer", label: "Mano Derecha", selected: slotActual === "manoDer" },
       { value: "extra", label: "Extra", selected: slotActual === "extra" }
-    ];
+    ], slotActual);
 
-    context.tiposObjeto = [
+    context.tiposObjeto = withCurrentOption([
       { value: "general", label: "General", selected: tipoActual === "general" },
       { value: "arma", label: "Arma", selected: tipoActual === "arma" },
       { value: "armadura", label: "Armadura", selected: tipoActual === "armadura" },
@@ -138,23 +134,69 @@ export class ObjetoSheet extends ItemSheet {
       { value: "material", label: "Material", selected: tipoActual === "material" },
       { value: "llave", label: "Llave", selected: tipoActual === "llave" },
       { value: "moneda", label: "Moneda", selected: tipoActual === "moneda" }
-    ];
+    ], tipoActual);
 
-    context.materialesObjeto = [
+    context.materialesObjeto = withCurrentOption([
       { value: "", label: "-", selected: materialActual === "" },
       ...Object.entries(MTROL_MATERIAL_LABELS).map(([value, label]) => ({
         value,
         label,
         selected: materialActual === value
       }))
-    ];
+    ], materialActual);
+
+    context.icons = MT_ICONS;
+    context.tipoIcono = getObjectTypeIcon(tipoActual);
+    context.tipoEtiqueta = getObjectTypeLabel(tipoActual);
+    context.efectoConsumible = describeConsumableEffect(this.item.system.consumible);
+    context.secciones = {
+      equipamiento: this._isSectionOpen("equipamiento"),
+      descripcion: this._isSectionOpen("descripcion")
+    };
 
     return context;
 
   }
 
+  // Lo que la persona abre o cierra se respeta mientras la ventana siga abierta; si no eligió, decide el tipo de objeto.
+  _isSectionOpen(section) {
+    return this._mtrolSections?.[section] ?? isSectionOpen(section, this.item.system);
+  }
+
+  _toggleSection(form, section) {
+    const open = !this._isSectionOpen(section);
+    this._mtrolSections = { ...this._mtrolSections, [section]: open };
+    this._syncSection(form, section);
+  }
+
+  // Plegar sólo oculta: los campos siguen en el formulario, habilitados, y conservan su valor al guardar.
+  _syncSection(form, section) {
+    const open = this._isSectionOpen(section);
+    const box = form?.querySelector?.(`[data-seccion="${section}"]`);
+    box?.querySelector("[data-seccion-boton]")?.setAttribute("aria-expanded", String(open));
+    const content = box?.querySelector("[data-seccion-contenido]");
+    if (content) content.hidden = !open;
+  }
+
+  _syncConsumablePreview(form) {
+    const field = name => form?.querySelector?.(`[name="system.consumible.${name}"]`)?.value;
+    const effect = describeConsumableEffect({ operacion: field("operacion"), recurso: field("recurso"), valor: field("valor") });
+    const preview = form?.querySelector?.("[data-consumible-vista]");
+    if (!preview) return;
+    preview.querySelector("span").textContent = effect.text;
+    preview.querySelector("img").src = effect.icon;
+  }
+
   activateListeners(html) {
     super.activateListeners(html);
+
+    html.find("[data-seccion-boton]").on("click.mtrolSection", event => {
+      const button = event.currentTarget;
+      this._toggleSection(button.closest("form"), button.closest("[data-seccion]").dataset.seccion);
+    });
+    html.find("[name^='system.consumible.']").on("input.mtrolConsumable", event => {
+      this._syncConsumablePreview(event.currentTarget.closest("form"));
+    });
 
     installMtrolCustomResizeHandle(this, html);
 

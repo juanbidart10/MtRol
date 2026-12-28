@@ -1,204 +1,113 @@
-<form class="{{cssClass}} mtrol-objeto-sheet" autocomplete="off">
+<form class="{{cssClass}} mtrol-objeto-sheet mt-escala" autocomplete="off">
+  <div class="mt-objeto mt-desplaza" data-objeto-scroll>
 
-  <header class="sheet-header">
-
-    <div class="header-left">
-      <img class="profile-img"
-           src="{{itemImg}}"
-           data-fallback="icons/svg/item-bag.svg"
-           data-edit="img"
-           title="{{item.name}}"
-           height="96"
-           width="96" />
-    </div>
-
-    <div class="header-right">
-
-      <div class="charname">
-        <label>Nombre</label>
-
-        <input type="text"
-               name="name"
-               value="{{item.name}}"
-               {{#unless esGM}}disabled{{/unless}} />
+    <header class="mt-objeto__cabeza">
+      <div class="mt-objeto__imagen mt-marco">
+        <img class="profile-img"
+             src="{{itemImg}}"
+             data-fallback="icons/svg/item-bag.svg"
+             data-edit="img"
+             title="Cambiar la imagen de {{item.name}}"
+             alt="{{item.name}}" />
       </div>
-
-    </div>
-
-  </header>
-
-  <section class="sheet-section">
-
-    <h2>Datos del Objeto</h2>
-
-    <div class="objeto-grid">
-
-      <div class="objeto-field">
-        <label>Tipo de objeto</label>
-
-        <select name="system.tipoObjeto" {{#unless esGM}}disabled{{/unless}}>
-          {{#each tiposObjeto as |tipo|}}
-            <option value="{{tipo.value}}" {{#if tipo.selected}}selected{{/if}}>
-              {{tipo.label}}
-            </option>
-          {{/each}}
-        </select>
+      <div class="mt-objeto__identidad">
+        <label class="mt-rotulo">Nombre
+          <input class="mt-campo mt-objeto__nombre" type="text" name="name" value="{{item.name}}" {{#unless esGM}}disabled{{/unless}} />
+        </label>
+        <p class="mt-objeto__tipo"><img src="{{tipoIcono}}" alt="" /><span>{{tipoEtiqueta}}</span>{{#if system.equipado}}<span class="mt-insignia is-lista"><i class="fas fa-check" aria-hidden="true"></i>Equipado</span>{{/if}}</p>
       </div>
+    </header>
 
-      <div class="objeto-field">
-        <label>Cantidad</label>
+    <div class="mt-divisor" aria-hidden="true"></div>
 
-        <input type="number"
-               name="system.cantidad"
-               value="{{system.cantidad}}"
-               min="0"
-               {{#unless esGM}}disabled{{/unless}} />
+    <section class="mt-objeto__seccion" data-seccion="datos">
+      <h2>Datos del objeto</h2>
+      <div class="mt-objeto__grilla">
+        <label class="mt-rotulo mt-de-dos">Tipo de objeto
+          <select class="mt-campo" name="system.tipoObjeto" {{#unless esGM}}disabled{{/unless}}>
+            {{#each tiposObjeto as |tipo|}}
+              <option value="{{tipo.value}}" {{#if tipo.selected}}selected{{/if}}>{{tipo.label}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <label class="mt-rotulo mt-de-dos">Material
+          <select class="mt-campo" name="system.material" {{#unless esGM}}disabled{{/unless}}>
+            {{#each materialesObjeto as |material|}}
+              <option value="{{material.value}}" {{#if material.selected}}selected{{/if}}>{{material.label}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <label class="mt-rotulo mt-de-tres">Cantidad
+          <input class="mt-campo" type="number" name="system.cantidad" value="{{system.cantidad}}" min="0" {{#unless esGM}}disabled{{/unless}} />
+        </label>
+        <label class="mt-rotulo mt-de-tres">Peso
+          <input class="mt-campo" type="number" name="system.peso" value="{{system.peso}}" step="0.1" min="0" {{#unless esGM}}disabled{{/unless}} />
+        </label>
+        <label class="mt-rotulo mt-de-tres">Valor
+          <input class="mt-campo" type="number" name="system.valor" value="{{system.valor}}" min="0" {{#unless esGM}}disabled{{/unless}} />
+        </label>
       </div>
+    </section>
 
-      <div class="objeto-field">
-        <label>Material</label>
-
-        <select name="system.material" {{#unless esGM}}disabled{{/unless}}>
-          {{#each materialesObjeto as |material|}}
-            <option value="{{material.value}}" {{#if material.selected}}selected{{/if}}>
-              {{material.label}}
-            </option>
-          {{/each}}
-        </select>
+    <section class="mt-objeto__seccion mtrol-consumable-config" data-seccion="consumible" data-mtrol-consumable-config {{#unless esConsumible}}hidden{{/unless}}>
+      <h2><i class="fas fa-flask mt-fa" aria-hidden="true"></i>Efecto del consumible</h2>
+      <div class="mt-objeto__grilla">
+        <label class="mt-rotulo mt-de-tres">Operaci&oacute;n
+          <select class="mt-campo" name="system.consumible.operacion" {{#unless esGM}}disabled{{/unless}}>
+            {{#each operacionesConsumible as |operacion|}}
+              <option value="{{operacion.value}}" {{#if operacion.selected}}selected{{/if}}>{{operacion.label}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <label class="mt-rotulo mt-de-tres">Recurso
+          <select class="mt-campo" name="system.consumible.recurso" {{#unless esGM}}disabled{{/unless}}>
+            {{#each recursosConsumible as |recurso|}}
+              <option value="{{recurso.value}}" {{#if recurso.selected}}selected{{/if}}>{{recurso.label}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <label class="mt-rotulo mt-de-tres">Valor
+          <input class="mt-campo" type="number" name="system.consumible.valor" value="{{system.consumible.valor}}" min="0.01" step="0.01" {{#unless esGM}}disabled{{/unless}} />
+        </label>
       </div>
+      <p class="mt-aviso mt-objeto__vista" data-consumible-vista role="status"><img src="{{efectoConsumible.icon}}" alt="" /><span>{{efectoConsumible.text}}</span></p>
+    </section>
 
-      <div class="objeto-field">
-        <label>Peso</label>
+    <div class="mt-divisor" aria-hidden="true"></div>
 
-        <input type="number"
-               name="system.peso"
-               value="{{system.peso}}"
-               step="0.1"
-               min="0"
-               {{#unless esGM}}disabled{{/unless}} />
+    <section class="mt-objeto__seccion mt-objeto__plegable" data-seccion="equipamiento">
+      <header>
+        <h2><button type="button" data-seccion-boton aria-expanded="{{secciones.equipamiento}}" aria-controls="mt-equipamiento-{{item.id}}"><img src="{{icons.escudo}}" alt="" />Equipamiento<i class="fas fa-chevron-down" aria-hidden="true"></i></button></h2>
+        <label class="mt-interruptor">Es equipable
+          <input type="checkbox" name="system.equipable" {{checked system.equipable}} {{#unless esGM}}disabled{{/unless}} />
+        </label>
+      </header>
+      <div class="mt-objeto__grilla" id="mt-equipamiento-{{item.id}}" data-seccion-contenido {{#unless secciones.equipamiento}}hidden{{/unless}}>
+        <label class="mt-rotulo mt-de-dos">Ranura corporal
+          <select class="mt-campo" name="system.slot" {{#unless esGM}}disabled{{/unless}}>
+            {{#each slotsCorporales as |slot|}}
+              <option value="{{slot.value}}" {{#if slot.selected}}selected{{/if}}>{{slot.label}}</option>
+            {{/each}}
+          </select>
+        </label>
+        <label class="mt-rotulo mt-de-dos">Daño
+          <input class="mt-campo" type="number" name="system.danio" value="{{system.danio}}" min="0" max="30" step="1" {{#unless esGM}}disabled{{/unless}} />
+        </label>
+        <label class="mt-rotulo mt-de-dos">Defensa actual
+          <input class="mt-campo" type="number" name="system.defensa" value="{{system.defensa}}" min="0" max="30" {{#unless esGM}}disabled{{/unless}} />
+        </label>
+        <label class="mt-rotulo mt-de-dos">Defensa base
+          <input class="mt-campo" type="number" name="system.defensaBase" value="{{system.defensaBase}}" min="0" max="30" {{#unless esGM}}disabled{{/unless}} />
+        </label>
       </div>
+    </section>
 
-      <div class="objeto-field">
-        <label>Valor</label>
-
-        <input type="number"
-               name="system.valor"
-               value="{{system.valor}}"
-               min="0"
-               {{#unless esGM}}disabled{{/unless}} />
+    <section class="mt-objeto__seccion mt-objeto__plegable" data-seccion="descripcion">
+      <header><h2><button type="button" data-seccion-boton aria-expanded="{{secciones.descripcion}}" aria-controls="mt-descripcion-{{item.id}}"><img src="{{icons.libro}}" alt="" />Descripción<i class="fas fa-chevron-down" aria-hidden="true"></i></button></h2></header>
+      <div id="mt-descripcion-{{item.id}}" data-seccion-contenido {{#unless secciones.descripcion}}hidden{{/unless}}>
+        <textarea class="mt-area" name="system.descripcion" rows="5" aria-label="Descripción" {{#unless esGM}}disabled{{/unless}}>{{system.descripcion}}</textarea>
       </div>
+    </section>
 
-      <div class="objeto-field objeto-toggle-row">
-        <label>Es equipable</label>
-
-        <input type="checkbox"
-               name="system.equipable"
-               {{checked system.equipable}}
-               {{#unless esGM}}disabled{{/unless}} />
-      </div>
-
-      <div class="objeto-field">
-        <label>Slot Corporal</label>
-
-        <select name="system.slot" {{#unless esGM}}disabled{{/unless}}>
-          {{#each slotsCorporales as |slot|}}
-            <option value="{{slot.value}}" {{#if slot.selected}}selected{{/if}}>
-              {{slot.label}}
-            </option>
-          {{/each}}
-        </select>
-      </div>
-
-      <div class="objeto-field">
-        <label>Defensa actual</label>
-
-        <input type="number"
-               name="system.defensa"
-               value="{{system.defensa}}"
-               min="0"
-               max="30"
-               {{#unless esGM}}disabled{{/unless}} />
-      </div>
-
-      <div class="objeto-field">
-        <label>Defensa base</label>
-
-        <input type="number"
-               name="system.defensaBase"
-               value="{{system.defensaBase}}"
-               min="0"
-               max="30"
-               {{#unless esGM}}disabled{{/unless}} />
-      </div>
-
-      <div class="objeto-field">
-        <label>Daño</label>
-
-        <input type="number"
-               name="system.danio"
-               value="{{system.danio}}"
-               min="0"
-               max="30"
-               step="1"
-               {{#unless esGM}}disabled{{/unless}} />
-      </div>
-
-    </div>
-
-  </section>
-
-  <section class="sheet-section mtrol-consumable-config"
-           data-mtrol-consumable-config
-           {{#unless esConsumible}}hidden{{/unless}}>
-
-    <h2>Efecto del Consumible</h2>
-
-    <div class="objeto-grid">
-      <div class="objeto-field">
-        <label>Operaci&oacute;n</label>
-        <select name="system.consumible.operacion" {{#unless esGM}}disabled{{/unless}}>
-          {{#each operacionesConsumible as |operacion|}}
-            <option value="{{operacion.value}}" {{#if operacion.selected}}selected{{/if}}>
-              {{operacion.label}}
-            </option>
-          {{/each}}
-        </select>
-      </div>
-
-      <div class="objeto-field">
-        <label>Recurso</label>
-        <select name="system.consumible.recurso" {{#unless esGM}}disabled{{/unless}}>
-          {{#each recursosConsumible as |recurso|}}
-            <option value="{{recurso.value}}" {{#if recurso.selected}}selected{{/if}}>
-              {{recurso.label}}
-            </option>
-          {{/each}}
-        </select>
-      </div>
-
-      <div class="objeto-field">
-        <label>Valor</label>
-        <input type="number"
-               name="system.consumible.valor"
-               value="{{system.consumible.valor}}"
-               min="0.01"
-               step="0.01"
-               {{#unless esGM}}disabled{{/unless}} />
-      </div>
-    </div>
-
-    <p class="hint">El MVP admite un efecto: restaurar HP o MP con un valor positivo.</p>
-
-  </section>
-
-  <section class="sheet-section">
-
-    <h2>Descripción</h2>
-
-    <textarea name="system.descripcion"
-              rows="8"
-              {{#unless esGM}}disabled{{/unless}}>{{system.descripcion}}</textarea>
-
-  </section>
-
+  </div>
 </form>
