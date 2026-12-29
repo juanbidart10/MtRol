@@ -7,6 +7,7 @@
 // =========================
 
 import { buildMtrolDestinyCardContent } from "../ui/destiny-chat-card.js";
+import { destinyRevealOptions } from "../ui/destiny-reveal-events.js";
 import { runActorResourceTransaction } from "../actors/actor-resource-service.js";
 import { requestPrimaryGM } from "../core/socket-requests.js";
 import { logger } from "../utils/logger.js";
@@ -52,6 +53,7 @@ export async function mtrolAplicarDharmaKarma(
     authority
   }, async (canonicalActor, { beforeWrite }) => {
   await beforeWrite();
+  const cards = [];
   let dharmaActual =
     Number(canonicalActor.system.recursos?.dharma ?? 0);
 
@@ -73,6 +75,7 @@ export async function mtrolAplicarDharmaKarma(
         })
       });
 
+      cards.push("dharma");
       dharmaActual = 0;
     }
   }
@@ -92,6 +95,7 @@ export async function mtrolAplicarDharmaKarma(
         })
       });
 
+      cards.push("karma");
       karmaActual = 0;
     }
   }
@@ -101,7 +105,7 @@ export async function mtrolAplicarDharmaKarma(
   await canonicalActor.update({
     "system.recursos.dharma": dharmaActual,
     "system.recursos.karma": karmaActual
-  });
+  }, destinyRevealOptions(canonicalActor, cards));
   return {
     authorized: true,
     dharmaAdded: Number(cantidadDharma),
