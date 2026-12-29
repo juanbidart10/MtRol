@@ -5,7 +5,7 @@ TASK: DESTINY-REVEAL-01
 REVISION: R1
 PR: #93 → develop
 BASE_SHA: 1013eef (develop, v1.4.9)
-CODE_SHA: 3c8dd57 (después sólo documentación)
+CODE_SHA: c6a6a85 (3c8dd57 más el tamaño del mensaje; después sólo documentación)
 HEAD_SHA: HEAD del PR #93
 FOUNDRY: 14.365
 STATUS: DESTINY-REVEAL-01_READY_FOR_QA
@@ -18,7 +18,7 @@ DELTA:
 - tests/destiny-reveal.test.mjs, tools/qa/destiny-reveal/run.mjs (nuevos)
 - RED d488990 → GREEN 39990ab; carta doble: RED 3c8dd57~1 → GREEN 3c8dd57
 TESTS:
-- Focalizados: 13/13
+- Focalizados: 14/14
 - CI: `npm test` success @ 3c8dd57; el HEAD, en los checks del PR
 - Foundry real, 2 GM + 2 jugadores: 22/22 @ 3c8dd57, más 30/30 en la carrera de dos GM
 CONTRACTS:
@@ -85,6 +85,9 @@ En la tirada, el aviso del chat llegó una vez a los cuatro clientes y la notifi
 La primera corrida (cef988a) dio 19/21: con dos GM simultáneos la carta salía dos veces. Corregido en 3c8dd57 y repetido 30 veces (hoja, `actor.update` y token no vinculado), siempre con las dos escrituras marcadas: una carta por cliente autorizado.
 
 Evidencia en la PC de Juan: `C:\FoundryRuntime\QA\evidencia\destiny-reveal-r2` (capturas 01–08, `resultado.json`, `carrera`).
+
+## Tamaño en pantalla
+Medido en Foundry 14.365 @ 3c8dd57, de 1024×768 a 3840×2160: conjunto centrado, nada cortado, carta al 57 % del alto. El mensaje se quedaba en 30 px desde los 1000 px de alto. Desde c6a6a85 crece por encima de 1080p (40 px a 1440, 60 px a 2160), con un tope por ancho para pantallas verticales; hasta 1080p no cambia. Medido en Chromium con el mismo CSS; captura en Foundry pendiente.
 
 ## Límites
 - Si un valor quedó en 5 por escritura directa, el siguiente punto por dados completa otra carta (regla actual, igual que el aviso del chat).
