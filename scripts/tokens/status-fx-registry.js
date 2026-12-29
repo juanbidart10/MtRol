@@ -3,15 +3,18 @@
 
 export const CONFUSED_STATUS_ID = "mtrol-confused";
 
-/** Orden estable de los doce diseños de `status-fx-art.js`. */
+/** Orden estable de los dieciséis diseños de `status-fx-art.js`. */
 export const STATUS_FX = Object.freeze([
   "paralizado", "dormido", "aturdido", "envenenado", "congelado", "quemado",
-  "sangrado", "silenciado", "cegado", "inmovilizado", "asustado", "confundido"
+  "sangrado", "silenciado", "cegado", "inmovilizado", "asustado", "confundido",
+  "muerto", "regeneracion", "invisible", "potenciado"
 ]);
 
 /**
  * ID efectivo → diseño. Verificado contra `CONFIG.statusEffects` de Foundry 14.365.
- * `stunned` no está en el selector: lo escribe el motor de estados de MTROL en combate.
+ * - `stunned` no está en el selector: lo escribe el motor de estados de MTROL en combate.
+ * - `dead` es el estado efectivo de muerte (CONFIG.specialStatusEffects.DEFEATED), no los PV.
+ * - `upgrade` es «Empowered»; «Blessed» es `bless` y conserva su icono.
  */
 export const STATUS_FX_BY_ID = Object.freeze({
   paralysis: "paralizado",
@@ -26,6 +29,10 @@ export const STATUS_FX_BY_ID = Object.freeze({
   blind: "cegado",
   restrain: "inmovilizado",
   fear: "asustado",
+  dead: "muerto",
+  regen: "regeneracion",
+  invisible: "invisible",
+  upgrade: "potenciado",
   [CONFUSED_STATUS_ID]: "confundido"
 });
 

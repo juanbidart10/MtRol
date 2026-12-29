@@ -47,10 +47,12 @@ class FakeRoll {
     if (state.dead) throw new Error("CLIENT_GONE");
     state.rolled += 1;
     await state.beforeRoll?.();
-    const total = state.rolls.shift();
-    assert.notEqual(total, undefined, `Tirada inesperada: ${this.formula}`);
-    this.total = total;
-    this.dice = [{ faces: 20, results: [{ result: total, active: true }] }];
+    const next = state.rolls.shift();
+    assert.notEqual(next, undefined, `Tirada inesperada: ${this.formula}`);
+    // Una lista son varios dados en la misma tirada.
+    const results = [next].flat();
+    this.total = results.reduce((sum, result) => sum + result, 0);
+    this.dice = [{ faces: 20, results: results.map(result => ({ result, active: true })) }];
     return this;
   }
   async render() { return `<div class="dice-roll">${this.total}</div>`; }

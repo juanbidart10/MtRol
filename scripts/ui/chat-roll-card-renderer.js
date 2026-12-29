@@ -354,6 +354,10 @@ function getDharmaTrace(metadata, rollIndex, termIndex, resultIndex) {
 function describeDharmaTrace(trace) {
   const prefix = `D${trace.faces}, natural ${trace.naturalResult}`;
 
+  if (trace.naturalCritical && trace.fumblePrevented) {
+    return `${prefix}, crítico, Dharma: pifia anulada en la cadena, ${trace.criticalResolvedResult} + 1 = ${trace.finalResult}`;
+  }
+
   if (trace.fumblePrevented) {
     return `${prefix}, Dharma: pifia anulada, resultado ${trace.finalResult}`;
   }

@@ -1,18 +1,107 @@
-// Diseños V4 de los doce estados (MTROL-Estados-MASTER, src/fx.js). Arte procedural aprobado:
-// no cambiar formas, colores ni tiempos sin una referencia visual nueva.
+// Diseños V6 de los dieciséis estados (MTROL-Estados-MASTER-v6, src/fx.js). Arte procedural
+// aprobado: no cambiar formas, colores ni tiempos sin una referencia visual nueva.
 //
 // Diferencias con el original, sin efecto en la imagen: la roca y la llama se reutilizan
-// entre tokens en vez de recalcularse.
+// entre tokens en vez de recalcularse, y cada estado con entrada lleva su propio tiempo.
 //
 // - paint(ctx, segundos, estados, rostro, imagen, transcurrido): capa de 384 × 384 px.
+//   `transcurrido` es un número o { estado: segundos desde su alta }.
+// - opacityFactor(estados, segundos): opacidad de la figura mientras es invisible.
 // - statue(imagen): textura de piedra de 512 × 512 px; draw(0..1) la hace avanzar.
 // - fit(imagen): [centro x, centro y, alto] de la figura, en fracciones de la imagen.
 
 export function paint(c,t,states,face={},img=null,elapsed=10){
+ const since=state=>typeof elapsed==='number'?elapsed:elapsed[state]??10;
  const tau=2*Math.PI,S=Math.sin,C=Math.cos,R=n=>Math.abs(S(n*452.43)*43251)%1;
  c.clearRect(0,0,384,384); c.save(); c.translate(192,192);c.lineJoin=c.lineCap='round';
+ if(states.includes('invisible')){
+  // El host sólo debe llamar al renderer si el token ya es visible para este cliente.
+  if(img){
+   const outline=edgeOf(img);
+   c.save();c.globalAlpha=.39+.12*S(t*2);
+   c.drawImage(outline,-192,-192);c.restore();
+   const y=128-272*((t/3.6)%1);
+   c.save();c.beginPath();c.rect(-192,y,384,20);c.clip();
+   c.globalAlpha=.82;c.drawImage(outline,-192+S(t*5)*2,-192);c.restore()
+  }
+  c.restore();return
+ }
+ if(states.includes('regeneracion')){
+  c.save();
+  for(let j=0;j<2;j++){
+   const pos=p=>[(64+16*S(p*3.14))*C(p*8-t*2.1+j*3.14),106-p*212+9*S(p*8-t*2.1+j*3.14)];
+   glow('#64ffad',5,()=>{for(let i=0;i<84;i++){
+    const p=i/84,a=p*8-t*2.1+j*3.14;
+    c.globalAlpha=(.13+.83*Math.max(0,S(a)))*S(p*3.14);
+    stroke([pos(p),pos(p+1/84)],'#64ffad',2.7)
+   }});
+   for(let i=0;i<7;i++){
+    const p=(i/7+t*.22)%1,[x,y]=pos(p);
+    c.save();c.translate(x,y);c.rotate(S(6*p+t)+j*3.14);
+    c.globalAlpha=.9*S(p*3.14);
+    c.beginPath();c.moveTo(-8,4);c.quadraticCurveTo(-3,-8,10,-6);c.quadraticCurveTo(6,6,-8,4);
+    c.fillStyle='#64ee9a';c.fill();stroke([[-7,4],[7,-5]],'#e6ffb2',1.1);c.restore()
+   }
+  }
+  for(let i=0;i<30;i++){
+   const p=(t*.37+R(i+6))%1,x=(R(i+2)-.5)*168+8*S(i+p*6),y=108-p*228;
+   const a=S(p*3.14),r=i%5?1.4:5;
+   fog(x,y,4*r,'#23eb86',a*.54);c.globalAlpha=a;
+   stroke([[x-r,y],[x+r,y]],'#c4ffd6',r*.5+1);stroke([[x,y-r],[x,y+r]],'#c4ffd6',r*.5+1)
+  }
+  c.restore()
+ }
+ if(states.includes('potenciado')){
+  c.save();
+  const power=.5+.5*S(t*4.2);
+  for(let side of [-1,1])fog(64*side,8,67,'#ffac22',.16+.18*power);
+  glow('#ffc459',5,()=>{for(let side of [-1,1])for(let i=0;i<11;i++){
+    const p=(t*.57+R(i+side*11))%1,x=side*(42+48*R(i+2)),y=110-p*239;
+    c.globalAlpha=S(p*3.14);stroke([[x,y],[x-side*3,y+12+18*R(i+4)]],'#ffc459',1.5)
+  }});
+  glow('#ffac21',7,()=>{for(let side of [-1,1])for(let k=0;k<3;k++){
+    const p=(t*.49+k/3)%1,x=side*(76+9*S(p*3.14)),y=84-175*p;
+    c.globalAlpha=S(p*3.14);
+    for(let n=0;n<2;n++){
+     const h=y+n*10;
+     stroke([[x-12,h],[x,h-11],[x+12,h]],'#ffac21',5);
+     stroke([[x-12,h],[x,h-11],[x+12,h]],'#fff2bc',2)
+    }
+  }});
+  const at=b=>[83*C(b),101+16*S(b)],turn=i=>i*tau/48+t*.55;
+  glow('#ffc24d',4,()=>{for(let i=0;i<48;i++){
+   c.globalAlpha=.5+.45*power;stroke([at(turn(i)),at(turn(i)+.131)],'#ffc24d',2.1)
+  }});
+  c.globalAlpha=.5+.45*power;
+  for(let i=0;i<48;i+=4){const [x,y]=at(turn(i));stroke([[x,y-4],[x,y+4]],'#fff2ca',2)}
+  c.restore()
+ }
+ if(states.includes('muerto')){
+  const m=body(img),p=Math.min(1,since('muerto')/.75),q=Math.min(1,since('muerto')/3.6);
+  c.save();c.globalAlpha=p;c.drawImage(m.grey,-192,-192);
+  if(q<1){
+   c.globalAlpha=.76*S(q*Math.PI);c.shadowBlur=12;c.shadowColor='#9be7f6';
+   c.drawImage(m.soul,-192+6*S(7*q),-192-79*q)
+  }
+  c.shadowBlur=0;
+  for(let i=0;i<23;i++){
+   const a=(t/3.9+R(i+4))%1;
+   c.globalAlpha=.8*S(a*Math.PI)*p;
+   const x=(R(i+32)-.5)*m.width*2+7*S(7*a+i),y=84-236*a;
+   c.fillStyle='#c9f7ff';c.beginPath();c.arc(x,y,.6+R(i)*1.3,0,tau);c.fill()
+  }
+  c.restore()
+ }
  function stroke(points,col,w,blur=0){
   c.beginPath();for(const p of points)c.lineTo(...p);c.strokeStyle=col;c.lineWidth=w;c.shadowColor=col;c.shadowBlur=blur;c.stroke();c.shadowBlur=0;
+ }
+ // Un solo desenfoque para todos los trazos del grupo: uno por trazo ahogaba a la placa de video.
+ function glow(col,blur,draw){
+  const target=c;
+  if(!group){const e=document.createElement('canvas');e.width=e.height=384;group=e.getContext('2d')}
+  c=group;c.save();c.clearRect(0,0,384,384);c.translate(192,192);c.lineJoin=c.lineCap='round';
+  try{draw()}finally{c.restore();c=target}
+  c.save();c.globalAlpha=1;c.shadowColor=col;c.shadowBlur=blur;c.drawImage(group.canvas,-192,-192);c.restore()
  }
  if(states.includes('dormido')){
   for(let j=0;j<6;j++){
@@ -60,7 +149,7 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
  const model=profile(img);
  if(has('congelado')){
   c.save();
-  const age=Math.min(1,elapsed/1.55);
+  const age=Math.min(1,since('congelado')/1.55);
   c.beginPath();c.rect(-190,130-age*280,380,300);c.clip();
   c.drawImage(model.ice,-192,-192);
   for(let i=0;i<26;i++){
@@ -77,10 +166,10 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
   c.save();c.globalCompositeOperation='lighter';
   for(let j=0;j<2;j++)fog((j?1:-1)*model.width*.57,33,92,'#f54206',.3+.05*S(t*7+j));
   flame(c,t,model);
-  for(let i=0;i<35;i++){
+  glow('#ffad48',3,()=>{for(let i=0;i<35;i++){
    let p=loop(i,1.45),x=(R(i+4)-.5)*model.width*2+9*S(i+p*7),y=90-80*R(i)-158*p;
-   c.globalAlpha=S(p*Math.PI);stroke([[x,y],[x+S(i+p*7),y-2-3*R(i)]],'#ffad48',1.3,3)
-  }
+   c.globalAlpha=S(p*Math.PI);stroke([[x,y],[x+S(i+p*7),y-2-3*R(i)]],'#ffad48',1.3)
+  }});
   c.restore()
  }
  if(has('sangrado')){
@@ -124,15 +213,27 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
  }
  c.restore();
  if(has('inmovilizado')){
-  for(let side of [-1,1]){
-   for(let i=0;i<12;i++){
-    c.save();c.translate(side*(9+i*9),50+64*(i/11)**2+2*S(3*t+i*.4));c.rotate(side*(.12+i*.085));
-    for(const [w,col] of [[5,'#12151b'],[3,'#8996a3'],[1,'#f6f2de']]){
-     c.beginPath();c.ellipse(0,0,8,i%2?2:5,0,0,tau);c.strokeStyle=col;c.lineWidth=w;c.stroke()
-    }c.restore()
+  const m=body(img),p=Math.min(1,since('inmovilizado')/.76);
+  c.save();c.globalAlpha=p;
+  c.drawImage(m.rear,-192,-192);
+  for(let j=0;j<3;j++){
+   const tilt=[.45,-.45,.04][j],height=[-13,-13,35][j],w=m.width*(j===2?.88:1)*(1+.035*(1-p));
+   const n=Math.ceil(w/7);
+   for(let k=0;k<=n;k++){
+    let u=k/n*2-1,x=w*Math.sin(u*1.48)*.35+w*u*.65;
+    let y=height+tilt*x+12*(1-u*u)+1.2*S(2*t+j)+4*(1-p);
+    const turn=Math.atan(tilt-22*u/w)+u**7*.72;
+    c.save();c.translate(x,y+2);c.rotate(turn);c.drawImage(linkShade(k%2),-24,-24);c.restore();
+    c.save();c.translate(x,y);c.rotate(turn);
+    const g=c.createLinearGradient(0,-8,0,8);
+    ['#647388','#f8f3dc','#8395aa','#354251','#bbcadd','#515869'].forEach((col,i)=>g.addColorStop(i/5,col));
+    link(c,k%2);c.lineWidth=6.5;c.strokeStyle='#0c1019';c.stroke();c.strokeStyle=g;c.lineWidth=4;c.stroke();
+    c.strokeStyle='#eaf4ff';c.lineWidth=.85;c.beginPath();c.moveTo(-5,k%2?-3:-7);c.lineTo(4,k%2?-3:-7);c.stroke();
+    if(C(t*2.4-k*.45-j*2)>.97)fog(-4,-5,7,'#fff6d6',.72);
+    c.restore()
    }
-   fog(side*108,114,20,'#101016',.95)
   }
+  c.restore()
  }
  if(has('asustado')){
   for(let i=0;i<3;i++){
@@ -149,6 +250,17 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
   }
  }
  c.restore()
+}
+let group;
+const shades=[];
+function link(c,flat){c.beginPath();c.roundRect(-10,flat?-2:-6,20,flat?4:12,flat?2:6)}
+/** Sombra de un eslabón, ya desenfocada: es la misma en todos y sólo cambia de lugar y giro. */
+function linkShade(flat){
+ if(shades[flat])return shades[flat];
+ const e=document.createElement('canvas');e.width=e.height=48;const g=e.getContext('2d');
+ // Se dibuja fuera del lienzo: adentro sólo cae la sombra.
+ g.translate(-76,24);link(g,flat);g.shadowColor='#000';g.shadowBlur=4;g.shadowOffsetX=100;g.lineWidth=6.5;g.strokeStyle='#000';g.stroke();
+ return shades[flat]=e
 }
 // La roca de una imagen se calcula una vez; cada token lleva su propia transición.
 const rocks=new WeakMap();
@@ -287,4 +399,58 @@ function flame(c,t,m){
  fire.putImageData(buf,0,0);
  }
  c.drawImage(fire.canvas,-144,-144,288,288)
+}
+const bodies=new WeakMap();
+function body(img){
+ if(bodies.has(img||fallback))return bodies.get(img||fallback);
+ function layer(){const el=document.createElement('canvas');el.width=el.height=384;return el.getContext('2d')}
+ const grey=layer(),soul=layer();let width=76;
+ if(img){
+  const [u,v,h]=fit(img),H=220/h,W=H*(img.naturalWidth||img.width)/(img.naturalHeight||img.height);
+  grey.filter='grayscale(1) brightness(.68) contrast(1.12)';grey.drawImage(img,192-u*W,192-v*H,W,H);grey.filter='none';
+  // Con una imagen que no permite leer píxeles, la cadena usa el ancho genérico.
+  try{
+   const pix=grey.getImageData(0,0,384,384).data,rows=[];
+   for(let y=148;y<229;y++){
+    let edge=0;for(let x=48;x<336;x++)if(pix[(384*y+x)*4+3]>100)edge=Math.max(edge,Math.abs(x-192));
+    rows.push(edge)
+   }
+   width=Math.max(48,Math.min(133,rows.sort((a,b)=>a-b)[56]+4))
+  }catch{width=76}
+  grey.globalCompositeOperation='source-atop';grey.fillStyle='#1a314653';grey.fillRect(0,0,384,384);
+  soul.filter='brightness(2.8)';soul.drawImage(grey.canvas,0,0);soul.filter='none';
+  soul.globalCompositeOperation='source-atop';soul.fillStyle='#86e8ff70';soul.fillRect(0,0,384,384);
+  const grad=soul.createLinearGradient(0,125,0,245);grad.addColorStop(0,'white');grad.addColorStop(1,'transparent');
+  soul.globalCompositeOperation='destination-in';soul.fillStyle=grad;soul.fillRect(0,0,384,384)
+ }
+ const rear=layer();rear.translate(192,192);
+ for(let j=0;j<3;j++){
+  let w=j===2?width*.88:width,tilt=[.45,-.45,.04][j],h=j===2?35:-13;
+  const N=Math.ceil(w/6);
+  const pt=a=>[w*Math.cos(a),h+w*Math.cos(a)*tilt-22*Math.sin(a)];
+  for(let k=0;k<=N;k++){
+   const a=k*Math.PI/N,[x,y]=pt(a),[x2,y2]=pt(a+.01);
+   rear.save();rear.translate(x,y);rear.rotate(Math.atan2(y2-y,x2-x));
+   rear.beginPath();rear.ellipse(0,0,9,k%2?2:5,0,0,2*Math.PI);
+   for(const [weight,col] of [[6,'#111318'],[3.8,'#627386'],[1,'#abb2bd']]){rear.lineWidth=weight;rear.strokeStyle=col;rear.stroke()}
+   rear.restore()
+  }
+ }
+ rear.globalCompositeOperation='destination-out';rear.drawImage(grey.canvas,-192,-192);
+ const obj={rear:rear.canvas,grey:grey.canvas,soul:soul.canvas,width};bodies.set(img||fallback,obj);return obj
+}
+
+export function opacityFactor(states,age=10){
+ return states.includes('invisible') ? 1-.8*Math.min(1,Math.max(0,age/.78)) : 1
+}
+const edgeCache=new WeakMap();
+function edgeOf(img){
+ if(edgeCache.has(img))return edgeCache.get(img);
+ const e=document.createElement('canvas');e.width=e.height=384;
+ const g=e.getContext('2d'),[u,v,h]=fit(img),H=220/h,W=H*(img.naturalWidth||img.width)/(img.naturalHeight||img.height);
+ const x=192-u*W,y=192-v*H;
+ for(let i=0;i<8;i++)g.drawImage(img,x+1.6*Math.cos(i*.785),y+1.6*Math.sin(i*.785),W,H);
+ g.globalCompositeOperation='source-in';g.fillStyle='#8bdefa';g.fillRect(0,0,384,384);
+ g.globalCompositeOperation='destination-out';g.drawImage(img,x,y,W,H);
+ edgeCache.set(img,e);return e
 }

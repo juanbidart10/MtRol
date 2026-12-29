@@ -8,6 +8,7 @@ import {
 } from "../scripts/tokens/status-fx-registry.js";
 import { StatusFxLayer, textureImage } from "../scripts/tokens/status-fx-layer.js";
 import { createStatusFxEffectClass, createStatusFxTokenClass } from "../scripts/tokens/status-fx.js";
+import { opacityFactor, paint } from "../scripts/tokens/status-fx-art.js";
 import { DirectionalTokenLayer } from "../scripts/tokens/directional-token-layer.js";
 
 // Lista de CONFIG.statusEffects de Foundry 14.365.
@@ -30,7 +31,8 @@ function createToken({ effects = [], texture = createTexture(), document = {} } 
   const children = ["mesh-void", "bars", "effects"].map(name => ({ name }));
   const flags = [];
   return {
-    children, flags, bars: children[1], destroyed: false, position: { x: 100, y: 100 },
+    children, flags, bars: children[1], destroyed: false, visible: true, isVisible: true, detectionFilter: null, filterUpdates: 0,
+    _updateSpecialStatusFilterEffects() { this.filterUpdates++; }, position: { x: 100, y: 100 },
     document: { uuid: "Scene.s.Token.t", isSecret: false, alpha: 1, flags: {}, ...document },
     actor: { appliedEffects: effects, flags: {} },
     renderFlags: { set: value => flags.push(value) },
@@ -51,9 +53,10 @@ function createLayer({ failStatue = false, failPaint = false, ...options } = {})
   const layer = new StatusFxLayer({
     art: {
       fit: () => [0.5, 0.5, 1],
-      paint: (ctx, time, states, face, image, ice) => {
+      opacityFactor,
+      paint: (ctx, time, states, face, image, ages) => {
         if (context.broken.paint) throw new Error("paint");
-        context.painted.push({ time, states: [...states], face, image, ice });
+        context.painted.push({ time, states: [...states], face, image, ages });
       },
       statue: image => {
         if (context.broken.statue) throw new Error("tainted");
@@ -86,20 +89,20 @@ const set = (token, ...effects) => { token.actor.appliedEffects = effects; };
 
 // ---------- Correspondencia ----------
 
-test("los doce diseños tienen un ID real de Foundry o propio, sin confundir estados parecidos", () => {
+test("los dieciséis diseños tienen un ID real de Foundry o propio, sin confundir estados parecidos", () => {
   const ids = Object.keys(STATUS_FX_BY_ID);
   assert.deepEqual([...new Set(Object.values(STATUS_FX_BY_ID))].sort(), [...STATUS_FX].sort());
-  assert.equal(STATUS_FX.length, 12);
+  assert.equal(STATUS_FX.length, 16);
   assert.deepEqual(ids.filter(id => !FOUNDRY_IDS.includes(id)), ["stunned", CONFUSED_STATUS_ID]);
   assert.match(source("scripts/states/state-engine.js"), /state !== "stunned"/, "stunned es el ID del motor de MTROL");
   assert.deepEqual(resolveStatusFx([effect(FOUNDRY_IDS.filter(id => !ids.includes(id)))]), []);
-  assert.deepEqual(resolveStatusFx([effect(["constructor", "unconscious", "dead"])]), []);
+  assert.deepEqual(resolveStatusFx([effect(["constructor", "unconscious", "bless", "downgrade", "defeated"])]), []);
 });
 
 test("dos fuentes del mismo estado dan un solo diseño y un icono ajeno nunca se reemplaza", () => {
   assert.deepEqual(resolveStatusFx([effect("stun"), effect("stunned"), effect("poison"), effect("poison")]), ["aturdido", "envenenado"]);
   assert.deepEqual(replacementFor(effect("poison")), ["envenenado"]);
-  for (const statuses of [[], ["dead"], ["poison", "prone"]]) assert.equal(replacementFor(effect(statuses)), null);
+  for (const statuses of [[], ["unconscious"], ["poison", "prone"], ["dead", "prone"]]) assert.equal(replacementFor(effect(statuses)), null);
 });
 
 test("Confundido se suma al selector sin tocar los demás y sin pisar uno existente", () => {
@@ -214,16 +217,16 @@ test("congelado envuelve en 1,55 s desde que se aplica; si ya estaba al cargar, 
   const context = createLayer();
   const token = createToken({ effects: [effect("frozen")] });
   context.layer.sync(token);
-  assert.equal(context.painted.at(-1).ice, 0);
+  assert.equal(context.painted.at(-1).ages.congelado, 0);
   context.advance(1000);
   context.layer.sync(token);
-  assert.equal(context.painted.at(-1).ice, 1, "otro cambio no reinicia la entrada");
+  assert.equal(context.painted.at(-1).ages.congelado, 1, "otro cambio no reinicia la entrada");
   const loaded = createToken({ effects: [effect("frozen")] });
   context.layer.onDrawStart(loaded);
   context.layer.sync(loaded);
   assert.equal(fxSprites(loaded).length, 0, "nada se dibuja hasta que Foundry termina el token");
   context.layer.onDrawEnd(loaded);
-  assert.equal(context.painted.at(-1).ice, Infinity);
+  assert.equal(context.painted.at(-1).ages.congelado, Infinity);
 });
 
 // ---------- Piedra ----------
@@ -293,9 +296,217 @@ test("la imagen respeta recorte de atlas, márgenes y resolución; una textura i
   assert.throws(() => textureImage(broken, createCanvas));
 });
 
+// ---------- Muerte ----------
+
+test("la muerte lleva su propio reloj, no se repite al redibujar ni al salir de Invisible, y empieza de nuevo tras revivir", () => {
+  const context = createLayer();
+  const token = createToken({ effects: [effect("dead")] });
+  const age = () => context.painted.at(-1).ages.muerto;
+  context.layer.sync(token);
+  assert.equal(age(), 0);
+  context.advance(2000);
+  set(token, effect("dead"), effect("frozen"), effect("restrain"));
+  context.layer.sync(token);
+  assert.deepEqual(context.painted.at(-1).ages, { muerto: 2, congelado: 0, inmovilizado: 0 }, "otra entrada no la reinicia");
+  context.layer.onDrawStart(token);
+  context.layer.sync(token);
+  context.layer.onDrawEnd(token);
+  assert.equal(age(), 2);
+  set(token, effect("dead"), effect("invisible"));
+  context.layer.sync(token);
+  context.advance(3000);
+  set(token, effect("dead"));
+  context.layer.sync(token);
+  assert.equal(age(), 5);
+  set(token);
+  context.layer.sync(token);
+  assert.deepEqual([fxSprites(token).length, context.alive.size], [0, 0]);
+  set(token, effect("dead"));
+  context.layer.sync(token);
+  assert.equal(age(), 0);
+  const loaded = createToken({ effects: [effect("dead")] });
+  context.layer.onDrawStart(loaded);
+  context.layer.sync(loaded);
+  context.layer.onDrawEnd(loaded);
+  assert.equal(age(), Infinity, "al cargar ya está completa");
+});
+
+test("la piedra no tapa la muerte: se pinta encima con la imagen original", () => {
+  const context = createLayer();
+  const token = createToken({ effects: [effect("paralysis"), effect("dead")] });
+  context.layer.sync(token);
+  const { stone } = context.layer.items.get(token);
+  assert.equal(token.mesh.texture, stone.texture);
+  assert.deepEqual(context.painted.at(-1).states, ["muerto"]);
+  assert.equal(context.painted.at(-1).image, stone.image);
+});
+
+test("sin imagen legible, muerte e Invisible vuelven a Foundry y el resto sigue", () => {
+  const context = createLayer();
+  const dead = effect("dead"), invisible = effect("invisible"), regen = effect("regen");
+  const texture = createTexture("x");
+  texture.baseTexture.resource = null;
+  const token = createToken({ effects: [dead, invisible, regen], texture });
+  context.layer.sync(token);
+  assert.deepEqual([dead, invisible, regen].map(e => context.layer.replaces(token, e)), [false, false, true]);
+  assert.deepEqual([context.layer.veils(token), context.layer.opacityOf(token), token.filterUpdates], [false, 1, 1]);
+  assert.deepEqual(context.painted.at(-1).states, ["regeneracion"]);
+});
+
+test("con el diseño propio activo no se suma el humo de Sequencer", () => {
+  assert.match(source("scripts/states/death-engine.js"), /if \(statusFxLayer\.isEnabled\(\)\) return false;[^]+new Sequence\(\)/);
+});
+
+// ---------- Invisible ----------
+
+/** Token con el cálculo de opacidad de Foundry 14.365: cada refresco parte de la base. */
+function createVeilToken(layer, { alpha = 1, effects = [] } = {}) {
+  class Base {
+    filter = false;
+    _refreshMesh() { this.mesh.alpha = this.document.alpha; }
+    _refreshState() { this.mesh.alpha = this.document.alpha; }
+    _configureFilterEffect(id, active) { this.filter = active; }
+    _updateSpecialStatusFilterEffects() { this._configureFilterEffect("invisible", this.actor.appliedEffects.some(e => e.statuses.has("invisible"))); }
+  }
+  const { _updateSpecialStatusFilterEffects, ...data } = createToken({ effects, document: { alpha } });
+  const token = Object.assign(new (createStatusFxTokenClass(Base, layer))(), data);
+  token.renderFlags = { set: flags => { if (flags.refreshMesh) token._refreshMesh(); } };
+  token._refreshMesh();
+  return token;
+}
+
+async function withInvisible(run) {
+  const saved = globalThis.CONFIG;
+  globalThis.CONFIG = { specialStatusEffects: { INVISIBLE: "invisible" } };
+  try { return await run(); } finally { globalThis.CONFIG = saved; }
+}
+
+test("Invisible atenúa sobre la opacidad de Foundry en 0,78 s, una sola vez, y al quitarlo la devuelve", () => withInvisible(() => {
+  for (const alpha of [1, 0.5, 0]) {
+    const context = createLayer();
+    const token = createVeilToken(context.layer, { alpha, effects: [effect("invisible")] });
+    context.layer.sync(token);
+    assert.equal(token.mesh.alpha, alpha);
+    context.advance(390);
+    assert.ok(Math.abs(token.mesh.alpha - alpha * 0.6) < 1e-9);
+    context.advance(2000);
+    for (let i = 0; i < 5; i++) { token._refreshState(); token._refreshMesh(); context.layer.sync(token); }
+    assert.ok(Math.abs(token.mesh.alpha - alpha * 0.2) < 1e-9, "no se acumula");
+    assert.equal(token.filter, false, "sin el filtro de Foundry encima");
+    token.document.alpha = 0.7;
+    set(token);
+    context.layer.sync(token);
+    assert.deepEqual([token.mesh.alpha, context.alive.size, context.ticker.size], [0.7, 0, 0]);
+  }
+}));
+
+test("al desactivar la opción vuelve el filtro de Foundry", () => withInvisible(() => {
+  const context = createLayer();
+  const token = createVeilToken(context.layer, { effects: [effect("invisible")] });
+  context.layer.sync(token);
+  context.advance(1000);
+  context.enabled = false;
+  context.layer.sync(token);
+  assert.deepEqual([token.filter, token.mesh.alpha], [true, 1]);
+}));
+
+test("si falla el dibujo de Invisible vuelven el filtro y la opacidad de Foundry", () => withInvisible(() => {
+  const context = createLayer();
+  const token = createVeilToken(context.layer, { effects: [effect("invisible")] });
+  context.layer.sync(token);
+  context.advance(1000);
+  context.broken.paint = true;
+  context.advance(100);
+  context.advance(100);
+  assert.deepEqual([token.filter, token.mesh.alpha, fxSprites(token).length], [true, 1, 0]);
+}));
+
+test("Invisible oculta la piedra en el acto y al terminar reaparece completa", () => {
+  const context = createLayer();
+  const token = createToken({ effects: [effect("paralysis"), effect("burning")] }), original = token.mesh.texture;
+  context.layer.sync(token);
+  context.advance(500);
+  set(token, effect("paralysis"), effect("burning"), effect("invisible"));
+  context.layer.sync(token);
+  assert.equal(token.mesh.texture, original);
+  context.advance(100);
+  assert.equal(token.mesh.texture, original);
+  set(token, effect("paralysis"), effect("burning"));
+  context.layer.sync(token);
+  const item = context.layer.items.get(token);
+  assert.deepEqual([token.mesh.texture === item.stone.texture, item.progress], [true, 1]);
+});
+
+test("a quien no ve el token, o sólo percibe una silueta, no se le crea ninguna capa", () => {
+  for (const blocked of [{ visible: false }, { detectionFilter: {} }]) {
+    const context = createLayer();
+    const token = Object.assign(createToken({ effects: [effect("burning"), effect("dead")] }), blocked);
+    context.layer.sync(token);
+    context.advance(500);
+    assert.deepEqual([fxSprites(token).length, context.painted.length], [0, 0]);
+    Object.assign(token, { visible: true, detectionFilter: null });
+    context.advance(16);
+    assert.equal(fxSprites(token).length, 1);
+    Object.assign(token, blocked);
+    context.advance(16);
+    assert.equal(fxSprites(token).length, 0);
+  }
+});
+
+test("al volverse invisible, quien pierde el token no llega a ver ni el contorno", () => {
+  const context = createLayer();
+  const token = createToken({ effects: [effect("burning")] });
+  context.layer.sync(token);
+  assert.equal(fxSprites(token).length, 1);
+  const painted = context.painted.length;
+  set(token, effect("burning"), effect("invisible"));
+  token.isVisible = false; // Foundry ya lo resuelve así, aunque `visible` cambie un cuadro después.
+  context.layer.sync(token);
+  context.advance(16);
+  assert.deepEqual([fxSprites(token).length, context.painted.length], [0, painted]);
+});
+
+test("las capas anteriores se van en el mismo cuadro en que Invisible se aplica, sin esperar el redibujo de Foundry", () => withInvisible(() => {
+  const context = createLayer();
+  const token = createToken({ effects: [effect("burning"), effect("paralysis")] });
+  token.actor.statuses = new Set(["burning", "paralysis"]);
+  context.layer.sync(token);
+  assert.equal(fxSprites(token).length, 1);
+  const painted = context.painted.length;
+  set(token, effect("burning"), effect("paralysis"), effect("invisible"));
+  token.actor.statuses.add("invisible");
+  token.isVisible = false;
+  context.advance(1); // Sólo el cuadro: todavía no pasó por `_drawEffects`.
+  assert.deepEqual([fxSprites(token).length, context.painted.length, token.mesh.texture.name], [0, painted, "base"]);
+}));
+
+test("los resplandores se desenfocan por grupo y no por trazo, aunque haya decenas", () => {
+  let blurs = 0;
+  const createContext = (canvas, saved = []) => new Proxy({ canvas, shadowBlur: 0, shadowColor: "" }, {
+    get: (target, key) => key in target ? target[key] : (...args) => {
+      if (key === "save") saved.push(target.shadowBlur);
+      if (key === "restore") target.shadowBlur = saved.pop();
+      if (["stroke", "fill", "drawImage"].includes(key) && target.shadowBlur > 0) blurs++;
+      return { addColorStop() {}, data: new Uint8ClampedArray(4 * 384 * 384), width: 384, height: 384, args };
+    },
+    set: (target, key, value) => { target[key] = value; return true; }
+  });
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => { const canvas = {}; const context = createContext(canvas); canvas.getContext = () => context; return canvas; } };
+  try {
+    for (const [state, most] of [["regeneracion", 2], ["potenciado", 3], ["quemado", 1], ["inmovilizado", 2]]) {
+      blurs = 0;
+      paint(createContext({}), 1.7, [state]);
+      assert.ok(blurs > 0 && blurs <= most, `${state}: ${blurs} desenfoques`);
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
 // ---------- Tokens direccionales ----------
 
-test("petrificado o congelado, el token direccional se desplaza con su pose de reposo", () => {
+test("petrificado, congelado o muerto, el token direccional se desplaza con su pose de reposo", () => {
   const layer = new DirectionalTokenLayer();
   const frame = createTexture("walk"), still = createTexture("still");
   const token = createToken();
@@ -313,7 +524,7 @@ test("petrificado o congelado, el token direccional se desplaza con su pose de r
 
   const fx = createLayer().layer;
   const holds = id => { const t = createToken({ effects: [effect(id)] }); fx.sync(t); return fx.holdsPose(t); };
-  assert.deepEqual(["paralysis", "frozen", "poison"].map(holds), [true, true, false]);
+  assert.deepEqual(["paralysis", "frozen", "dead", "poison"].map(holds), [true, true, true, false]);
   assert.equal(fx.holdsPose(createToken()), false);
 });
 
@@ -341,23 +552,23 @@ function createIconToken(layer, effects) {
   return token;
 }
 
-test("sólo desaparecen los iconos reemplazados; muerte, ajenos y mixtos quedan", () => withFoundry(async () => {
+test("sólo desaparecen los iconos reemplazados; ajenos y mixtos quedan", () => withFoundry(async () => {
   const { layer } = createLayer();
-  const token = createIconToken(layer, [effect("dead"), effect("poison"), effect(["burning", "prone"]), effect([], { img: "espada.svg" })]);
+  const token = createIconToken(layer, [effect("unconscious"), effect("dead"), effect("poison"), effect(["burning", "prone"]), effect([], { img: "espada.svg" })]);
   await token._drawEffects();
-  assert.deepEqual([token.icons(), token.native], [["dead.svg", "burning+prone.svg", "espada.svg"], 0]);
-  assert.deepEqual(layer.items.get(token).states, ["envenenado", "quemado"]);
-  set(token, effect("dead"));
+  assert.deepEqual([token.icons(), token.native], [["unconscious.svg", "burning+prone.svg", "espada.svg"], 0]);
+  assert.deepEqual(layer.items.get(token).states, ["envenenado", "quemado", "muerto"]);
+  set(token, effect("unconscious"));
   await token._drawEffects();
   assert.equal(token.native, 1, "sin nada que omitir se usa el método de Foundry");
 }));
 
-test("como superposición tampoco se ve el icono, y la calavera anterior recupera su lugar", () => withFoundry(async () => {
+test("como superposición tampoco se ve el icono, y la superposición anterior recupera su lugar", () => withFoundry(async () => {
   const { layer } = createLayer();
   const overlay = { flags: { core: { overlay: true } } };
-  const token = createIconToken(layer, [effect("dead", overlay), effect("sleep", overlay)]);
+  const token = createIconToken(layer, [effect("unconscious", overlay), effect("dead", overlay), effect("sleep", overlay)]);
   await token._drawEffects();
-  assert.deepEqual([token.icons(), token.effects.overlay.img], [["dead.svg"], "dead.svg"]);
+  assert.deepEqual([token.icons(), token.effects.overlay.img], [["unconscious.svg"], "unconscious.svg"]);
 }));
 
 test("si la integración falla por completo se dibujan los iconos de siempre", () => withFoundry(async () => {
@@ -372,8 +583,8 @@ test("el texto flotante se omite sólo en estados reemplazados", () => {
   const context = createLayer();
   const shown = [];
   const Effect = createStatusFxEffectClass(class { constructor(data) { Object.assign(this, data); } _displayScrollingStatus(on) { shown.push([...this.statuses, on]); } }, context.layer);
-  for (const id of ["poison", "dead"]) new Effect(effect(id))._displayScrollingStatus(true);
-  assert.deepEqual(shown, [["dead", true]]);
+  for (const id of ["poison", "dead", "invisible", "unconscious"]) new Effect(effect(id))._displayScrollingStatus(true);
+  assert.deepEqual(shown, [["unconscious", true]]);
   context.enabled = false;
   new Effect(effect("poison"))._displayScrollingStatus(false);
   assert.deepEqual(shown.at(-1), ["poison", false]);

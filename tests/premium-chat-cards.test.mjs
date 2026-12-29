@@ -816,6 +816,22 @@ test("un crítico protegido describe cadena y bono final sin reemplazar el natur
   assert.match(result.attributes.get("title"), /natural 1.*crítico.*cadena 8.*\+1 final.*resultado 9/i);
 });
 
+test("un crítico protegido que pifia en la cadena lo explica y conserva el natural visible", () => {
+  const roll = { formula: "1d10", total: 1, terms: [{ faces: 10, results: [{ result: 1 }] }] };
+  const dom = createPipelineDom([roll]);
+  rendererModule.enhanceMtrolChatRollCard({
+    id: "dharma-chain-fumble",
+    rolls: [roll],
+    flags: { mtrol: { rollCard: { family: "attack", state: "critical", total: 7, dharma: { used: 1, traces: [{
+      termIndex: 0, resultIndex: 0, faces: 10, naturalResult: 1, effectiveResult: 1, finalResult: 7,
+      naturalCritical: true, fumblePrevented: true, criticalResolvedResult: 6, dharmaBonusAfterCritical: 1
+    }] } } } }
+  }, dom.root, { documentRef: fakeDocument });
+  const result = dom.content.querySelector(".roll");
+  assert.equal(result.textContent, "1");
+  assert.match(result.attributes.get("title"), /crítico.*pifia anulada en la cadena.*6 \+ 1 = 7/i);
+});
+
 test("el CSS fija 303 por 606 y sólo superpone contenido dinámico", async () => {
   const css = await readFile(resolve(projectRoot, "styles/combat/premium-roll-cards.css"), "utf8");
   const cardRule = css.match(/\.chat-message \.mtrol-roll-card \{([\s\S]*?)\}/)?.[1] ?? "";
