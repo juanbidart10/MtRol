@@ -42,6 +42,8 @@ export class DirectionalTokenLayer {
     this.getTicker = getTicker;
     this.getTickerPriority = getTickerPriority;
     this.getFrameDistance = getFrameDistance;
+    // Otra capa visual puede pedir que el token conserve su pose de reposo mientras se mueve.
+    this.holdsPose = () => false;
     this.log = log;
     this.states = new WeakMap();
     this.pendingFacings = new WeakMap();
@@ -251,6 +253,12 @@ export class DirectionalTokenLayer {
     return null;
   }
 
+  /** Vista de reposo de un token direccional, o null si usa su imagen convencional. */
+  getRestTexture(token) {
+    const state = this.states.get(token);
+    return state?.shown ? state.still ?? null : null;
+  }
+
   report(state, facing, src, failure) {
     if (this.reported.has(src)) return;
     this.reported.add(src);
@@ -263,7 +271,7 @@ export class DirectionalTokenLayer {
   }
 
   render(state) {
-    const walking = this.walkers.has(state);
+    const walking = this.walkers.has(state) && !this.holdsPose(state.token);
     const sequence = walking ? state.walks[state.wanted] : null;
     const frame = sequence?.[frameIndex(state.phase, sequence.length)];
     const still = state.textures[state.wanted];
@@ -285,12 +293,14 @@ export class DirectionalTokenLayer {
   }
 }
 
-let registered = false;
+let registeredLayer = null;
+
+/** Capa activa, o null si todavía no se registraron sus hooks. */
+export const getDirectionalTokenLayer = () => registeredLayer;
 
 export function registerDirectionalTokenHooks() {
-  if (registered) return false;
-  registered = true;
-  const layer = new DirectionalTokenLayer();
+  if (registeredLayer) return false;
+  const layer = registeredLayer = new DirectionalTokenLayer();
   Hooks.on("preMoveToken", (document, movement, operation) => { layer.onPreMove(document, movement, operation); });
   Hooks.on("moveToken", (document, movement, operation) => { layer.onMove(document, movement, operation); });
   Hooks.on("drawToken", token => { layer.onDraw(token); });

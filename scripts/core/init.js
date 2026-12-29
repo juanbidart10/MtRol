@@ -137,6 +137,7 @@ import { registerTradeRuntimeSetting } from "../trade/trade-runtime-repository.j
 import { registerTradeRecoveryMenu } from "../trade/trade-gm-runtime.js";
 import { registerGroundCanvasLayer } from "../ground/ground-canvas-renderer.js";
 import { registerMtrolActionHud } from "../ui/hud.js";
+import { installStatusFx } from "../tokens/status-fx.js";
 
 // =========================
 // INIT MTROL
@@ -291,6 +292,7 @@ export async function initMtrol() {
   registerResolvedDamageChatHandler();
   registerMtrolPremiumRollCards();
   registerMtrolActionHud();
+  installStatusFx();
 
   // =========================
   // PATCH TEMPORAL

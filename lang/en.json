@@ -1,5 +1,10 @@
 {
   "MTROL": {
+    "StatusFx": {
+      "Confused": "Confused",
+      "SettingName": "Animated status effects",
+      "SettingHint": "Shows token statuses with MTROL animations instead of Foundry icons. When disabled, this device goes back to the icons; statuses and what other users see do not change."
+    },
     "DirectionalToken": {
       "Legend": "Directional token",
       "Enabled": "Directional token",
