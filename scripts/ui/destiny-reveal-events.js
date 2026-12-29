@@ -17,6 +17,9 @@ export const DESTINY_REVEAL_THRESHOLD = 5;
 const TYPES = Object.freeze(["dharma", "karma"]);
 const MAX_CARDS = 10;
 
+const changedValue = (changes, type) =>
+  changes?.system?.recursos?.[type] ?? changes?.[`system.recursos.${type}`];
+
 /** Options para una escritura que completa `cards`; vacías si no hay ninguna. */
 export function destinyRevealOptions(actor, cards) {
   if (!cards.length) return {};
@@ -30,22 +33,27 @@ export function recordDestinyCrossing(actor, changes, options) {
   const before = (actor?._source ?? actor)?.system?.recursos;
   if (!before || !options) return;
   const cards = TYPES.filter(type => {
-    const next = changes?.system?.recursos?.[type] ?? changes?.[`system.recursos.${type}`];
     const previous = before[type];
-    return Number(next) === DESTINY_REVEAL_THRESHOLD
+    return Number(changedValue(changes, type)) === DESTINY_REVEAL_THRESHOLD
       && Number.isInteger(previous) && previous >= 0 && previous < DESTINY_REVEAL_THRESHOLD;
   });
   if (!cards.length) return;
-  (options[DESTINY_REVEAL_OPTION] ??= []).push({ uuid: actor.uuid ?? null, cards });
+  (options[DESTINY_REVEAL_OPTION] ??= []).push({ uuid: actor.uuid ?? null, cards, crossing: true });
 }
 
-/** updateActor: cartas que la escritura confirmada anuncia para este Actor. */
-export function readDestinyReveal(actor, options) {
+/**
+ * updateActor: cartas que la escritura confirmada anuncia para este Actor.
+ * Un cruce vale sólo si la escritura cambió ese recurso: si dos GM fijan 5 a la
+ * vez, ambas salen marcadas y la segunda llega sin cambio.
+ */
+export function readDestinyReveal(actor, changes, options) {
   const entries = options?.[DESTINY_REVEAL_OPTION];
   if (!Array.isArray(entries)) return [];
   return entries
     .filter(entry => entry?.uuid === (actor?.uuid ?? null) && Array.isArray(entry.cards))
-    .flatMap(entry => entry.cards)
+    .flatMap(entry => entry.crossing
+      ? entry.cards.filter(card => changedValue(changes, card) !== undefined)
+      : entry.cards)
     .filter(card => TYPES.includes(card))
     .slice(0, MAX_CARDS);
 }

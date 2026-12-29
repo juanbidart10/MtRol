@@ -117,8 +117,8 @@ export function registerDestinyReveal({
     recordDestinyCrossing(actor, changes, options);
   }, { priority: 200 });
   if (!installed) return false;
-  update.subscribe("destiny-reveal.show", (actor, _changes, options) => {
-    const cards = readDestinyReveal(actor, options);
+  update.subscribe("destiny-reveal.show", (actor, changes, options) => {
+    const cards = readDestinyReveal(actor, changes, options);
     if (!cards.length || !canSeeDestinyReveal(actor, game.user)) return;
     // Sin await: la animación no demora a los demás suscriptores de updateActor.
     void show(cards.map(type => ({ type, name: actor.name })));
