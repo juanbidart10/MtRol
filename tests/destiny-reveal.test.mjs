@@ -171,6 +171,18 @@ test("cinco puntos en una sola tirada también se anuncian: el saldo no cambia p
   });
 });
 
+test("cuatro Karma y tres pifias: una sola carta animada y quedan dos puntos", async () => {
+  await withClients(async ({ install, write, shown, messages }) => {
+    install();
+    const actor = createActor({ karma: 4 });
+    actor.update = write(actor);
+    await mtrolAplicarDharmaKarma(actor, 0, 3);
+    assert.equal(actor.system.recursos.karma, 2);
+    assert.equal(messages.length, 1);
+    assert.deepEqual(shown, [{ type: "karma", name: "Fahlyn" }]);
+  });
+});
+
 test("una operación rechazada no muestra carta", async () => {
   await withClients(async ({ install, write, shown, preUpdate }) => {
     install();

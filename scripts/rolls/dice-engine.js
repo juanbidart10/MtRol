@@ -403,6 +403,8 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
 
   let cantidadDharma = 0;
   let cantidadKarma = 0;
+  // Una pifia anula el resultado, pero no el recuento ni las cadenas de otros dados.
+  let motivoPifia = "";
 
   const dharmaState =
     prepareDharmaTraceState(roll, dharmaContext);
@@ -463,18 +465,8 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
       // =========================
 
       if (regla.pifia) {
-        return {
-          pifia: true,
-          motivo: `El D${caras} mostró un ${valor}.`,
-          totalExtra,
-          dharmaBonus,
-          dharmaTraces: dharmaState.traces,
-          detalles,
-          cantidadDharma,
-          cantidadKarma,
-          extraRolls,
-          diceTrace
-        };
+        motivoPifia ||= `El D${caras} mostró un ${valor}.`;
+        continue;
       }
 
       // =========================
@@ -538,7 +530,10 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
           cantidadDharma++;
         }
 
-        if (reglaExtra.karma) {
+        // La protección pertenece al dado de origen durante toda su cadena.
+        // El +1 se concede una sola vez, después del multiplicador.
+        const pifiaProtegida = reglaExtra.pifia && dharmaEntry?.trace?.protectedByDharma === true;
+        if (reglaExtra.karma && !pifiaProtegida) {
           cantidadKarma++;
         }
 
@@ -550,19 +545,9 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
         // PIFIA DURANTE CADENA
         // =========================
 
-        if (reglaExtra.pifia) {
-          return {
-            pifia: true,
-            motivo: "La tirada fue cancelada durante la cadena crítica.",
-            totalExtra,
-            dharmaBonus,
-            dharmaTraces: dharmaState.traces,
-            detalles,
-            cantidadDharma,
-            cantidadKarma,
-            extraRolls,
-            diceTrace
-          };
+        if (reglaExtra.pifia && !pifiaProtegida) {
+          motivoPifia ||= "La tirada fue cancelada durante la cadena crítica.";
+          break;
         }
 
         // =========================
@@ -590,7 +575,7 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
         if (dharmaEntry?.trace?.requiresPostCriticalBonus) {
           const finalizedTrace =
             finalizeDharmaCritical(
-              dharmaEntry.trace,
+              pifiaProtegida ? { ...dharmaEntry.trace, fumblePrevented: true } : dharmaEntry.trace,
               criticalResolvedResult
             );
 
@@ -610,8 +595,8 @@ async function mtrolEvaluarDadosMtrolUnaVez(roll, {
   }
 
   return {
-    pifia: false,
-    motivo: "",
+    pifia: Boolean(motivoPifia),
+    motivo: motivoPifia,
     totalExtra,
     dharmaBonus,
     dharmaTraces: dharmaState.traces,
