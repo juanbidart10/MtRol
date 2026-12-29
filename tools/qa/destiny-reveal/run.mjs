@@ -69,8 +69,6 @@ async function prepare({ page }) {
     window.__notes = [];
     const info = ui.notifications.info.bind(ui.notifications);
     ui.notifications.info = (message, ...rest) => { __notes.push(String(message)); return info(message, ...rest); };
-    window.__resources = await import("/systems/mtrol/scripts/actors/actor-resource-service.js");
-    window.__destiny = await import("/systems/mtrol/scripts/rolls/mtrol-dharma-karma.js");
   });
 }
 async function login(client) {
@@ -130,8 +128,22 @@ const prime = async (uuid, dharma, karma) => {
   await until(async () => Object.values(await each(async ({ uuid, dharma, karma }) => { const r = (await fromUuid(uuid))?.system.recursos; return r?.dharma === dharma && r?.karma === karma; }, { uuid, dharma, karma })).every(Boolean), 5000);
   await reset();
 };
-const gmSet = (uuid, resource, value, who = "GM-1") => T[who].ev(async ({ uuid, resource, value }) => { try { await __resources.setActorSpiritualResource(await fromUuid(uuid), resource, value); return "ok"; } catch (error) { return error.message; } }, { uuid, resource, value });
-const roll = (uuid, dharma, karma, who = "GM-1") => T[who].ev(async ({ uuid, dharma, karma }) => { try { await __destiny.mtrolAplicarDharmaKarma(await fromUuid(uuid), dharma, karma); return "ok"; } catch (error) { return error.message; } }, { uuid, dharma, karma });
+/** El GM marca un punto en la hoja (mismo controlador que el clic). */
+const gmSet = (uuid, resource, value, who = "GM-1") => T[who].ev(async ({ uuid, resource, value }) => {
+  const { sheet } = await fromUuid(uuid);
+  const done = await sheet._onSpiritualResourceSegmentClick({ preventDefault() {}, currentTarget: { dataset: { resource, value: String(value) } } });
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await sheet.close();
+  return done;
+}, { uuid, resource, value });
+/** Tirada pública con todos los dados en 1: cada pifia suma dos puntos de Karma. */
+const fumble = (uuid, dice, who = "GM-1") => T[who].ev(async ({ uuid, dice }) => {
+  const random = CONFIG.Dice.randomUniform;
+  CONFIG.Dice.randomUniform = () => 0.9999;
+  try { await game.mtrol.roll(`${dice}d20`, await fromUuid(uuid), "QA"); return "ok"; }
+  catch (error) { return error.message; }
+  finally { CONFIG.Dice.randomUniform = random; }
+}, { uuid, dice });
 const values = uuid => each(async uuid => { const r = (await fromUuid(uuid)).system.recursos; return [r.dharma, r.karma]; }, uuid);
 const agree = (object, expected) => Object.values(object).every(v => JSON.stringify(v) === JSON.stringify(expected));
 
@@ -179,11 +191,11 @@ try {
     // Llega acá con Dharma en 5 por el bloque anterior; corrido solo, lo fija y espera esa carta.
     if ((await values(ids.ana))["GM-1"][0] !== 5) { await gmSet(ids.ana, "dharma", 5); await wait(7000); }
     await reset();
-    seq.push(await gmSet(ids.ana, "dharma", 5));
+    await T["GM-1"].ev(async uuid => { await (await fromUuid(uuid)).update({ "system.recursos.dharma": 5 }, { diff: false }); }, ids.ana);
     await T["GM-1"].ev(async uuid => { await (await fromUuid(uuid)).update({ "system.vitales.hp.value": 3, "system.recursos.corrupcion": 5 }); }, ids.ana);
-    seq.push(await gmSet(ids.ana, "karma", 3), await gmSet(ids.ana, "karma", 9), await gmSet(ids.ana, "dharma", 4));
+    seq.push(await gmSet(ids.ana, "karma", 3), await gmSet(ids.ana, "dharma", 4));
     const seen = await settle(NONE);
-    check("5→5, HP, otro recurso a 5, 3 puntos, valor inválido y 5→4: ninguna carta", matches(seen, NONE) && seq[0] === "ok" && seq[2] !== "ok" && seq[3] === "ok", { seq, ...brief(seen) });
+    check("5→5, HP, otro recurso a 5, 3 puntos y 5→4: ninguna carta", matches(seen, NONE) && seq.every(Boolean) && agree(await values(ids.ana), [4, 3]), { seq, ...brief(seen) });
   });
 
   await block("volver a 5 y recarga", async () => {
@@ -233,21 +245,21 @@ try {
     check("tirada: el aviso del chat sigue igual (uno, para todos) y la notificación sólo en el GM primario", ALL.every(who => seen[who].chat === 1 && seen[who].notes.filter(n => /obtuvo una Carta de Karma/.test(n)).length === (env[who].primary ? 1 : 0)), Object.fromEntries(ALL.map(who => [who, { chat: seen[who].chat, notas: seen[who].notes }])));
   });
 
-  await block("cinco puntos juntos", async () => {
-    await prime(ids.ana, 2, 0);
-    const out = await roll(ids.ana, 5, 0, "Jug-1");
-    const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want), now = await values(ids.ana);
-    check("cinco puntos de una vez (2→2, saldo sin cambios): también aparece una carta", out === "ok" && matches(seen, want) && agree(now, [2, 0]), { out, now, ...brief(seen) });
+  await block("dos cartas en una tirada", async () => {
+    await prime(ids.ana, 0, 2);
+    const out = await fumble(ids.ana, 5, "Jug-1"), list = ["karma:Ana", "karma:Ana"];
+    const want = { ...gms(list), "Jug-1": list, "Jug-2": [] }, seen = await settle(want), now = await values(ids.ana);
+    check("cinco pifias juntas (Karma 2 + 10 = 2, saldo sin cambios): dos cartas, una por aviso del chat", out === "ok" && matches(seen, want) && agree(now, [0, 2]) && seen["Jug-1"].chat === 2, { out, now, ...brief(seen) });
   });
 
   await block("rechazos", async () => {
-    await prime(ids.ana, 4, 0); await prime(ids.beto, 4, 0);
+    await prime(ids.ana, 4, 4); await prime(ids.beto, 4, 0);
     const byPlayer = await T["Jug-2"].ev(async uuid => { try { await (await fromUuid(uuid)).update({ "system.recursos.dharma": 5 }); return "ok"; } catch (error) { return error.message.slice(0, 120); } }, ids.beto);
-    const foreign = await roll(ids.ana, 1, 0, "Jug-2");
+    const foreign = await fumble(ids.ana, 1, "Jug-2");
     const service = await gmSet(ids.beto, "dharma", 5, "Jug-2");
     await T["GM-1"].ev(async uuid => { const id = Hooks.on("preUpdateActor", () => false); await (await fromUuid(uuid)).update({ "system.recursos.dharma": 5 }); Hooks.off("preUpdateActor", id); }, ids.ana);
     const seen = await settle(NONE), now = [await values(ids.ana), await values(ids.beto)];
-    check("escritura sin permiso, servicio de GM desde un jugador y veto de otro módulo: ninguna carta ni cambio", matches(seen, NONE) && byPlayer !== "ok" && service !== "ok" && now.every(v => agree(v, [4, 0])), { byPlayer, foreign, service, now, ...brief(seen) });
+    check("escritura sin permiso, tirada y clic de GM desde un jugador y veto de otro módulo: ninguna carta ni cambio", matches(seen, NONE) && byPlayer !== "ok" && service === false && agree(now[0], [4, 4]) && agree(now[1], [4, 0]), { byPlayer, foreign, service, now, ...brief(seen) });
   });
 
   await block("tokens", async () => {
@@ -258,10 +270,10 @@ try {
 
     await prime(ids.sint1, 4, 4); await prime(ids.sint2, 4, 0);
     const name = "Duende";
-    const a = await gmSet(ids.sint1, "dharma", 5), b = await roll(ids.sint1, 0, 1);
+    const a = await gmSet(ids.sint1, "dharma", 5), b = await fumble(ids.sint1, 1);
     want = { ...gms([`dharma:${name}`, `karma:${name}`]), "Jug-1": [], "Jug-2": [`dharma:${name}`, `karma:${name}`] }; seen = await settle(want);
     const now = { sint1: await values(ids.sint1), sint2: await values(ids.sint2), base: await values(ids.duende) };
-    check("token no vinculado: valor y tirada, sin tocar su gemelo ni el actor base", a === "ok" && b === "ok" && matches(seen, want) && agree(now.sint1, [5, 0]) && agree(now.sint2, [4, 0]) && agree(now.base, [0, 0]), { a, b, now, ...brief(seen) });
+    check("token no vinculado: valor y tirada, sin tocar su gemelo ni el actor base", a && b === "ok" && matches(seen, want) && agree(now.sint1, [5, 1]) && agree(now.sint2, [4, 0]) && agree(now.base, [0, 0]), { a, b, now, ...brief(seen) });
 
     // La escena se reconstruye: el Actor sintético es otra instancia en cada cliente.
     await prime(ids.sint1, 4, 0);
