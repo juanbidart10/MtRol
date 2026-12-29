@@ -189,7 +189,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { info: notify("info"), warn: notify("warn"), error: notify("error") } };
 globalThis.game = {
-  user: { id: "jugador", isGM: false }, users: [], system: { id: "mtrol", version: "1.4.10" },
+  user: { id: "jugador", isGM: false }, users: [], system: { id: "mtrol", version: "1.4.11" },
   settings: { get: () => undefined }, i18n: { lang: "es", localize: translate, format: (key, data) => translate(key).replace(/\{(\w+)\}/g, (_, name) => data[name]) }
 };
 Math.clamp ??= (value, min, max) => Math.min(Math.max(value, min), max);
