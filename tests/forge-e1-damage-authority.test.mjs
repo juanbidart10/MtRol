@@ -16,6 +16,8 @@ damage.configureResolvedDamageDiceOptions({ sleep: async () => {} });
 // armadura destruida, HP y dos recursos derivados.
 const FULL = { options: { armor: 3, passives: true, recursos: { dharma: 4 } }, rolls: [1, 5, 9], total: 18 };
 const FUMBLE = { options: { recursos: { karma: 4 } }, rolls: [2, 5], total: 0 };
+// Pifia inicial, una cadena que pifia y otra completa: 3 Dharma y 2 Karma, una carta de cada uno.
+const FUMBLE_CHAINS = { options: { recursos: { dharma: 4, karma: 4 } }, rolls: [[2, 1, 1], 5, 1, 2, 4], total: 0 };
 const WEAR = { options: { armor: 10 }, rolls: [7, 5], total: 7 };
 
 const kindOf = event => event.kind === "actor" ? `actor:${Object.keys(event.detail.changes)[0]}` : event.kind;
@@ -63,7 +65,7 @@ async function countWrites(t, scenario) {
 
 // ---------------------------------------------------------------- M2-A1 a A12
 // Cada escritura del recorrido, en los cinco momentos posibles.
-for (const [name, scenario] of Object.entries({ completo: FULL, pifia: FUMBLE, desgaste: WEAR })) {
+for (const [name, scenario] of Object.entries({ completo: FULL, pifia: FUMBLE, "pifia con cadenas": FUMBLE_CHAINS, desgaste: WEAR })) {
   for (const mode of ["durante", "después", "sin respuesta", "ida y vuelta", "recarga"]) {
     test(`M2-A1..A12 (${name}): autoridad perdida ${mode} de cada escritura; nada nuevo del anterior, nada repetido`, async t => {
       const { kinds, totals: whole } = await countWrites(t, scenario);
@@ -124,6 +126,15 @@ for (const [name, scenario] of Object.entries({ completo: FULL, pifia: FUMBLE, d
     });
   }
 }
+
+test("DEC-01/02: daño con pifia y dos cadenas ⇒ todos los puntos, una carta por recurso y sin daño", async t => {
+  const f = await openDamage(t, FUMBLE_CHAINS.options);
+  await f.roll(FUMBLE_CHAINS.rolls);
+  const { hp, dharma, karma, rolled } = f.totals();
+  assert.deepEqual({ hp, dharma, karma, rolled }, { hp: 20, dharma: 2, karma: 1, rolled: 5 });
+  assert.equal(f.right().total, 0);
+  assert.equal(f.messages().length, 3, "dos cartas y un resultado");
+});
 
 test("M2-A1: relevo durante el paso a rolling ⇒ sin débito ni dados; el derecho queda en revisión", async t => {
   const f = await openDamage(t);
