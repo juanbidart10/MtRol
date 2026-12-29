@@ -31,6 +31,7 @@ import {
 } from "../combat/special-ability-service.js";
 
 import { registerFoundryHookAdapters } from "./hook-dispatcher.js";
+import { registerStatusFxHooks } from "../tokens/status-fx.js";
 import { actorRuntimeRepository } from "../runtime/runtime-foundation.js";
 import { logger } from "../utils/logger.js";
 import { registerGroundCanvasHooks } from "../ground/ground-canvas-renderer.js";
@@ -81,4 +82,6 @@ export function registerHooks() {
   registerMtrolTurnHooks();
   installSpecialAbilityAuthorityHooks();
   installMtrolInitiativeAdapter();
+  // Al final: su `drawToken` va después del de los tokens direccionales.
+  registerStatusFxHooks();
 }

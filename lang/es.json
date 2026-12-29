@@ -1,5 +1,10 @@
 {
   "MTROL": {
+    "StatusFx": {
+      "Confused": "Confundido",
+      "SettingName": "Efectos animados de estado",
+      "SettingHint": "Muestra los estados del token con las animaciones de MTROL en lugar de los iconos de Foundry. Al desactivarlo, este equipo vuelve a ver los iconos; no cambia los estados ni lo que ven los demás."
+    },
     "DirectionalToken": {
       "Legend": "Token direccional",
       "Enabled": "Token direccional",
