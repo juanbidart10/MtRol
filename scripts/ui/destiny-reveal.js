@@ -47,7 +47,7 @@ async function revealDestinyCard({ type, name }) {
   article{height:min(57vh,105vw);aspect-ratio:.621;position:relative}
   img{position:absolute;inset:0;width:100%;height:100%;border-radius:7% / 4.35%}
   [hidden]{display:none}
-  p{margin:0;font:clamp(17px,3vh,30px)/1.4 Georgia,serif;width:94vw;color:#ffe8bd;text-shadow:0 2px 5px black,0 0 12px black;overflow-wrap:anywhere}
+  p{margin:0;font:max(clamp(17px,3vh,30px),min(2.78vh,2.5vw))/1.4 Georgia,serif;width:94vw;color:#ffe8bd;text-shadow:0 2px 5px black,0 0 12px black;overflow-wrap:anywhere}
   strong{display:block;letter-spacing:.05em;color:white}
   </style><section style="opacity:0"><main><article></article></main><p role="status"></p></section>`;
   const panel = root.querySelector("section");

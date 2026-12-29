@@ -219,3 +219,8 @@ test("conserva los tres WebP entregados, el texto exacto y no escribe en el Acto
   assert.doesNotMatch(source, /\.update\(|setFlag|game\.socket|createChatMessage/);
   assert.match(read("scripts/core/hooks.js").toString(), /registerDestinyReveal\(\)/);
 });
+
+test("el mensaje crece con la pantalla y no cambia hasta 1080p", () => {
+  const source = read("scripts/ui/destiny-reveal.js").toString();
+  assert.ok(source.includes("font:max(clamp(17px,3vh,30px),min(2.78vh,2.5vw))/1.4 Georgia,serif"));
+});
