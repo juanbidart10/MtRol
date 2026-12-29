@@ -1,5 +1,29 @@
 {
   "MTROL": {
+    "DirectionalToken": {
+      "Legend": "Token direccional",
+      "Enabled": "Token direccional",
+      "Hint": "Cambia la imagen según hacia dónde se mueve el token y conserva la última orientación al detenerse. Necesita las cuatro imágenes; si falta alguna se usa la imagen convencional. Al activarla se marca «Bloquear rotación» (Lock Artwork Rotation) para que la imagen no gire.",
+      "Front": "Frente (hacia abajo)",
+      "Back": "Espalda (hacia arriba)",
+      "Left": "Izquierda",
+      "Right": "Derecha",
+      "Folder": "Cargar carpeta",
+      "FolderHint": "Completa las cuatro vistas si las imágenes de la carpeta se llaman front, back, left y right. Si además hay fotogramas walk-front-01, walk-front-02… de las cuatro direcciones, carga también la caminata. Al elegir la carpeta, Foundry no muestra las imágenes que tiene adentro. Los cambios se aplican al guardar.",
+      "FolderMissing": "No se cargó la carpeta. Faltan estas vistas:",
+      "FolderRepeated": "No se cargó la carpeta. Hay más de una imagen para:",
+      "FolderError": "No se pudo abrir la carpeta.",
+      "Animated": "Animar al caminar",
+      "AnimatedHint": "Mientras el token se desplaza reproduce sus fotogramas y al detenerse vuelve a la vista de reposo. Elegí el primer fotograma de cada dirección: los demás siguen su numeración (walk-front-01, walk-front-02…). Si a una dirección le falta alguno, se mueve con su vista de reposo.",
+      "WalkFront": "Primer fotograma: frente",
+      "WalkBack": "Primer fotograma: espalda",
+      "WalkLeft": "Primer fotograma: izquierda",
+      "WalkRight": "Primer fotograma: derecha",
+      "Frames": "Fotogramas por dirección",
+      "FrameMs": "Duración de cada fotograma (ms)",
+      "FrameMsHint": "A la velocidad normal de Foundry. Si el token va más lento o más rápido, los pasos lo acompañan.",
+      "FolderWalkIncomplete": "No se cargó la carpeta. La caminata está incompleta en:"
+    },
     "ActionHud": {
       "Category": {
         "Attack": "Ataque",
