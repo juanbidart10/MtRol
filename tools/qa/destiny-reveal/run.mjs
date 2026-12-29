@@ -63,13 +63,16 @@ async function prepare({ page }) {
           __cards.push({ type: node.dataset.mtrolDestinyReveal, text: [...node.shadowRoot.querySelector("p").childNodes].map(n => n.textContent), html: node.shadowRoot.querySelectorAll("p *").length, from: performance.now(), node });
           __peak = Math.max(__peak, document.querySelectorAll("[data-mtrol-destiny-reveal]").length);
         }
-        for (const node of find(removedNodes)) { const card = __cards.find(c => c.node === node); card.to = performance.now(); }
+        for (const node of find(removedNodes)) { const card = __cards.find(c => c.node === node); if (card) card.to = performance.now(); }
       }
     }).observe(document.body, { childList: true });
     window.__notes = [];
     const info = ui.notifications.info.bind(ui.notifications);
     ui.notifications.info = (message, ...rest) => { __notes.push(String(message)); return info(message, ...rest); };
   });
+  // Foundry abre UserConfig a un jugador sin personaje, también al recargar: tapa el tablero y el HUD.
+  await until(() => page.evaluate(() => [...foundry.applications.instances.values()].some(a => a.constructor.name === "UserConfig")), 1500);
+  await page.evaluate(async () => { for (const a of [...foundry.applications.instances.values()]) if (a.constructor.name === "UserConfig") await a.close(); });
 }
 async function login(client) {
   const { page, name } = client;
@@ -78,8 +81,6 @@ async function login(client) {
   await page.selectOption("select[name=userid]", { label: name });
   await page.click("button[name=join]");
   await prepare(client);
-  await until(() => page.evaluate(() => [...foundry.applications.instances.values()].some(a => a.constructor.name === "UserConfig")), 1500);
-  await page.evaluate(async () => { for (const a of [...foundry.applications.instances.values()]) if (a.constructor.name === "UserConfig") await a.close(); });
 }
 async function join(name) {
   browser ??= await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"] });
@@ -136,14 +137,18 @@ const gmSet = (uuid, resource, value, who = "GM-1") => T[who].ev(async ({ uuid, 
   await sheet.close();
   return done;
 }, { uuid, resource, value });
-/** Tirada pública con todos los dados en 1: cada pifia suma dos puntos de Karma. */
-const fumble = (uuid, dice, who = "GM-1") => T[who].ev(async ({ uuid, dice }) => {
-  const random = CONFIG.Dice.randomUniform;
-  CONFIG.Dice.randomUniform = () => 0.9999;
-  try { await game.mtrol.roll(`${dice}d20`, await fromUuid(uuid), "QA"); return "ok"; }
+/** Tirada pública de Nd10 con las primeras caras fijadas; las siguientes dan 5, sin crítico ni pifia. */
+const rollFaces = (uuid, faces, who = "GM-1") => T[who].ev(async ({ uuid, faces }) => {
+  const random = CONFIG.Dice.randomUniform, queue = [...faces];
+  CONFIG.Dice.randomUniform = () => 1 - ((queue.shift() ?? 5) - 0.5) / 10;
+  try { await game.mtrol.roll(`${faces.length}d10`, await fromUuid(uuid), "QA"); return "ok"; }
   catch (error) { return error.message; }
   finally { CONFIG.Dice.randomUniform = random; }
-}, { uuid, dice });
+}, { uuid, faces });
+/** Un 2 es pifia: suma un punto de Karma y corta la tirada. */
+const fumble = (uuid, who) => rollFaces(uuid, [2], who);
+/** Cada 1 es crítico: suma un punto de Dharma y tira un dado extra 2 s después. */
+const criticals = (uuid, count, who) => rollFaces(uuid, Array(count).fill(1), who);
 const values = uuid => each(async uuid => { const r = (await fromUuid(uuid)).system.recursos; return [r.dharma, r.karma]; }, uuid);
 const agree = (object, expected) => Object.values(object).every(v => JSON.stringify(v) === JSON.stringify(expected));
 
@@ -171,18 +176,24 @@ try {
   check("entorno: Foundry 14.365, un solo GM primario, sin el módulo de prueba", Object.values(env).every(e => e.foundry === "14.365" && !e.prueba) && Object.values(env).filter(e => e.primary).length === 1, env);
 
   await block("clic del GM 4 a 5", async () => {
-    await prime(ids.ana, 4, 0);
+    await prime(ids.ana, 3, 0);
     const { page, ev } = T["GM-1"];
     await ev(async uuid => { await (await fromUuid(uuid)).sheet.render(true); }, ids.ana);
-    const segment = page.locator('.mtrol-destiny-segment.is-editable[data-resource="dharma"][data-value="5"]').first();
+    // La hoja sólo deja pulsar del 1 al 4 (resource-segments.js): el clic real llega a 4 y no muestra nada.
+    const segment = page.locator('.mtrol-destiny-segment.is-editable[data-resource="dharma"][data-value="4"]').first();
     await segment.waitFor({ state: "attached", timeout: 8000 });
+    const offered = await page.locator('.mtrol-destiny-segment.is-editable[data-resource="dharma"]').evaluateAll(nodes => nodes.map(n => Number(n.dataset.value)));
     await segment.evaluate(node => node.click());
+    const clicked = await settle(NONE), four = await values(ids.ana);
+    check("3→4 con clic real en la hoja: ninguna carta; el quinto casillero no se puede pulsar", matches(clicked, NONE) && agree(four, [4, 0]) && offered.join() === "1,2,3,4", { offered, four, ...brief(clicked) });
+    // El 5 entra por el controlador de la hoja; no se espera acá para no atrasar las capturas.
+    const setting = gmSet(ids.ana, "dharma", 5);
     await until(() => ev(() => __cards.length), 4000);
     const inert = await T["Jug-1"].ev(() => { const host = document.querySelector("[data-mtrol-destiny-reveal]"); return host && document.elementFromPoint(innerWidth / 2, innerHeight / 2) !== host; });
     await wait(700); await shot("Jug-1", "01-dorso"); await wait(1100); await shot("Jug-1", "02-giro"); await wait(1700);
     await Promise.all([shot("Jug-1", "03-dharma-jugador"), shot("GM-1", "04-dharma-gm"), shot("Jug-2", "05-dharma-sin-permiso")]);
     const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
-    check("4→5 con clic en la hoja: una carta por cliente autorizado, 6 s y no tapa los clics", matches(seen, want) && inert && Object.values(seen).every(s => s.chat === 0), { ...brief(seen), inert });
+    check("4→5 por el controlador de la hoja: una carta por cliente autorizado, 6 s y no tapa los clics", await setting && matches(seen, want) && inert && Object.values(seen).every(s => s.chat === 0), { ...brief(seen), inert });
     await ev(async uuid => { await (await fromUuid(uuid)).sheet.close(); }, ids.ana);
   });
 
@@ -226,11 +237,11 @@ try {
   });
 
   await block("tirada", async () => {
-    // Pifia real: un 1 suma dos puntos de Karma. Sólo se fija el azar del cliente que tira.
-    await prime(ids.ana, 0, 3);
+    // Pifia real: la tirada de atributo es 1d10 y un 2 suma un punto de Karma. Sólo se fija el azar del cliente que tira.
+    await prime(ids.ana, 0, 4);
     const { ev } = T["Jug-1"];
     await ev(async uuid => {
-      CONFIG.Dice.randomUniform = () => 0.9999;
+      CONFIG.Dice.randomUniform = () => 0.85;
       const actor = await fromUuid(uuid); await actor.sheet.render(true);
       await new Promise(done => setTimeout(done, 900));
       const root = actor.sheet.element?.[0] ?? actor.sheet.element;
@@ -241,21 +252,21 @@ try {
     await wait(3600); await shot("GM-2", "07-karma-tirada-gm2");
     const seen = await settle(want), now = await values(ids.ana);
     await ev(async uuid => { CONFIG.Dice.randomUniform = foundry.dice.MersenneTwister.random; await (await fromUuid(uuid)).sheet.close(); }, ids.ana);
-    check("tirada real del jugador con pifia (Karma 3 + 2): una carta por cliente, contador a 0", matches(seen, want) && agree(now, [0, 0]), { now, ...brief(seen) });
+    check("tirada real del jugador con pifia (Karma 4 + 1): una carta por cliente, contador a 0", matches(seen, want) && agree(now, [0, 0]), { now, ...brief(seen) });
     check("tirada: el aviso del chat sigue igual (uno, para todos) y la notificación sólo en el GM primario", ALL.every(who => seen[who].chat === 1 && seen[who].notes.filter(n => /obtuvo una Carta de Karma/.test(n)).length === (env[who].primary ? 1 : 0)), Object.fromEntries(ALL.map(who => [who, { chat: seen[who].chat, notas: seen[who].notes }])));
   });
 
   await block("dos cartas en una tirada", async () => {
-    await prime(ids.ana, 0, 2);
-    const out = await fumble(ids.ana, 5, "Jug-1"), list = ["karma:Ana", "karma:Ana"];
+    await prime(ids.ana, 2, 0);
+    const out = await criticals(ids.ana, 10, "Jug-1"), list = ["dharma:Ana", "dharma:Ana"];
     const want = { ...gms(list), "Jug-1": list, "Jug-2": [] }, seen = await settle(want), now = await values(ids.ana);
-    check("cinco pifias juntas (Karma 2 + 10 = 2, saldo sin cambios): dos cartas, una por aviso del chat", out === "ok" && matches(seen, want) && agree(now, [0, 2]) && seen["Jug-1"].chat === 2, { out, now, ...brief(seen) });
+    check("diez críticos juntos (Dharma 2 + 10 = 2, saldo sin cambios): dos cartas, una por aviso del chat", out === "ok" && matches(seen, want) && agree(now, [2, 0]) && ALL.every(who => seen[who].chat === 2), { out, now, ...brief(seen) });
   });
 
   await block("rechazos", async () => {
     await prime(ids.ana, 4, 4); await prime(ids.beto, 4, 0);
     const byPlayer = await T["Jug-2"].ev(async uuid => { try { await (await fromUuid(uuid)).update({ "system.recursos.dharma": 5 }); return "ok"; } catch (error) { return error.message.slice(0, 120); } }, ids.beto);
-    const foreign = await fumble(ids.ana, 1, "Jug-2");
+    const foreign = await fumble(ids.ana, "Jug-2");
     const service = await gmSet(ids.beto, "dharma", 5, "Jug-2");
     await T["GM-1"].ev(async uuid => { const id = Hooks.on("preUpdateActor", () => false); await (await fromUuid(uuid)).update({ "system.recursos.dharma": 5 }); Hooks.off("preUpdateActor", id); }, ids.ana);
     const seen = await settle(NONE), now = [await values(ids.ana), await values(ids.beto)];
@@ -270,10 +281,10 @@ try {
 
     await prime(ids.sint1, 4, 4); await prime(ids.sint2, 4, 0);
     const name = "Duende";
-    const a = await gmSet(ids.sint1, "dharma", 5), b = await fumble(ids.sint1, 1);
+    const a = await gmSet(ids.sint1, "dharma", 5), b = await fumble(ids.sint1);
     want = { ...gms([`dharma:${name}`, `karma:${name}`]), "Jug-1": [], "Jug-2": [`dharma:${name}`, `karma:${name}`] }; seen = await settle(want);
     const now = { sint1: await values(ids.sint1), sint2: await values(ids.sint2), base: await values(ids.duende) };
-    check("token no vinculado: valor y tirada, sin tocar su gemelo ni el actor base", a && b === "ok" && matches(seen, want) && agree(now.sint1, [5, 1]) && agree(now.sint2, [4, 0]) && agree(now.base, [0, 0]), { a, b, now, ...brief(seen) });
+    check("token no vinculado: valor y tirada, sin tocar su gemelo ni el actor base", a && b === "ok" && matches(seen, want) && agree(now.sint1, [5, 0]) && agree(now.sint2, [4, 0]) && agree(now.base, [0, 0]), { a, b, now, ...brief(seen) });
 
     // La escena se reconstruye: el Actor sintético es otra instancia en cada cliente.
     await prime(ids.sint1, 4, 0);
@@ -285,10 +296,17 @@ try {
   });
 
   await block("dos GM a la vez", async () => {
-    await prime(ids.ana, 4, 0);
-    const out = await Promise.all([gmSet(ids.ana, "dharma", 5, "GM-1"), gmSet(ids.ana, "dharma", 5, "GM-2")]);
-    const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
-    check("dos GM fijan 5 al mismo tiempo: una sola carta", matches(seen, want), { out, ...brief(seen) });
+    // Las dos escrituras salen con el valor anterior 4; Foundry reparte ambas y la segunda ya no cambia el recurso.
+    for (const [name, write] of [
+      ["por la hoja", who => gmSet(ids.ana, "dharma", 5, who)],
+      ["por escritura directa", who => T[who].ev(async uuid => { await (await fromUuid(uuid)).update({ "system.recursos.dharma": 5 }); return true; }, ids.ana)]
+    ]) {
+      await prime(ids.ana, 4, 0);
+      await each(() => { window.__marks = 0; window.__markHook ??= Hooks.on("updateActor", (_actor, _changes, options) => { if (options.mtrolDestinyReveal) __marks += 1; }); });
+      const out = await Promise.all([write("GM-1"), write("GM-2")]);
+      const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
+      check(`dos GM fijan 5 al mismo tiempo ${name}: una sola carta`, matches(seen, want), { out, escriturasConMarca: await each(() => __marks), ...brief(seen) });
+    }
   });
 
   await block("HUD y combate", async () => {

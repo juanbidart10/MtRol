@@ -31,7 +31,7 @@ const change = recursos => ({ system: { recursos } });
 function cross(actor, changes) {
   const options = {};
   recordDestinyCrossing(actor, changes, options);
-  return readDestinyReveal(actor, options);
+  return readDestinyReveal(actor, changes, options);
 }
 
 test("detecta el cruce a cinco desde cualquier valor menor y nada más", () => {
@@ -63,9 +63,20 @@ test("una actualización en lote comparte options sin mezclar actores ni tokens 
   recordDestinyCrossing(base, change({ dharma: 5 }), options);
   recordDestinyCrossing(synthetic, change({ karma: 5 }), options);
   recordDestinyCrossing(other, change({ dharma: 2 }), options);
-  assert.deepEqual(readDestinyReveal(base, options), ["dharma"]);
-  assert.deepEqual(readDestinyReveal(synthetic, options), ["karma"]);
-  assert.deepEqual(readDestinyReveal(other, options), []);
+  assert.deepEqual(readDestinyReveal(base, change({ dharma: 5 }), options), ["dharma"]);
+  assert.deepEqual(readDestinyReveal(synthetic, change({ karma: 5 }), options), ["karma"]);
+  assert.deepEqual(readDestinyReveal(other, change({ dharma: 2 }), options), []);
+});
+
+test("dos GM fijan 5 a la vez: la segunda escritura ya no cambia el recurso y no repite la carta", () => {
+  const first = {}, second = {};
+  // Cada GM todavía ve 4 en su copia, así que las dos escrituras salen marcadas.
+  recordDestinyCrossing(createActor({ dharma: 4 }), change({ dharma: 5 }), first);
+  recordDestinyCrossing(createActor({ dharma: 4 }), change({ dharma: 5 }), second);
+  const actor = createActor({ dharma: 5 });
+  assert.deepEqual(readDestinyReveal(actor, change({ dharma: 5 }), first), ["dharma"]);
+  assert.deepEqual(readDestinyReveal(actor, { _id: "a" }, second), []);
+  assert.deepEqual(readDestinyReveal(actor, change({ karma: 1 }), second), []);
 });
 
 test("sin cruce no agrega nada a options y descarta metadatos mal formados", () => {
@@ -74,9 +85,9 @@ test("sin cruce no agrega nada a options y descarta metadatos mal formados", () 
   assert.deepEqual(options, {});
   const actor = createActor();
   for (const value of [null, "dharma", { cards: ["dharma"] }, [null], [{ uuid: actor.uuid }], [{ uuid: actor.uuid, cards: ["<img>", "exp"] }]]) {
-    assert.deepEqual(readDestinyReveal(actor, { [DESTINY_REVEAL_OPTION]: value }), []);
+    assert.deepEqual(readDestinyReveal(actor, change({ dharma: 5 }), { [DESTINY_REVEAL_OPTION]: value }), []);
   }
-  assert.deepEqual(readDestinyReveal(actor, undefined), []);
+  assert.deepEqual(readDestinyReveal(actor, {}, undefined), []);
 });
 
 test("sólo GM y observadores del Actor ven la carta", () => {
@@ -189,7 +200,7 @@ test("el jugador sin permiso no recibe la carta", async () => {
 test("destinyRevealOptions sólo agrega metadatos cuando hay cartas", () => {
   const actor = createActor();
   assert.deepEqual(destinyRevealOptions(actor, []), {});
-  assert.deepEqual(readDestinyReveal(actor, destinyRevealOptions(actor, ["karma", "dharma", "karma"])), ["karma", "dharma", "karma"]);
+  assert.deepEqual(readDestinyReveal(actor, {}, destinyRevealOptions(actor, ["karma", "dharma", "karma"])), ["karma", "dharma", "karma"]);
 });
 
 test("conserva los tres WebP entregados, el texto exacto y no escribe en el Actor", () => {
