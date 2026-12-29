@@ -421,7 +421,7 @@ test("fase 9: critico y bonus protegidos no rescatan una pifia real posterior", 
   assert.equal(actor.system.recursos.karma, 1);
 });
 
-test("fase 10: el Dharma inicial no protege una pifia producida por la cadena critica", async () => {
+test("fase 10: el Dharma inicial protege una pifia producida por la cadena critica", async () => {
   const actor = buildActor(3);
   const formula = "1d10 + 3";
   const context = prepareContext(actor, formula);
@@ -431,7 +431,7 @@ test("fase 10: el Dharma inicial no protege una pifia producida por la cadena cr
   const result = await mtrolRoll(
     formula,
     actor,
-    "Cadena no protegida",
+    "Cadena protegida",
     {},
     {
       dharmaSpend: context,
@@ -439,14 +439,15 @@ test("fase 10: el Dharma inicial no protege una pifia producida por la cadena cr
     }
   );
 
-  assert.equal(result.pifia, true);
-  assert.equal(result.total, 0);
+  assert.equal(result.pifia, false);
+  assert.equal(result.total, 8);
   assert.equal(result.rolls.length, 2);
   assert.equal(result.dharmaSpend.traces[0].naturalCritical, true);
-  assert.equal(result.dharmaSpend.traces[0].requiresPostCriticalBonus, true);
-  assert.equal(result.dharmaSpend.traces[0].criticalResolvedResult, null);
+  assert.equal(result.dharmaSpend.traces[0].requiresPostCriticalBonus, false);
+  assert.equal(result.dharmaSpend.traces[0].criticalResolvedResult, 4);
+  assert.equal(result.dharmaSpend.traces[0].fumblePrevented, true);
   assert.equal(actor.system.recursos.dharma, 3, "consume uno y conserva el Dharma ganado por el critico natural");
-  assert.equal(actor.system.recursos.karma, 1, "la pifia de cadena acredita Karma normalmente");
+  assert.equal(actor.system.recursos.karma, 0, "Dharma evita el Karma de la cadena");
 });
 
 test("fase 11: resolverCompetencia reutiliza el mismo contexto y motor sin duplicar reglas", async () => {
@@ -735,4 +736,33 @@ test("Fase 7: Aeris no altera dado natural y la pifia conserva total cero", asyn
   assert.equal(result.pifia, true);
   assert.equal(result.total, 0);
   assert.equal(result.roll.dice[0].results[0].result, 2);
+});
+test("tres pifias con cuatro Karma entregan una carta y conservan dos puntos", async () => {
+  const actor = buildActor(0);
+  actor.system.recursos.karma = 4;
+  queue("3d10", 2, 2, 2);
+  const result = await mtrolRoll("3d10", actor, "Karma", {});
+  assert.equal(result.total, 0);
+  assert.equal(result.karma, 3);
+  assert.equal(actor.system.recursos.karma, 2);
+  assert.equal(createdMessages.length, 2);
+});
+
+test("una pifia previa no pierde los críticos posteriores ni duplica el gasto", async () => {
+  const actor = buildActor(2);
+  const events = [];
+  queue("2d10", 2, 1);
+  queue("1d10", 1);
+  queue("1d10", 2);
+  const result = await mtrolRoll("2d10", actor, "Cadena protegida", {}, {
+    dharmaSpend: prepareContext(actor, "2d10", 1),
+    consumeDharma: consumingStub(actor, events)
+  });
+  assert.equal(result.pifia, true);
+  assert.equal(result.total, 0);
+  assert.equal(result.rolls.length, 3);
+  assert.equal(result.dharmaSpend.traces[0].finalResult, 7);
+  assert.equal(actor.system.recursos.dharma, 3);
+  assert.equal(actor.system.recursos.karma, 1);
+  assert.deepEqual(events, ["consume"]);
 });
