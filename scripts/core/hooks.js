@@ -36,6 +36,7 @@ import { logger } from "../utils/logger.js";
 import { registerGroundCanvasHooks } from "../ground/ground-canvas-renderer.js";
 import { registerGroundDropAdapterHooks } from "../ground/ground-drop-adapter.js";
 import { registerCharacterJournalHooks } from "../ui/character-journal.js";
+import { registerDestinyReveal } from "../ui/destiny-reveal.js";
 import { registerDirectionalTokenHooks } from "../tokens/directional-token-layer.js";
 
 let actorRuntimeCacheHooksRegistered = false;
@@ -76,6 +77,7 @@ export function registerHooks() {
   registerTradeLifecycleHooks();
   registerCharacterJournalHooks();
   registerDirectionalTokenHooks();
+  registerDestinyReveal();
   registerMtrolTurnHooks();
   installSpecialAbilityAuthorityHooks();
   installMtrolInitiativeAdapter();
