@@ -195,8 +195,15 @@ export class StatusFxLayer {
     const items = [...this.items.values()].sort((a, b) => a.paintedAt - b.paintedAt);
     for (const item of items) {
       if (item.token.destroyed) this.remove(item.token);
-      else if (!this.drawing.has(item.token)) this.update(item, { time: started, canPaint: this.now() - started < PAINT_BUDGET_MS });
+      else if (this.drawing.has(item.token)) continue;
+      // Foundry redibuja los iconos después de este cuadro: el resto de los efectos no espera hasta entonces.
+      else if (!item.states.includes(INVISIBLE) && this.turnedInvisible(item.token)) this.sync(item.token);
+      else this.update(item, { time: started, canPaint: this.now() - started < PAINT_BUDGET_MS });
     }
+  }
+
+  turnedInvisible(token) {
+    return Boolean(token.actor?.statuses?.has(CONFIG.specialStatusEffects.INVISIBLE)) && this.statesOf(token).includes(INVISIBLE);
   }
 
   update(item, frame) {

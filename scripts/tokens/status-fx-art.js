@@ -30,11 +30,11 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
   c.save();
   for(let j=0;j<2;j++){
    const pos=p=>[(64+16*S(p*3.14))*C(p*8-t*2.1+j*3.14),106-p*212+9*S(p*8-t*2.1+j*3.14)];
-   for(let i=0;i<84;i++){
+   glow('#64ffad',5,()=>{for(let i=0;i<84;i++){
     const p=i/84,a=p*8-t*2.1+j*3.14;
     c.globalAlpha=(.13+.83*Math.max(0,S(a)))*S(p*3.14);
-    stroke([pos(p),pos(p+1/84)],'#64ffad',2.7,5)
-   }
+    stroke([pos(p),pos(p+1/84)],'#64ffad',2.7)
+   }});
    for(let i=0;i<7;i++){
     const p=(i/7+t*.22)%1,[x,y]=pos(p);
     c.save();c.translate(x,y);c.rotate(S(6*p+t)+j*3.14);
@@ -54,28 +54,26 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
  if(states.includes('potenciado')){
   c.save();
   const power=.5+.5*S(t*4.2);
-  for(let side of [-1,1]){
-   fog(64*side,8,67,'#ffac22',.16+.18*power);
-   for(let i=0;i<11;i++){
+  for(let side of [-1,1])fog(64*side,8,67,'#ffac22',.16+.18*power);
+  glow('#ffc459',5,()=>{for(let side of [-1,1])for(let i=0;i<11;i++){
     const p=(t*.57+R(i+side*11))%1,x=side*(42+48*R(i+2)),y=110-p*239;
-    c.globalAlpha=S(p*3.14);stroke([[x,y],[x-side*3,y+12+18*R(i+4)]],'#ffc459',1.5,5)
-   }
-   for(let k=0;k<3;k++){
+    c.globalAlpha=S(p*3.14);stroke([[x,y],[x-side*3,y+12+18*R(i+4)]],'#ffc459',1.5)
+  }});
+  glow('#ffac21',7,()=>{for(let side of [-1,1])for(let k=0;k<3;k++){
     const p=(t*.49+k/3)%1,x=side*(76+9*S(p*3.14)),y=84-175*p;
     c.globalAlpha=S(p*3.14);
     for(let n=0;n<2;n++){
      const h=y+n*10;
-     stroke([[x-12,h],[x,h-11],[x+12,h]],'#ffac21',5,7);
+     stroke([[x-12,h],[x,h-11],[x+12,h]],'#ffac21',5);
      stroke([[x-12,h],[x,h-11],[x+12,h]],'#fff2bc',2)
     }
-   }
-  }
-  for(let i=0;i<48;i++){
-   const a=i*tau/48+t*.55;
-   const at=b=>[83*C(b),101+16*S(b)];
-   c.globalAlpha=.5+.45*power;stroke([at(a),at(a+.131)],'#ffc24d',2.1,4);
-   if(i%4===0){const [x,y]=at(a);stroke([[x,y-4],[x,y+4]],'#fff2ca',2)}
-  }
+  }});
+  const at=b=>[83*C(b),101+16*S(b)],turn=i=>i*tau/48+t*.55;
+  glow('#ffc24d',4,()=>{for(let i=0;i<48;i++){
+   c.globalAlpha=.5+.45*power;stroke([at(turn(i)),at(turn(i)+.131)],'#ffc24d',2.1)
+  }});
+  c.globalAlpha=.5+.45*power;
+  for(let i=0;i<48;i+=4){const [x,y]=at(turn(i));stroke([[x,y-4],[x,y+4]],'#fff2ca',2)}
   c.restore()
  }
  if(states.includes('muerto')){
@@ -96,6 +94,14 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
  }
  function stroke(points,col,w,blur=0){
   c.beginPath();for(const p of points)c.lineTo(...p);c.strokeStyle=col;c.lineWidth=w;c.shadowColor=col;c.shadowBlur=blur;c.stroke();c.shadowBlur=0;
+ }
+ // Un solo desenfoque para todos los trazos del grupo: uno por trazo ahogaba a la placa de video.
+ function glow(col,blur,draw){
+  const target=c;
+  if(!group){const e=document.createElement('canvas');e.width=e.height=384;group=e.getContext('2d')}
+  c=group;c.save();c.clearRect(0,0,384,384);c.translate(192,192);c.lineJoin=c.lineCap='round';
+  try{draw()}finally{c.restore();c=target}
+  c.save();c.globalAlpha=1;c.shadowColor=col;c.shadowBlur=blur;c.drawImage(group.canvas,-192,-192);c.restore()
  }
  if(states.includes('dormido')){
   for(let j=0;j<6;j++){
@@ -160,10 +166,10 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
   c.save();c.globalCompositeOperation='lighter';
   for(let j=0;j<2;j++)fog((j?1:-1)*model.width*.57,33,92,'#f54206',.3+.05*S(t*7+j));
   flame(c,t,model);
-  for(let i=0;i<35;i++){
+  glow('#ffad48',3,()=>{for(let i=0;i<35;i++){
    let p=loop(i,1.45),x=(R(i+4)-.5)*model.width*2+9*S(i+p*7),y=90-80*R(i)-158*p;
-   c.globalAlpha=S(p*Math.PI);stroke([[x,y],[x+S(i+p*7),y-2-3*R(i)]],'#ffad48',1.3,3)
-  }
+   c.globalAlpha=S(p*Math.PI);stroke([[x,y],[x+S(i+p*7),y-2-3*R(i)]],'#ffad48',1.3)
+  }});
   c.restore()
  }
  if(has('sangrado')){
@@ -216,12 +222,12 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
    for(let k=0;k<=n;k++){
     let u=k/n*2-1,x=w*Math.sin(u*1.48)*.35+w*u*.65;
     let y=height+tilt*x+12*(1-u*u)+1.2*S(2*t+j)+4*(1-p);
-    c.save();c.translate(x,y);c.rotate(Math.atan(tilt-22*u/w)+u**7*.72);
+    const turn=Math.atan(tilt-22*u/w)+u**7*.72;
+    c.save();c.translate(x,y+2);c.rotate(turn);c.drawImage(linkShade(k%2),-24,-24);c.restore();
+    c.save();c.translate(x,y);c.rotate(turn);
     const g=c.createLinearGradient(0,-8,0,8);
     ['#647388','#f8f3dc','#8395aa','#354251','#bbcadd','#515869'].forEach((col,i)=>g.addColorStop(i/5,col));
-    c.beginPath();c.roundRect(-10,k%2?-2:-6,20,k%2?4:12,k%2?2:6);
-    c.shadowColor='#000';c.shadowBlur=4;c.shadowOffsetY=2;c.lineWidth=6.5;c.strokeStyle='#0c1019';c.stroke();
-    c.shadowBlur=c.shadowOffsetY=0;c.strokeStyle=g;c.lineWidth=4;c.stroke();
+    link(c,k%2);c.lineWidth=6.5;c.strokeStyle='#0c1019';c.stroke();c.strokeStyle=g;c.lineWidth=4;c.stroke();
     c.strokeStyle='#eaf4ff';c.lineWidth=.85;c.beginPath();c.moveTo(-5,k%2?-3:-7);c.lineTo(4,k%2?-3:-7);c.stroke();
     if(C(t*2.4-k*.45-j*2)>.97)fog(-4,-5,7,'#fff6d6',.72);
     c.restore()
@@ -244,6 +250,17 @@ export function paint(c,t,states,face={},img=null,elapsed=10){
   }
  }
  c.restore()
+}
+let group;
+const shades=[];
+function link(c,flat){c.beginPath();c.roundRect(-10,flat?-2:-6,20,flat?4:12,flat?2:6)}
+/** Sombra de un eslabón, ya desenfocada: es la misma en todos y sólo cambia de lugar y giro. */
+function linkShade(flat){
+ if(shades[flat])return shades[flat];
+ const e=document.createElement('canvas');e.width=e.height=48;const g=e.getContext('2d');
+ // Se dibuja fuera del lienzo: adentro sólo cae la sombra.
+ g.translate(-76,24);link(g,flat);g.shadowColor='#000';g.shadowBlur=4;g.shadowOffsetX=100;g.lineWidth=6.5;g.strokeStyle='#000';g.stroke();
+ return shades[flat]=e
 }
 // La roca de una imagen se calcula una vez; cada token lleva su propia transición.
 const rocks=new WeakMap();

@@ -8,7 +8,7 @@ import {
 } from "../scripts/tokens/status-fx-registry.js";
 import { StatusFxLayer, textureImage } from "../scripts/tokens/status-fx-layer.js";
 import { createStatusFxEffectClass, createStatusFxTokenClass } from "../scripts/tokens/status-fx.js";
-import { opacityFactor } from "../scripts/tokens/status-fx-art.js";
+import { opacityFactor, paint } from "../scripts/tokens/status-fx-art.js";
 import { DirectionalTokenLayer } from "../scripts/tokens/directional-token-layer.js";
 
 // Lista de CONFIG.statusEffects de Foundry 14.365.
@@ -464,6 +464,44 @@ test("al volverse invisible, quien pierde el token no llega a ver ni el contorno
   context.layer.sync(token);
   context.advance(16);
   assert.deepEqual([fxSprites(token).length, context.painted.length], [0, painted]);
+});
+
+test("las capas anteriores se van en el mismo cuadro en que Invisible se aplica, sin esperar el redibujo de Foundry", () => withInvisible(() => {
+  const context = createLayer();
+  const token = createToken({ effects: [effect("burning"), effect("paralysis")] });
+  token.actor.statuses = new Set(["burning", "paralysis"]);
+  context.layer.sync(token);
+  assert.equal(fxSprites(token).length, 1);
+  const painted = context.painted.length;
+  set(token, effect("burning"), effect("paralysis"), effect("invisible"));
+  token.actor.statuses.add("invisible");
+  token.isVisible = false;
+  context.advance(1); // Sólo el cuadro: todavía no pasó por `_drawEffects`.
+  assert.deepEqual([fxSprites(token).length, context.painted.length, token.mesh.texture.name], [0, painted, "base"]);
+}));
+
+test("los resplandores se desenfocan por grupo y no por trazo, aunque haya decenas", () => {
+  let blurs = 0;
+  const createContext = (canvas, saved = []) => new Proxy({ canvas, shadowBlur: 0, shadowColor: "" }, {
+    get: (target, key) => key in target ? target[key] : (...args) => {
+      if (key === "save") saved.push(target.shadowBlur);
+      if (key === "restore") target.shadowBlur = saved.pop();
+      if (["stroke", "fill", "drawImage"].includes(key) && target.shadowBlur > 0) blurs++;
+      return { addColorStop() {}, data: new Uint8ClampedArray(4 * 384 * 384), width: 384, height: 384, args };
+    },
+    set: (target, key, value) => { target[key] = value; return true; }
+  });
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => { const canvas = {}; const context = createContext(canvas); canvas.getContext = () => context; return canvas; } };
+  try {
+    for (const [state, most] of [["regeneracion", 2], ["potenciado", 3], ["quemado", 1], ["inmovilizado", 2]]) {
+      blurs = 0;
+      paint(createContext({}), 1.7, [state]);
+      assert.ok(blurs > 0 && blurs <= most, `${state}: ${blurs} desenfoques`);
+    }
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 // ---------- Tokens direccionales ----------
