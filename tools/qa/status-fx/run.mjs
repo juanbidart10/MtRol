@@ -75,6 +75,8 @@ async function prepare({ page }) {
     for (const hook of ["updateActor", "updateToken", "updateItem"]) Hooks.on(hook, () => { __q.others++; });
     const scroll = canvas.interface.createScrollingText.bind(canvas.interface);
     canvas.interface.createScrollingText = (origin, text, options) => { __q.texts.push(text); return scroll(origin, text, options); };
+    // La capa de estados se encuentra por su callback en el ticker; existe mientras haya algún efecto.
+    window.fxLayer = () => { for (let l = canvas.app.ticker._head.next; l; l = l.next) if (l.context?.items instanceof Map && l.context.art?.paint) return l.context; return null; };
     const isCanvas = texture => texture?.baseTexture?.resource?.source instanceof HTMLCanvasElement;
     window.look = id => {
       const t = canvas.tokens.get(id);
@@ -317,7 +319,7 @@ try {
     await clear(ids.dir);
   });
 
-  const fxAge = (who, id, state) => T[who].ev(async ({ id, state }) => { const { statusFxLayer: l } = await import("/systems/mtrol/scripts/tokens/status-fx.js"); const at = l.items.get(canvas.tokens.get(id))?.since.get(state); return at === undefined ? null : at === -Infinity ? "final" : Math.round(performance.now() - at); }, { id, state });
+  const fxAge = (who, id, state) => T[who].ev(async ({ id, state }) => { const l = fxLayer(); const at = l?.items.get(canvas.tokens.get(id))?.since.get(state); return at === undefined ? null : at === -Infinity ? "final" : Math.round(performance.now() - at); }, { id, state });
 
   await block("muerte", async () => {
     const hp = value => gm(({ id, value }) => canvas.scene.tokens.get(id).actor.update({ "system.vitales.hp.max": 20, "system.vitales.hp.value": value }).then(() => null), { id: ids.ana, value });
@@ -392,9 +394,9 @@ try {
     const setting = value => T["Jug-1"].ev(value => game.settings.set("mtrol", "statusFxEnabled", value).then(() => null), value);
     await setting(false); await wait(600); const native = await look(id); await setting(true); await wait(1200); const again = await look(id);
     check("opción apagada: filtro e icono de Foundry sólo en ese equipo, y vuelve al activarla", native["Jug-1"].native && native["Jug-1"].alpha === 1 && !native["Jug-1"].fx && native["Jug-1"].icons === 2 && authorized(native["GM-1"]) && authorized(again["Jug-1"]), native["Jug-1"]);
-    await T["Jug-1"].ev(async () => { const { statusFxLayer: l } = await import("/systems/mtrol/scripts/tokens/status-fx.js"); window.__paint = l.art.paint; l.art.paint = () => { throw new Error("fallo provocado"); }; }); await wait(600);
+    await T["Jug-1"].ev(async () => { const l = fxLayer(); window.__paint = l.art.paint; l.art.paint = () => { throw new Error("fallo provocado"); }; }); await wait(600);
     const failed = (await look(id))["Jug-1"];
-    await T["Jug-1"].ev(async id => { const { statusFxLayer: l } = await import("/systems/mtrol/scripts/tokens/status-fx.js"); l.art.paint = window.__paint; await canvas.tokens.get(id).draw(); }, id); await wait(1200);
+    await T["Jug-1"].ev(async id => { const l = fxLayer(); l.art.paint = window.__paint; await canvas.tokens.get(id).draw(); }, id); await wait(1200);
     check("fallo de dibujo: vuelve la representación de Foundry; al redibujar, la nuestra", failed.native && failed.alpha === 1 && !failed.fx && failed.icons === 2 && authorized((await look(id))["Jug-1"]), failed);
     await clear(id); await gm(seer => canvas.scene.tokens.get(seer).delete().then(() => null), seer); await goTo(ids.scene); await each(() => canvas.animatePan({ x: 1000, y: 800, scale: 1, duration: 0 }));
   });
