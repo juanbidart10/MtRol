@@ -1,5 +1,19 @@
 {
   "MTROL": {
+    "DirectionalToken": {
+      "Legend": "Token direccional",
+      "Enabled": "Token direccional",
+      "Hint": "Cambia la imagen según hacia dónde se mueve el token y conserva la última orientación al detenerse. Necesita las cuatro imágenes; si falta alguna se usa la imagen convencional. Al activarla se marca «Bloquear rotación» (Lock Artwork Rotation) para que la imagen no gire.",
+      "Front": "Frente (hacia abajo)",
+      "Back": "Espalda (hacia arriba)",
+      "Left": "Izquierda",
+      "Right": "Derecha",
+      "Folder": "Cargar carpeta",
+      "FolderHint": "Completa las cuatro vistas si las imágenes de la carpeta se llaman front, back, left y right. Al elegir la carpeta, Foundry no muestra las imágenes que tiene adentro. Los cambios se aplican al guardar.",
+      "FolderMissing": "No se cargó la carpeta. Faltan estas vistas:",
+      "FolderRepeated": "No se cargó la carpeta. Hay más de una imagen para:",
+      "FolderError": "No se pudo abrir la carpeta."
+    },
     "ActionHud": {
       "Category": {
         "Attack": "Ataque",

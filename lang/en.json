@@ -1,5 +1,19 @@
 {
   "MTROL": {
+    "DirectionalToken": {
+      "Legend": "Directional token",
+      "Enabled": "Directional token",
+      "Hint": "Changes the image to match the direction the token moves and keeps the last facing when it stops. All four images are required; if one is missing, the regular image is used. Turning it on also checks \"Lock Artwork Rotation\" so the image does not rotate.",
+      "Front": "Front (moving down)",
+      "Back": "Back (moving up)",
+      "Left": "Left",
+      "Right": "Right",
+      "Folder": "Load folder",
+      "FolderHint": "Fills in all four views if the images in the folder are named front, back, left and right. Foundry does not list the images while you choose the folder. Changes apply when you save.",
+      "FolderMissing": "The folder was not loaded. Missing views:",
+      "FolderRepeated": "The folder was not loaded. More than one image for:",
+      "FolderError": "The folder could not be opened."
+    },
     "ActionHud": {
       "Category": {
         "Attack": "Attack",
