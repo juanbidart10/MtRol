@@ -5,15 +5,26 @@
 // - Render local: no escribe documentos, no crea efectos y no usa sockets.
 // - La piedra (paralizado) reemplaza la textura de la malla por una copia tallada: hereda
 //   posición, escala, espejo, rotación, luz y oclusión, y no duplica la silueta.
-// - El resto se dibuja en un sprite hijo del token, que hereda su visibilidad y niebla.
+// - El resto se dibuja en un sprite hijo del token, que hereda su visibilidad y niebla. No
+//   existe mientras este cliente no ve el token o sólo percibe una silueta anónima.
+// - Invisible no decide quién ve el token: eso lo resuelve Foundry. A quien lo ve, le muestra
+//   la figura atenuada y el contorno, sin otros efectos.
 // - Un solo callback del ticker para todos los tokens, presente sólo mientras haya efectos.
 
 import { logger } from "../utils/logger.js";
-import { fit, paint, statue } from "./status-fx-art.js";
+import { fit, opacityFactor, paint, statue } from "./status-fx-art.js";
 import { replacementFor, resolveStatusFx } from "./status-fx-registry.js";
 
 const STONE = "paralizado";
 const ICE = "congelado";
+const DEAD = "muerto";
+const INVISIBLE = "invisible";
+/** Diseños que calcan la figura: van con el cuadro exacto que se ve, sin suavizar. */
+const TRACED = [ICE, DEAD, INVISIBLE, "inmovilizado"];
+/** Sin la imagen del token no muestran nada: vuelven al icono de Foundry. */
+const NEEDS_IMAGE = [DEAD, INVISIBLE];
+/** Un cuerpo de piedra, helado o muerto no camina. */
+const STILL = [ICE, DEAD];
 const STONE_IN_MS = 2400;
 const STONE_OUT_MS = 1600;
 const ART_SIZE = 384;
@@ -57,7 +68,7 @@ function newCanvas(width, height) {
 
 export class StatusFxLayer {
   constructor({
-    art = { fit, paint, statue },
+    art = { fit, opacityFactor, paint, statue },
     createCanvas = newCanvas,
     createSprite = canvas => {
       const sprite = new PIXI.Sprite(new PIXI.Texture(new PIXI.BaseTexture(canvas)));
@@ -106,10 +117,22 @@ export class StatusFxLayer {
     return Boolean(fx) && ![...this.items.values()].some(item => item.token.actor === effect.target && fx.some(state => item.failed.has(state)));
   }
 
-  /** Un cuerpo de piedra o dentro de un bloque de hielo no mueve las piernas al desplazarse. */
+  /** Este cliente muestra Invisible con el diseño de MTROL en lugar del filtro de Foundry. */
+  veils(token) {
+    const item = this.items.get(token);
+    const states = item?.states ?? this.statesOf(token);
+    return states.includes(INVISIBLE) && !item?.failed.has(INVISIBLE);
+  }
+
+  /** Factor sobre la opacidad que Foundry acaba de calcular para la malla. */
+  opacityOf(token) {
+    return this.items.get(token)?.opacity ?? 1;
+  }
+
+  /** Un cuerpo de piedra, muerto o dentro de un bloque de hielo no mueve las piernas al desplazarse. */
   holdsPose(token) {
     const item = this.items.get(token);
-    return Boolean(item) && (Boolean(item.stone) || (item.states.includes(ICE) && !item.failed.has(ICE)));
+    return Boolean(item) && (Boolean(item.stone) || STILL.some(state => item.states.includes(state) && !item.failed.has(state)));
   }
 
   // ---------- Ciclo de vida ----------
@@ -132,7 +155,7 @@ export class StatusFxLayer {
     let item = this.items.get(token);
     if (!item) {
       if (!states.length || token.destroyed) return;
-      item = { token, states: [], failed: new Set(), stone: null, sprite: null, context: null, texture: null, fit: null, iceAt: null, paintedAt: -Infinity, progress: 0 };
+      item = { token, states: [], failed: new Set(), stone: null, sprite: null, context: null, texture: null, fit: null, since: new Map(), opacity: 1, veiled: false, paintedAt: -Infinity, progress: 0 };
       this.items.set(token, item);
       this.startTicker();
     }
@@ -142,8 +165,8 @@ export class StatusFxLayer {
     for (const state of item.failed) if (!states.includes(state)) item.failed.delete(state);
     // Un estado que ya estaba al dibujar el token (carga, reconexión, cambio de escena) no repite su entrada.
     if (states.includes(STONE) && !before.includes(STONE) && drawing) item.progress = 1;
-    if (!states.includes(ICE)) item.iceAt = null;
-    else item.iceAt ??= drawing ? -Infinity : this.now();
+    for (const state of item.since.keys()) if (!states.includes(state)) item.since.delete(state);
+    for (const state of states) if (!item.since.has(state)) item.since.set(state, drawing ? -Infinity : this.now());
     if (token.document.isSecret || !this.isEnabled()) this.remove(token);
     else if (!drawing) this.update(item, { force: true });
   }
@@ -154,6 +177,7 @@ export class StatusFxLayer {
     this.items.delete(token);
     this.dropStone(item);
     this.dropSprite(item);
+    this.applyVeil(item, 1, false);
     if (this.items.size || !this.ticker) return;
     this.ticker.remove(this.tick, this);
     this.ticker = null;
@@ -179,6 +203,11 @@ export class StatusFxLayer {
     const { force = false, canPaint = true, time = this.now() } = frame;
     const { token } = item;
     if (!token.mesh || token.mesh.destroyed) return;
+    if (NEEDS_IMAGE.some(state => item.states.includes(state) && !item.failed.has(state))) {
+      this.attempt(item, NEEDS_IMAGE.filter(state => item.states.includes(state)), () => this.requireImage(item));
+    }
+    const veiled = item.states.includes(INVISIBLE) && !item.failed.has(INVISIBLE);
+    this.applyVeil(item, veiled ? this.art.opacityFactor([INVISIBLE], this.ages(item, time)[INVISIBLE]) : 1, veiled);
     this.attempt(item, [STONE], () => this.updateStone(item, time, force));
     const overlay = item.states.filter(state => state !== STONE && !item.failed.has(state));
     this.attempt(item, overlay, () => this.updateSprite(item, overlay, time, force, canPaint));
@@ -191,6 +220,8 @@ export class StatusFxLayer {
       fn();
     } catch (error) {
       for (const state of states) item.failed.add(state);
+      // El próximo `applyVeil` le devuelve a Foundry su filtro y su opacidad.
+      if (states.includes(INVISIBLE)) item.veiled = true;
       if (states.includes(STONE)) this.dropStone(item);
       else this.dropSprite(item);
       item.token.renderFlags.set({ redrawEffects: true });
@@ -200,11 +231,50 @@ export class StatusFxLayer {
     }
   }
 
+  ages(item, time) {
+    return Object.fromEntries([...item.since].map(([state, at]) => [state, (time - at) / 1000]));
+  }
+
+  requireImage(item) {
+    const source = this.figure(item);
+    if (usable(source)) textureImage(source, this.createCanvas);
+  }
+
+  /** Textura original de lo que se ve ahora, aunque la malla muestre la piedra. */
+  figure(item) {
+    const { mesh } = item.token;
+    return item.stone && mesh.texture === item.stone.texture ? item.stone.source : mesh.texture;
+  }
+
+  // ---------- Invisible ----------
+
+  /**
+   * No escribe la opacidad: pide a Foundry que la recalcule y el token multiplica una sola vez
+   * (`_refreshMesh` y `_refreshState`). Al terminar queda la que corresponda en ese momento.
+   */
+  applyVeil(item, opacity, veiled) {
+    const { token } = item;
+    if (token.destroyed || !token.mesh || token.mesh.destroyed) return;
+    if (opacity !== item.opacity) {
+      item.opacity = opacity;
+      token.renderFlags.set({ refreshMesh: true });
+    }
+    if (veiled === item.veiled) return;
+    item.veiled = veiled;
+    token._updateSpecialStatusFilterEffects();
+  }
+
   // ---------- Piedra ----------
 
   updateStone(item, time, force) {
     const { mesh } = item.token;
     const active = item.states.includes(STONE) && !item.failed.has(STONE);
+    if (item.veiled) {
+      // Invisible la oculta en el acto; al terminar, si sigue vigente, reaparece completa.
+      this.dropStone(item);
+      item.progress = active ? 1 : 0;
+      return;
+    }
     if (!active && !item.stone) return;
     if (!item.stone || mesh.texture !== item.stone.texture) {
       // Foundry o los tokens direccionales cambiaron la imagen: se talla la nueva.
@@ -262,12 +332,13 @@ export class StatusFxLayer {
 
   updateSprite(item, states, time, force, canPaint) {
     const { token } = item;
-    if (!states.length) {
+    if (!states.length || !this.isSeen(item, force)) {
       this.dropSprite(item);
       return;
     }
-    const source = item.stone?.source ?? token.mesh.texture;
+    const source = this.figure(item);
     if (!usable(source)) return;
+    if (TRACED.some(state => states.includes(state)) && item.texture !== source) force = true;
     if (!item.sprite || item.sprite.destroyed) {
       const canvas = this.createCanvas(ART_SIZE, ART_SIZE);
       item.context = canvas.getContext("2d");
@@ -280,12 +351,22 @@ export class StatusFxLayer {
     if (!force && (!canPaint || time - item.paintedAt < FRAME_MS || !item.sprite.worldVisible || !this.isOnScreen(item.sprite))) return;
     // Mientras camina, llama y sangre usan la figura en reposo: no saltan con cada paso.
     const rest = this.getRestTexture(token);
-    const image = this.readable(usable(rest) && !states.includes(ICE) ? rest : source);
+    const image = this.readable(usable(rest) && !TRACED.some(state => states.includes(state)) ? rest : source);
     const face = token.document.flags?.mtrol?.statusFx?.face ?? token.actor?.flags?.mtrol?.statusFx?.face ?? {};
-    const iceSeconds = item.iceAt === null ? 0 : (time - item.iceAt) / 1000;
-    this.art.paint(item.context, time / 1000, states, face, image, iceSeconds);
+    this.art.paint(item.context, time / 1000, states, face, image, this.ages(item, time));
     item.sprite.texture.baseTexture.update();
     item.paintedAt = time;
+  }
+
+  /**
+   * Sin permiso de ver el token, o percibido como silueta anónima, no hay capa que mostrar.
+   * Con Invisible se vuelve a preguntar a Foundry antes de crear nada: `visible` todavía
+   * puede ser el de antes del cambio.
+   */
+  isSeen(item, force) {
+    const { token } = item;
+    if (token.visible === false || (item.veiled && (force || !item.sprite) && !token.isVisible)) return false;
+    return !token.detectionFilter;
   }
 
   /** Sin imagen legible los diseños usan su silueta genérica. */
@@ -305,8 +386,8 @@ export class StatusFxLayer {
       item.texture = source;
       item.target = this.art.fit(this.readable(source));
     }
-    // Los cuadros de caminata difieren unos píxeles: se acompaña sin temblar. El hielo contiene la figura y va exacto.
-    const exact = !item.fit || states.includes(ICE);
+    // Los cuadros de caminata difieren unos píxeles: se acompaña sin temblar. Los que calcan la figura van exactos.
+    const exact = !item.fit || TRACED.some(state => states.includes(state));
     item.fit = exact ? [...item.target] : item.fit.map((value, i) => value + (item.target[i] - value) * FIT_EASING);
     const [u, v, height] = item.fit;
     const signX = Math.sign(mesh.scale.x) || 1;
