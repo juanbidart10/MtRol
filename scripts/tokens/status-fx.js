@@ -3,6 +3,9 @@
 // Puntos de extensión:
 // - CONFIG.Token.objectClass: se extiende `Token#_drawEffects` y `Token#_draw` (protegidos).
 //   `_drawEffects` sólo se reemplaza si hay iconos que omitir; reproduce el método de 14.365.
+//   Para Invisible: `_configureFilterEffect` apaga el filtro de Foundry en este token, y
+//   `_refreshMesh` y `_refreshState`, que calculan la opacidad de la malla, le aplican la nuestra.
+//   Quién ve el token (`isVisible`, modos de detección) no se toca.
 // - CONFIG.ActiveEffect.documentClass: se extiende `_displayScrollingStatus`, el texto
 //   flotante «+(Estado)». No cambia datos ni operaciones.
 // - CONFIG.statusEffects: se agrega «Confundido», el único estado que falta.
@@ -34,6 +37,21 @@ export function createStatusFxTokenClass(Base, layer) {
     async _draw(options) {
       layer.onDrawStart(this);
       return super._draw(options);
+    }
+
+    _configureFilterEffect(statusId, active) {
+      const ours = active && statusId === CONFIG.specialStatusEffects.INVISIBLE && layer.veils(this);
+      super._configureFilterEffect(statusId, active && !ours);
+    }
+
+    _refreshMesh() {
+      super._refreshMesh();
+      this.mesh.alpha *= layer.opacityOf(this);
+    }
+
+    _refreshState() {
+      super._refreshState();
+      this.mesh.alpha *= layer.opacityOf(this);
     }
 
     async _drawEffects() {

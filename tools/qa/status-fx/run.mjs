@@ -70,11 +70,13 @@ async function prepare({ page }) {
   await page.waitForFunction(() => globalThis.game?.ready && game.mtrol?.actions && canvas?.ready, null, { timeout: 60000, polling: 100 });
   await page.evaluate(() => {
     foundry.nue?.Tour?.activeTour?.exit?.();
-    window.__q = { effects: 0, others: 0, texts: [], flicker: 0, watch: null, meshes: new Set() };
+    window.__q = { effects: 0, others: 0, texts: [], flicker: 0, leak: 0, watch: null, meshes: new Set() };
     for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) Hooks.on(hook, () => { __q.effects++; });
     for (const hook of ["updateActor", "updateToken", "updateItem"]) Hooks.on(hook, () => { __q.others++; });
     const scroll = canvas.interface.createScrollingText.bind(canvas.interface);
     canvas.interface.createScrollingText = (origin, text, options) => { __q.texts.push(text); return scroll(origin, text, options); };
+    // La capa de estados se encuentra por su callback en el ticker; existe mientras haya algún efecto.
+    window.fxLayer = () => { for (let l = canvas.app.ticker._head.next; l; l = l.next) if (l.context?.items instanceof Map && l.context.art?.paint) return l.context; return null; };
     const isCanvas = texture => texture?.baseTexture?.resource?.source instanceof HTMLCanvasElement;
     window.look = id => {
       const t = canvas.tokens.get(id);
@@ -89,7 +91,8 @@ async function prepare({ page }) {
       return {
         fx: sprites.length, ink, rgb: rgb.map(v => Math.round(v / (ink || 1))), stone: isCanvas(t.mesh.texture),
         icons: t.effects.children.filter(c => c !== t.effects.bg).length, overlay: Boolean(t.effects.overlay),
-        shown: t.visible && sprites.every(s => s.worldVisible), src: String(t.mesh.texture.baseTexture.resource?.src ?? t.mesh.texture.baseTexture.resource?.url ?? t.mesh.texture.textureCacheIds?.[0] ?? ""),
+        alpha: Math.round(t.mesh.alpha * 1000) / 1000, native: (t.mesh.filters ?? []).some(f => f.enabled && f.constructor.name === "InvisibilityFilter"),
+        silhouette: Boolean(t.detectionFilter), visible: t.visible, shown: t.visible && sprites.every(s => s.worldVisible), src: String(t.mesh.texture.baseTexture.resource?.src ?? t.mesh.texture.baseTexture.resource?.url ?? t.mesh.texture.textureCacheIds?.[0] ?? ""),
         statuses: [...(t.actor?.statuses ?? [])]
       };
     };
@@ -98,6 +101,8 @@ async function prepare({ page }) {
       const t = __q.watch && canvas.tokens?.get(__q.watch);
       if (!t?.mesh || t.destroyed) return;
       if (t.effects.renderable && t.effects.children.some(c => c !== t.effects.bg)) __q.flicker++;
+      // Ninguna capa propia puede existir donde Foundry no autoriza a ver el token con su arte.
+      if (t.children.some(c => c.constructor === PIXI.Sprite && isCanvas(c.texture) && c.texture.width === 384) && (!t.visible || !t.isVisible || t.detectionFilter)) __q.leak++;
       if (t.mesh.visible) __q.meshes.add(isCanvas(t.mesh.texture) ? "piedra" : look0(t));
     }, null, -20);
     const look0 = t => String(t.mesh.texture.textureCacheIds?.[0] ?? t.mesh.texture.baseTexture.resource?.src ?? "?").split("/").at(-1);
@@ -119,7 +124,7 @@ async function join(name) {
 
 
 // ---------- Ayudas ----------
-const TABLE = { paralysis: "paralizado", sleep: "dormido", stun: "aturdido", poison: "envenenado", frozen: "congelado", burning: "quemado", bleeding: "sangrado", silence: "silenciado", blind: "cegado", restrain: "inmovilizado", fear: "asustado", "mtrol-confused": "confundido" };
+const TABLE = { paralysis: "paralizado", sleep: "dormido", stun: "aturdido", poison: "envenenado", frozen: "congelado", burning: "quemado", bleeding: "sangrado", silence: "silenciado", blind: "cegado", restrain: "inmovilizado", fear: "asustado", "mtrol-confused": "confundido", dead: "muerto", regen: "regeneracion", invisible: "invisible", upgrade: "potenciado" };
 const each = async (fn, arg) => Object.fromEntries(await Promise.all(Object.values(T).map(async c => [c.name, await c.ev(fn, arg)])));
 const every = (object, fn) => Object.values(object).every(fn);
 const look = id => each(id => look(id), id);
@@ -132,9 +137,9 @@ const toggle = (id, status, options = {}) => gm(({ id, status, options }) => can
 const clear = async id => { await gm(id => { const a = canvas.scene.tokens.get(id).actor; return a.deleteEmbeddedDocuments("ActiveEffect", a.effects.map(e => e.id)).then(() => null); }, id); await clean(id); };
 const isClean = s => s && !s.fx && !s.stone && !s.icons;
 const clean = id => until(async () => every(await look(id), isClean), 5000);
-const has = (s, status) => status === "paralysis" ? s.stone && !s.fx : s.fx === 1 && s.ink > 20 && !s.stone;
-const reset = id => each(id => { Object.assign(__q, { effects: 0, others: 0, texts: [], flicker: 0, watch: id }); __q.meshes.clear(); }, id);
-const counters = () => each(() => ({ effects: __q.effects, others: __q.others, texts: __q.texts, flicker: __q.flicker, meshes: [...__q.meshes] }));
+const has = (s, status) => status === "paralysis" ? s.stone && !s.fx : status === "invisible" ? s.fx === 1 && s.ink > 20 && !s.native : s.fx === 1 && s.ink > 20 && !s.stone;
+const reset = id => each(id => { Object.assign(__q, { effects: 0, others: 0, texts: [], flicker: 0, leak: 0, watch: id }); __q.meshes.clear(); }, id);
+const counters = () => each(() => ({ effects: __q.effects, others: __q.others, texts: __q.texts, flicker: __q.flicker, leak: __q.leak, meshes: [...__q.meshes] }));
 const resources = () => each(() => ({ ticker: canvas.app.ticker.count, textures: canvas.app.renderer.texture.managedTextures.length }));
 /** HUD habitual del token, con el ratón. */
 async function hud(id, status, button = "left") {
@@ -174,9 +179,9 @@ try {
   await gm(() => { game.togglePause(false, { broadcast: true }); });
   await each(() => canvas.animatePan({ x: 1000, y: 800, scale: 1, duration: 0 }));
   const env = await gm(() => ({ foundry: game.version, sistema: game.system.version, ids: CONFIG.statusEffects.map(e => e.id), prueba: Boolean(game.modules.get("mtrol-estados")?.active), nueva: foundry.utils.isNewerVersion("1.4.10", "1.4.9") && !foundry.utils.isNewerVersion("1.4.10", "1.5.0") }));
-  check("entorno: Foundry 14.365, los 12 ID en el registro real, 34 estados originales + 1, sin el módulo de prueba", env.foundry === "14.365" && Object.keys(TABLE).every(id => env.ids.includes(id)) && env.ids.length === 35 && !env.prueba, env);
+  check("entorno: Foundry 14.365, los 16 ID en el registro real, 34 estados originales + 1, sin el módulo de prueba", env.foundry === "14.365" && Object.keys(TABLE).every(id => env.ids.includes(id)) && env.ids.length === 35 && !env.prueba, env);
 
-  await block("doce estados desde el HUD", async () => {
+  await block("dieciseis estados desde el HUD", async () => {
     for (const [status, fx] of Object.entries(TABLE)) {
       await reset(ids.ana);
       await hud(ids.ana, status);
@@ -196,7 +201,7 @@ try {
   });
 
   await block("superposicion y muerte", async () => {
-    for (const status of ["poison", "paralysis"]) {
+    for (const status of Object.keys(TABLE)) {
       await reset(ids.ana);
       await hud(ids.ana, status, "right");
       const seen = await until(async () => { const s = await look(ids.ana); return every(s, v => has(v, status)) && s; }, 5000) ?? await look(ids.ana);
@@ -206,10 +211,10 @@ try {
       await hud(ids.ana, status); await clean(ids.ana);
     }
     await closeHud();
-    await toggle(ids.ana, "dead", { active: true, overlay: true }); await toggle(ids.ana, "sleep", { active: true, overlay: true }); await toggle(ids.ana, "prone", { active: true });
+    await toggle(ids.ana, "unconscious", { active: true, overlay: true }); await toggle(ids.ana, "sleep", { active: true, overlay: true }); await toggle(ids.ana, "prone", { active: true });
     const seen = await until(async () => { const s = await look(ids.ana); return every(s, v => v.fx === 1 && v.icons === 2 && v.overlay) && s; }, 5000) ?? await look(ids.ana);
-    await wait(300); await shot("Jug-1", "muerto-dormido-caido", ids.ana);
-    check("muerto (overlay) + caído conservan sus iconos junto al FX de dormido", every(seen, s => s.fx === 1 && s.icons === 2 && s.overlay), seen);
+    await wait(300); await shot("Jug-1", "inconsciente-dormido-caido", ids.ana);
+    check("inconsciente (overlay) + caído conservan sus iconos junto al FX de dormido", every(seen, s => s.fx === 1 && s.icons === 2 && s.overlay), seen);
     await clear(ids.ana);
   });
 
@@ -303,6 +308,99 @@ try {
     await gm(id => canvas.scene.tokens.get(id).update({ x: 500, y: 400 }, { animate: false, teleport: true }).then(() => null), ids.dir);
   });
 
+  await block("muerte y ataduras 4D", async () => {
+    const go = points => gm(({ id, points }) => canvas.scene.tokens.get(id).move(points.map(p => ({ ...p, action: "walk" }))).then(() => null), { id: ids.dir, points });
+    const settled = async () => { await wait(300); await until(async () => every(await each(id => !canvas.tokens.get(id).movementAnimationPromise, ids.dir), Boolean), 10000); await wait(300); };
+    await toggle(ids.dir, "dead", { active: true }); await wait(900); await reset(ids.dir); await go([{ x: 900, y: 400 }]); await wait(900); await shot("Jug-1", "4d-muerto-moviendose", ids.dir); await settled();
+    const dead = await counters();
+    check("4D muerto: se desplaza sin caminar, sin cuadros a color", every(dead, c => c.meshes.every(m => !/walk/.test(m)) && !c.flicker), dead["Jug-1"].meshes);
+    await clear(ids.dir); await toggle(ids.dir, "restrain", { active: true }); await wait(900); await reset(ids.dir); await go([{ x: 500, y: 400 }]); await wait(900); await shot("Jug-1", "4d-inmovilizado-moviendose", ids.dir); await settled();
+    check("4D inmovilizado: un solo FX y vista izquierda", every(await look(ids.dir), s => s.fx === 1 && !s.icons && /left/.test(s.src)), {});
+    await clear(ids.dir);
+  });
+
+  const fxAge = (who, id, state) => T[who].ev(async ({ id, state }) => { const l = fxLayer(); const at = l?.items.get(canvas.tokens.get(id))?.since.get(state); return at === undefined ? null : at === -Infinity ? "final" : Math.round(performance.now() - at); }, { id, state });
+
+  await block("muerte", async () => {
+    const hp = value => gm(({ id, value }) => canvas.scene.tokens.get(id).actor.update({ "system.vitales.hp.max": 20, "system.vitales.hp.value": value }).then(() => null), { id: ids.ana, value });
+    await hp(10); await wait(300); await reset(ids.ana);
+    await hp(0);
+    const dead = await until(async () => { const s = await look(ids.ana); return every(s, v => has(v, "dead")) && s; }, 6000) ?? await look(ids.ana);
+    await wait(1100); await shot("Jug-1", "muerte-espiritu", ids.ana); await wait(3000); await shot("Jug-1", "muerte-final", ids.ana);
+    const doc = await gm(id => { const a = canvas.scene.tokens.get(id).actor; return { hp: a.system.vitales.hp.value, overlay: a.effects.contents.map(e => e.flags.core?.overlay) }; }, ids.ana), count = await counters();
+    check("PV a 0: MTROL marca la muerte y los 4 clientes ven sólo el FX, sin calavera", every(dead, s => has(s, "dead") && !s.icons && !s.overlay) && doc.hp === 0 && doc.overlay.length === 1 && doc.overlay[0] && every(count, c => !c.flicker && c.effects === 1), { doc, count: count["Jug-1"] });
+    const first = await fxAge("Jug-1", ids.ana, "muerto");
+    await toggle(ids.ana, "invisible", { active: true }); await toggle(ids.ana, "paralysis", { active: true }); await wait(600);
+    const hidden = await look(ids.ana);
+    await toggle(ids.ana, "invisible", { active: false }); await wait(400);
+    const back = await look(ids.ana), later = await fxAge("Jug-1", ids.ana, "muerto"); await shot("Jug-1", "muerte-sobre-piedra", ids.ana);
+    check("Invisible oculta muerte y piedra; al salir vuelven sin repetir el ascenso", every(hidden, s => s.fx === 1 && !s.stone && s.alpha < 1) && every(back, s => s.fx === 1 && s.stone && s.alpha === 1 && !s.icons) && later > first, { first, later, hidden: hidden["Jug-1"], back: back["Jug-1"] });
+    await toggle(ids.ana, "paralysis", { active: false }); await wait(1800);
+    await T["Jug-1"].page.reload({ waitUntil: "domcontentloaded" }); await prepare(T["Jug-1"]); await T["Jug-1"].ev(() => canvas.animatePan({ x: 1000, y: 800, scale: 1, duration: 0 })); await wait(500);
+    const reloaded = (await look(ids.ana))["Jug-1"];
+    check("recarga: muerto en su fase final, sin repetir el ascenso", reloaded.fx === 1 && !reloaded.icons && await fxAge("Jug-1", ids.ana, "muerto") === "final", reloaded);
+    await hp(5); const revived = await clean(ids.ana), original = await look(ids.ana);
+    await hp(0); await until(async () => every(await look(ids.ana), v => has(v, "dead")), 6000);
+    const second = await fxAge("Jug-1", ids.ana, "muerto");
+    check("revivir devuelve el aspecto original y una segunda muerte vuelve a elevar el espíritu", revived && every(original, s => s.alpha === 1 && /front/.test(s.src)) && typeof second === "number" && second < 3600, { second, original: original["Jug-1"] });
+    await hp(10); await clean(ids.ana);
+    const defeat = await gm(async id => {
+      const combat = await Combat.create({ scene: canvas.scene.id }); const [c] = await combat.createEmbeddedDocuments("Combatant", [{ tokenId: id, sceneId: canvas.scene.id, actorId: canvas.scene.tokens.get(id).actor.id }]);
+      await ui.combat._onToggleDefeatedStatus(c); const on = { defeated: c.isDefeated, dead: c.actor.statuses.has("dead") }; return { on, combat: combat.id, c: c.id };
+    }, ids.npc1); await wait(700);
+    const marked = await look(ids.npc1);
+    const off = await gm(async ({ combat, c }) => { const cb = game.combats.get(combat), cm = cb.combatants.get(c); await ui.combat._onToggleDefeatedStatus(cm); const v = cm.isDefeated; await cb.delete(); return v; }, defeat); await wait(500);
+    check("derrotado desde el registro de combate: mismo estado, sólo el FX, y se desmarca", defeat.on.defeated && defeat.on.dead && every(marked, s => has(s, "dead") && !s.icons) && off === false && await clean(ids.npc1), { defeat, marked: marked["Jug-2"] });
+  });
+
+  await block("invisible", async () => {
+    const goTo = async id => { await gm(id => game.scenes.get(id).activate().then(() => null), id); await until(async () => every(await each(id => canvas.ready && canvas.scene?.id === id, id), Boolean), 15000); await wait(900); };
+    await goTo(ids.fog); await each(() => canvas.animatePan({ x: 700, y: 500, scale: 1, duration: 0 })); await each(() => { canvas.tokens.releaseAll(); });
+    const seer = await gm(async () => (await canvas.scene.createEmbeddedDocuments("Token", [(await game.actors.getName("Beto").getTokenDocument({ x: 600, y: 500, sight: { enabled: true, range: 50 } })).toObject()]))[0].id);
+    const id = ids.fogAna, near = v => value => Math.abs(value - v) < 0.005, dim = near(0.2);
+    await gm(() => canvas.scene.update({ "environment.globalLight.enabled": true }).then(() => null)); await wait(900);
+    const seen0 = await look(id);
+    check("de partida los cuatro ven el token", every(seen0, s => s.visible && !s.silhouette), seen0["Jug-2"]);
+    await toggle(id, "burning", { active: true }); await toggle(id, "paralysis", { active: true }); await wait(2700); await reset(id);
+    await toggle(id, "invisible", { active: true }); await wait(1300);
+    const on = await look(id), count = await counters();
+    await Promise.all([shot("GM-1", "invisible-gm", id), shot("Jug-1", "invisible-duenio", id), shot("Jug-2", "invisible-sin-deteccion", id)]);
+    const authorized = s => s.visible && s.fx === 1 && !s.stone && !s.icons && !s.native && dim(s.alpha);
+    check("Invisible + fuego + piedra: GM y dueño ven la figura al 20 % con contorno; quien no detecta, nada", authorized(on["GM-1"]) && authorized(on["GM-2"]) && authorized(on["Jug-1"]) && !on["Jug-2"].visible && !on["Jug-2"].fx, on);
+    check("ningún cuadro mostró una capa propia a quien no puede ver el token", every(count, c => c.leak === 0), count);
+    const hover = await T["Jug-1"].ev(id => { const t = canvas.tokens.get(id); for (let i = 0; i < 10; i++) { t.renderFlags.set({ refreshState: true }); t.applyRenderFlags(); t.renderFlags.set({ refreshMesh: true }); t.applyRenderFlags(); } return t.mesh.alpha; }, id);
+    check("refrescos repetidos no acumulan la atenuación", dim(hover), { hover });
+    await reset(id); await gm(seer => canvas.scene.tokens.get(seer).update({ "detectionModes.seeInvisibility": { enabled: true, range: 50 } }).then(() => null), seer); await wait(900);
+    const detected = (await look(id))["Jug-2"]; await shot("Jug-2", "invisible-con-deteccion", id);
+    check("quien lo detecta ve la silueta de Foundry, sin capa propia ni iconos", detected.visible && detected.silhouette && !detected.fx && !detected.icons && every(await counters(), c => c.leak === 0), detected);
+    await gm(seer => canvas.scene.tokens.get(seer).update({ "detectionModes.seeInvisibility.enabled": false }).then(() => null), seer); await wait(900);
+    check("al perder la detección deja de verlo", !(await look(id))["Jug-2"].visible, {});
+    await toggle(id, "invisible", { active: false }); await wait(900);
+    const off = await look(id);
+    check("al quitarlo vuelven opacidad, piedra y fuego, y todos lo ven", every(off, s => s.visible && s.alpha === 1 && s.stone && s.fx === 1 && !s.icons && !s.native), off["Jug-2"]);
+    await toggle(id, "paralysis", { active: false }); await toggle(id, "burning", { active: false }); await clean(id);
+    await gm(id => canvas.scene.tokens.get(id).update({ alpha: 0.5 }, { animate: false }).then(() => null), id); await wait(300);
+    await toggle(id, "invisible", { active: true }); await wait(1300); const half = await look(id);
+    await toggle(id, "invisible", { active: false }); await wait(600); const restored = await look(id);
+    check("con opacidad previa 0,5: 0,1 mientras dura y 0,5 al quitarlo; el documento no cambia", near(0.1)(half["Jug-1"].alpha) && near(0.1)(half["GM-1"].alpha) && every(restored, s => s.alpha === 0.5) && await gm(id => canvas.scene.tokens.get(id)._source.alpha === 0.5, id), { half: half["Jug-1"], restored: restored["Jug-1"] });
+    await gm(id => canvas.scene.tokens.get(id).update({ alpha: 1 }, { animate: false }).then(() => null), id);
+    await toggle(id, "invisible", { active: true }); await toggle(id, "poison", { active: true }); await wait(1000); await reset(id);
+    await gm(id => canvas.scene.tokens.get(id).update({ hidden: true }).then(() => null), id); await wait(1500); const hidden = await look(id), hiddenCount = await counters();
+    await gm(id => canvas.scene.tokens.get(id).update({ hidden: false }).then(() => null), id); await wait(1500); const revealed = await look(id);
+    check("Oculto manda sobre Invisible: sólo los GM; al revelar vuelve al dueño", hidden["GM-1"].fx === 1 && !hidden["Jug-1"].visible && !hidden["Jug-1"].fx && !hidden["Jug-2"].visible && every(hiddenCount, c => !c.leak) && authorized(revealed["Jug-1"]) && !revealed["Jug-2"].visible, { hidden, revealed: revealed["Jug-1"] });
+    await T["Jug-1"].page.reload({ waitUntil: "domcontentloaded" }); await prepare(T["Jug-1"]); const early = (await look(id))["Jug-1"]; await wait(300);
+    const reloaded = (await look(id))["Jug-1"];
+    check("reconexión: ya en su fase final", authorized(reloaded) && dim(early.alpha) && await fxAge("Jug-1", id, "invisible") === "final", { early, reloaded });
+    const setting = value => T["Jug-1"].ev(value => game.settings.set("mtrol", "statusFxEnabled", value).then(() => null), value);
+    await setting(false); await wait(600); const native = await look(id); await setting(true); await wait(1200); const again = await look(id);
+    check("opción apagada: filtro e icono de Foundry sólo en ese equipo, y vuelve al activarla", native["Jug-1"].native && native["Jug-1"].alpha === 1 && !native["Jug-1"].fx && native["Jug-1"].icons === 2 && authorized(native["GM-1"]) && authorized(again["Jug-1"]), native["Jug-1"]);
+    await T["Jug-1"].ev(async () => { const l = fxLayer(); window.__paint = l.art.paint; l.art.paint = () => { throw new Error("fallo provocado"); }; }); await wait(600);
+    const failed = (await look(id))["Jug-1"];
+    await T["Jug-1"].ev(async id => { const l = fxLayer(); l.art.paint = window.__paint; await canvas.tokens.get(id).draw(); }, id); await wait(1200);
+    check("fallo de dibujo: vuelve la representación de Foundry; al redibujar, la nuestra", failed.native && failed.alpha === 1 && !failed.fx && failed.icons === 2 && authorized((await look(id))["Jug-1"]), failed);
+    await clear(id); await gm(seer => canvas.scene.tokens.get(seer).delete().then(() => null), seer); await goTo(ids.scene); await each(() => canvas.animatePan({ x: 1000, y: 800, scale: 1, duration: 0 }));
+  });
+
   await block("transformaciones", async () => {
     const id = ids.npc1;
     for (const s of ["frozen", "stun"]) await toggle(id, s, { active: true });
@@ -353,13 +451,15 @@ try {
   });
 
   await block("rendimiento", async () => {
+    // Los otros tres clientes comparten la placa: se detienen para medir uno solo.
+    for (const name of ["GM-1", "GM-2", "Jug-1"]) await T[name].ev(() => { canvas.app.ticker.stop(); });
     const rows = [], percentile = (list, p) => { const s = [...list].sort((a, b) => a - b); return Math.round(s[Math.floor((s.length - 1) * p)] * 10) / 10; };
     for (const amount of [1, 10, 30]) {
       const made = await gm(async amount => {
         const actor = game.actors.getName("Npc"), data = [];
         for (let i = 0; i < amount; i++) data.push((await actor.getTokenDocument({ x: 500 + (i % 10) * 100, y: 400 + Math.floor(i / 10) * 200 })).toObject());
         const tokens = await canvas.scene.createEmbeddedDocuments("Token", data);
-        for (const [i, t] of tokens.entries()) for (const s of [["burning", "paralysis"], ["frozen", "stun"], ["poison", "bleeding"]][i % 3]) await t.actor.toggleStatusEffect(s, { active: true });
+        for (const [i, t] of tokens.entries()) for (const s of [["burning", "paralysis"], ["frozen", "stun"], ["poison", "bleeding"], ["dead", "restrain"], ["regen", "upgrade"]][i % 5]) await t.actor.toggleStatusEffect(s, { active: true });
         return tokens.map(t => t.id);
       }, amount);
       for (const fx of [false, true]) {

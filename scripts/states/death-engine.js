@@ -1,5 +1,6 @@
 import { preUpdateActorDispatcher, updateActorDispatcher } from "../core/hook-dispatcher.js";
 import { documentedException } from "../runtime/authority-boundary.js";
+import { statusFxLayer } from "../tokens/status-fx.js";
 import { logger } from "../utils/logger.js";
 
 const DEATH_TRANSITION_DATA = new Map();
@@ -220,6 +221,8 @@ export async function playDeathFx(token) {
     if (!game.modules.get("sequencer")?.active) return false;
     if (typeof globalThis.Sequence !== "function") return false;
     if (!isVisibleToken(token)) return false;
+    // El token ya muestra la muerte con su propio diseño: el humo de Sequencer la duplicaría.
+    if (statusFxLayer.isEnabled()) return false;
 
     const resource =
       resolveDeathFxResource();
