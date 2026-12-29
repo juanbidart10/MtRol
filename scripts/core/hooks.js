@@ -31,11 +31,13 @@ import {
 } from "../combat/special-ability-service.js";
 
 import { registerFoundryHookAdapters } from "./hook-dispatcher.js";
+import { registerStatusFxHooks } from "../tokens/status-fx.js";
 import { actorRuntimeRepository } from "../runtime/runtime-foundation.js";
 import { logger } from "../utils/logger.js";
 import { registerGroundCanvasHooks } from "../ground/ground-canvas-renderer.js";
 import { registerGroundDropAdapterHooks } from "../ground/ground-drop-adapter.js";
 import { registerCharacterJournalHooks } from "../ui/character-journal.js";
+import { registerDestinyReveal } from "../ui/destiny-reveal.js";
 import { registerDirectionalTokenHooks } from "../tokens/directional-token-layer.js";
 
 let actorRuntimeCacheHooksRegistered = false;
@@ -76,7 +78,10 @@ export function registerHooks() {
   registerTradeLifecycleHooks();
   registerCharacterJournalHooks();
   registerDirectionalTokenHooks();
+  registerDestinyReveal();
   registerMtrolTurnHooks();
   installSpecialAbilityAuthorityHooks();
   installMtrolInitiativeAdapter();
+  // Al final: su `drawToken` va después del de los tokens direccionales.
+  registerStatusFxHooks();
 }
