@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { SharedReservationLedger } from "../scripts/runtime/shared-reservation-ledger.js";
+import { SharedReservationLedger } from "./helpers/authorized-ledger.mjs";
 import { setReceiptInRuntime } from "../scripts/runtime/receipt-store.js";
 import { TradeRuntimeRepository } from "../scripts/trade/trade-runtime-repository.js";
 import { TradeSessionStore } from "../scripts/trade/trade-session-service.js";

@@ -53,7 +53,7 @@ const engine = await import("../scripts/items/equipment-engine.js");
 const oldGmEngine = await import("../scripts/items/equipment-engine.js?instance=r4-gm-a");
 const { registerEquipmentCommands } = await import("../scripts/runtime/equipment-commands.js");
 const { recoveryCoordinator } = await import("../scripts/runtime/runtime-foundation.js");
-const { AuthorityService } = await import("../scripts/core/authority-service.js");
+const { AuthorityService, authorityService } = await import("../scripts/core/authority-service.js");
 const { TransactionCoordinator } = await import("../scripts/runtime/transaction-coordinator.js");
 const { ReceiptStore } = await import("../scripts/runtime/receipt-store.js");
 const { ActorRuntimeRepository } = await import("../scripts/runtime/actor-runtime-repository.js");
@@ -289,9 +289,15 @@ test("R4 F1 relevo real preserva reservas Trade/Ground ajenas al Item reconcilia
   const potion = { id: "potion", slot: "extra", equipable: false, cantidad: 3, tipoObjeto: "consumible" };
   const state = await shieldInterruptedByGmADeath([potion]);
   const item = state.actor.items.get("potion");
-  await sharedReservationLedger.reserve({
-    operationId: "trade:potion", domain: "trade", actorUuid: state.actor.uuid, itemUuid: item.uuid, quantity: 2
-  }, { realQuantity: async () => Number(item.system.cantidad) });
+  // LEDGER-AUTH-01: la reserva previa la escribe y la firma GM-A, el Primary de ese momento.
+  game.user = USERS.gm;
+  try {
+    await sharedReservationLedger.reserve({
+      operationId: "trade:potion", domain: "trade", actorUuid: state.actor.uuid, itemUuid: item.uuid, quantity: 2
+    }, { realQuantity: async () => Number(item.system.cantidad), authorityContext: authorityService.createWriteContext() });
+  } finally {
+    game.user = USERS.gm2;
+  }
   const before = structuredClone(sharedReservationLedger.list());
   gmADisconnects();
   await settle();

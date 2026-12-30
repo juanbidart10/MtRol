@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SharedReservationLedger, RESERVATION_STATES } from "../scripts/runtime/shared-reservation-ledger.js";
+import { SharedReservationLedger, RESERVATION_STATES } from "./helpers/authorized-ledger.mjs";
 import { TradeRuntimeRepository } from "../scripts/trade/trade-runtime-repository.js";
 
 const real = async () => 5;

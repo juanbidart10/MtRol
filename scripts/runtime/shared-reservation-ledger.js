@@ -1,4 +1,5 @@
 /** Canonical, persisted inventory reservations shared by all MtRol domains. */
+import { AuthorityBoundaryError, authorityService } from "../core/authority-service.js";
 export const RESERVATION_STATES = Object.freeze({
   RESERVED: "RESERVED", COMMITTING: "COMMITTING", RECOVERY_REQUIRED: "RECOVERY_REQUIRED",
   COMMITTED: "COMMITTED", ROLLED_BACK: "ROLLED_BACK", RELEASED: "RELEASED"
@@ -108,12 +109,13 @@ export class SharedReservationLedger {
   getResourceQuarantine(actorUuid, itemUuid) { return clone(this.quarantines.get(resourceKey(actorUuid, itemUuid)) ?? null); }
   listResourceQuarantines() { return [...this.quarantines.values()].map(clone); }
   async quarantineResource(input, { authorityContext = null } = {}) {
+    const assertAuthority = this.#authorityGuard(authorityContext);
     return this.#mutate(async (_draft, _mutationDraft, quarantineDraft) => {
       const actorUuid = required(input?.actorUuid, "actorUuid");
       const itemUuid = required(input?.itemUuid, "itemUuid");
       const reason = required(input?.reason, "reason");
       if (reason !== "LEGACY_RESERVATION_CONFLICT") throw errorWithCode("Razón de cuarentena no soportada.", "QUARANTINE_REASON_INVALID");
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
       const key = resourceKey(actorUuid, itemUuid);
       const observation = clone(input.evidence ?? {});
       const fingerprint = evidenceFingerprint(observation);
@@ -123,7 +125,7 @@ export class SharedReservationLedger {
           current.evidence.push({ fingerprint, observedAt: this.now(), data: observation });
           current.revision += 1; current.updatedAt = this.now();
         }
-        if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+        assertAuthority?.();
         return current;
       }
       const created = {
@@ -132,32 +134,34 @@ export class SharedReservationLedger {
         evidence: [{ fingerprint, observedAt: this.now(), data: observation }],
         createdAt: this.now(), updatedAt: this.now()
       };
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
       quarantineDraft[key] = created;
       return created;
-    });
+    }, assertAuthority);
   }
   reservedQuantity(actorUuid, itemUuid, { excludeOperationId = null } = {}) { if (!String(itemUuid ?? "").trim()) return 0; return this.list({ activeOnly: true }).filter(r => r.actorUuid === actorUuid && r.itemUuid === itemUuid && r.operationId !== excludeOperationId).reduce((n, r) => n + r.quantity, 0); }
   async reserve(input, { realQuantity, authorityContext = null } = {}) {
+    const assertAuthority = this.#authorityGuard(authorityContext);
     return this.#mutate(async (draft, _mutationDraft, quarantineDraft) => {
       const operationId = required(input?.operationId, "operationId");
       const fingerprint = input.fingerprint ?? reservationFingerprint(input);
       const previous = draft[operationId];
       if (previous) { if (previous.fingerprint !== fingerprint) throw new Error("El operationId ya fue utilizado con otro fingerprint."); return previous; }
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
       if (quarantineDraft[resourceKey(input.actorUuid, input.itemUuid)]?.state === "ACTIVE") throw errorWithCode("La capacidad del recurso está en cuarentena.", "CAPACITY_QUARANTINED");
       const available = Number(await realQuantity?.(input.actorUuid, input.itemUuid));
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
       if (!Number.isFinite(available) || available < 0) throw new RangeError("La cantidad real del Item no es válida.");
       const used = Object.values(draft).filter(r => ACTIVE.includes(r.state) && r.actorUuid === String(input.actorUuid) && r.itemUuid === String(input.itemUuid)).reduce((n, r) => n + r.quantity, 0);
       const quantity = qty(input.quantity); if (used + quantity > available) throw new Error("Cantidad no disponible: existe una reserva incompatible.");
       await this.#assertReservationGuards({ type: "CREATE", operationId, domain: input.domain, actorUuid: String(input.actorUuid), itemUuid: String(input.itemUuid), quantity });
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
       const record = { operationId, domain: required(input.domain, "domain"), actorUuid: required(input.actorUuid, "actorUuid"), itemUuid: required(input.itemUuid, "itemUuid"), quantity, state: RESERVATION_STATES.RESERVED, fingerprint, authorityGeneration: authorityContext?.generation ?? input.authorityGeneration ?? null, revision: 0, evidence: clone(input.evidence ?? {}), createdAt: this.now(), updatedAt: this.now() };
       draft[operationId] = record; return record;
-    });
+    }, assertAuthority);
   }
   async mutateReservationSet(input, { realQuantity, authorityContext = null } = {}) {
+    const assertAuthority = this.#authorityGuard(authorityContext);
     return this.#mutate(async (draft, mutationDraft, quarantineDraft) => {
       const mutationId = required(input?.mutationId, "mutationId");
       const mutationFingerprint = required(input?.mutationFingerprint, "mutationFingerprint");
@@ -175,7 +179,7 @@ export class SharedReservationLedger {
       if (new Set(operationIds).size !== operationIds.length) {
         throw errorWithCode("La mutación contiene una identidad de reserva duplicada.", "RESERVATION_DUPLICATE_IDENTITY");
       }
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
 
       for (const operation of operations) {
         const record = operation.type?.toUpperCase() === "CREATE" ? operation : draft[operation.operationId];
@@ -277,14 +281,14 @@ export class SharedReservationLedger {
         const record = simulated[operation.operationId];
         await this.#assertReservationGuards({ type, operationId: record.operationId, domain: record.domain, actorUuid: record.actorUuid, itemUuid: record.itemUuid, quantity: record.quantity });
       }
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
 
       for (const operationId of operationIds) draft[operationId] = clone(simulated[operationId]);
       const reservations = operationIds.map(operationId => clone(draft[operationId]));
       const result = { changed: true, idempotent: false, mutationId, reservations };
       mutationDraft[mutationId] = { fingerprint: mutationFingerprint, result: clone(result), createdAt: this.now() };
       return result;
-    });
+    }, assertAuthority);
   }
   async reacquireReservation(input, context = {}) {
     const result = await this.mutateReservationSet({
@@ -309,6 +313,7 @@ export class SharedReservationLedger {
     return { ...batch, reservation: batch.reservations[0] };
   }
   async replaceReservationsBatch(input, { realQuantity, authorityContext = null } = {}) {
+    const assertAuthority = this.#authorityGuard(authorityContext);
     return this.#mutate(async (draft, mutationDraft, quarantineDraft) => {
       const mutationId = required(input?.mutationId, "mutationId");
       const mutationFingerprint = required(input?.mutationFingerprint, "mutationFingerprint");
@@ -324,7 +329,7 @@ export class SharedReservationLedger {
         if (priorMutation.fingerprint !== mutationFingerprint) throw errorWithCode("El mutationId ya fue utilizado con otro fingerprint.", "RESERVATION_MUTATION_CONFLICT");
         return { ...clone(priorMutation.result), idempotent: true };
       }
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
 
       for (const operationId of ids) {
         const record = draft[operationId];
@@ -356,7 +361,7 @@ export class SharedReservationLedger {
       for (const [operationId, record] of proposed) {
         await this.#assertReservationGuards({ type: "REPLACE", operationId, domain: record.domain, actorUuid: record.actorUuid, itemUuid: record.itemUuid, quantity: record.quantity });
       }
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
 
       const reservations = entries.map(entry => {
         const current = draft[entry.operationId];
@@ -370,24 +375,45 @@ export class SharedReservationLedger {
       const result = { changed: true, idempotent: false, mutationId, reservations };
       mutationDraft[mutationId] = { fingerprint: mutationFingerprint, result: clone(result), createdAt: this.now() };
       return result;
-    });
+    }, assertAuthority);
   }
   async transition(operationId, state, { authorityContext = null, evidence = null } = {}) {
     if (!Object.values(RESERVATION_STATES).includes(state)) throw new Error("Estado de reserva inválido.");
+    const assertAuthority = this.#authorityGuard(authorityContext);
     return this.#mutate(async (draft, _mutationDraft, quarantineDraft) => {
       const r = draft[required(operationId, "operationId")]; if (!r) throw new Error("La reserva no existe.");
-      if (authorityContext) this.authority?.validateWriteContext(authorityContext);
+      assertAuthority?.();
       if (r.state === state) return r;
       if (quarantineDraft[resourceKey(r.actorUuid, r.itemUuid)]?.state === "ACTIVE" && state !== RESERVATION_STATES.RECOVERY_REQUIRED) {
         throw errorWithCode("La capacidad del recurso está en cuarentena.", "CAPACITY_QUARANTINED");
       }
       if (!LEGAL_TRANSITIONS[r.state]?.includes(state)) throw errorWithCode("Transición de reserva no permitida.", "RESERVATION_STATE_CONFLICT");
       r.state = state; r.revision += 1; r.updatedAt = this.now(); if (evidence) r.evidence = { ...r.evidence, ...clone(evidence) }; return r;
-    });
+    }, assertAuthority);
   }
   async release(id, options) { return this.transition(id, RESERVATION_STATES.RELEASED, options); }
   async commit(id, options) { return this.transition(id, RESERVATION_STATES.COMMITTED, options); }
   async rollback(id, options) { return this.transition(id, RESERVATION_STATES.ROLLED_BACK, options); }
   async recoveryRequired(id, options) { return this.transition(id, RESERVATION_STATES.RECOVERY_REQUIRED, options); }
-  async #mutate(mutator) { const run = this.queue.catch(() => undefined).then(async () => { if (!this.repository) { const draft = Object.fromEntries([...this.reservations].map(([k,v]) => [k, clone(v)])); const mutationDraft = Object.fromEntries([...this.mutations].map(([k,v]) => [k, clone(v)])); const quarantineDraft = Object.fromEntries([...this.quarantines].map(([k,v]) => [k, clone(v)])); const result = await mutator(draft, mutationDraft, quarantineDraft); this.reservations = new Map(Object.entries(draft)); this.mutations = new Map(Object.entries(mutationDraft)); this.quarantines = new Map(Object.entries(quarantineDraft)); return clone(result); } const result = await this.repository.mutate(this.repository.target, async draft => { draft.reservations ??= {}; draft.reservationMutations ??= {}; draft.resourceCapacityQuarantines ??= {}; const value = await mutator(draft.reservations, draft.reservationMutations, draft.resourceCapacityQuarantines); draft.reservations = clone(draft.reservations); draft.reservationMutations = clone(draft.reservationMutations); draft.resourceCapacityQuarantines = clone(draft.resourceCapacityQuarantines); return value; }); this.hydrate(result.runtime); return clone(result.value); }); this.queue = run; return run; }
+  // LEDGER-AUTH-01: toda mutación persistente exige el contexto del Primary. La
+  // guarda viaja hasta el repositorio y se repite sin `await` intermedio justo
+  // antes de `settings.set`: el contexto sigue vigente y quien escribe es ese
+  // mismo Primary. Un ledger sin repositorio no persiste y puede omitirlo.
+  #authorityGuard(authorityContext) {
+    if (!authorityContext) {
+      if (!this.repository) return null;
+      throw new AuthorityBoundaryError("Falta el contexto del Primary GM para modificar reservas.", "AUTHORITY_CONTEXT_REQUIRED");
+    }
+    const service = this.authority ?? authorityService;
+    return () => {
+      service.validateWriteContext(authorityContext);
+      const localUserId = service.getCurrentUser?.()?.id ?? globalThis.game?.user?.id ?? null;
+      const isSigner = localUserId === null
+        ? !this.repository || service.isPrimaryGM?.() === true
+        : String(localUserId) === String(authorityContext.authorityUserId);
+      if (!isSigner) throw new AuthorityBoundaryError("Sólo el Primary GM vigente puede modificar reservas.", "NOT_PRIMARY_GM");
+      return true;
+    };
+  }
+  async #mutate(mutator, writeGuard = null) { const run = this.queue.catch(() => undefined).then(async () => { if (!this.repository) { const draft = Object.fromEntries([...this.reservations].map(([k,v]) => [k, clone(v)])); const mutationDraft = Object.fromEntries([...this.mutations].map(([k,v]) => [k, clone(v)])); const quarantineDraft = Object.fromEntries([...this.quarantines].map(([k,v]) => [k, clone(v)])); const result = await mutator(draft, mutationDraft, quarantineDraft); this.reservations = new Map(Object.entries(draft)); this.mutations = new Map(Object.entries(mutationDraft)); this.quarantines = new Map(Object.entries(quarantineDraft)); return clone(result); } const result = await this.repository.mutate(this.repository.target, async draft => { draft.reservations ??= {}; draft.reservationMutations ??= {}; draft.resourceCapacityQuarantines ??= {}; const value = await mutator(draft.reservations, draft.reservationMutations, draft.resourceCapacityQuarantines); draft.reservations = clone(draft.reservations); draft.reservationMutations = clone(draft.reservationMutations); draft.resourceCapacityQuarantines = clone(draft.resourceCapacityQuarantines); return value; }, { writeGuard }); this.hydrate(result.runtime); return clone(result.value); }); this.queue = run; return run; }
 }
