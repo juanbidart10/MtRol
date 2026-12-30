@@ -1,0 +1,114 @@
+/* Piloto. El contenedor de consulta es el mensaje, no la ventana. */
+.chat-message .message-content:has(> [data-mt01]) { container-type:inline-size; }
+.chat-message .message-content > [data-mt01] {
+  --accent:#e5aa97;
+  --gold:#d7b879;
+  --medal:url("../../assets/ui/chat/mt01/R04-normal.webp");
+  --face:"MTROL Forja Titulo", Cinzel, serif;
+  --body:"MTROL Forja Texto", sans-serif;
+  zoom:1; width:100%; max-width:620px; min-width:0; margin:auto;
+  height:auto; min-height:0; max-height:none; box-sizing:border-box; overflow:visible;
+  position:relative; isolation:isolate; border:1px solid #997540; border-radius:5px;
+  padding:clamp(12px,4cqi,21px); color:#e4dccd; font:13px/1.45 var(--body);
+  background:
+    url("../../assets/ui/chat/mt01/R02-NorthWest.webp") left top/43px auto no-repeat,
+    url("../../assets/ui/chat/mt01/R02-NorthEast.webp") right top/43px auto no-repeat,
+    url("../../assets/ui/chat/mt01/R02-SouthWest.webp") left bottom/43px auto no-repeat,
+    url("../../assets/ui/chat/mt01/R02-SouthEast.webp") right bottom/43px auto no-repeat,
+    linear-gradient(#101010a8,#101010a8),
+    url("../../assets/ui/hoja/texturas/mt-bg-granite-dark.webp") center/440px #101010;
+  box-shadow:none; text-shadow:none; overflow-wrap:anywhere;
+}
+.chat-message .message-content > [data-mt01="spell"] { --accent:#d3adeb; }
+.chat-message .message-content > :is([data-mt01="attribute"],[data-mt01="skill"],[data-mt01="defense"]) { --accent:#b4cddd; }
+.chat-message .message-content > [data-mt01="defense"] { --medal:url("../../assets/ui/chat/mt01/R04-defensa.webp"); }
+.chat-message .message-content > [data-mt01][data-mtrol-state="critical"] { --medal:url("../../assets/ui/chat/mt01/R04-critico.webp"); }
+.chat-message .message-content > [data-mt01][data-mtrol-state="fumble"] { --medal:url("../../assets/ui/chat/mt01/R04-pifia.webp"); }
+.chat-message .mtrol-roll-card[data-mt01] {
+  display:grid; grid-template-columns:clamp(56px,21cqi,104px) minmax(0,1fr) auto;
+  grid-template-areas:"art title title" "roll roll roll" "result result result";
+  gap:10px; align-items:center;
+}
+.chat-message [data-mt01] .mtrol-roll-card__art { display:none }
+.chat-message [data-mt01] .mt01-portrait { grid-area:art; position:relative; aspect-ratio:1; width:100% }
+.chat-message [data-mt01] .mt01-portrait img {
+  position:absolute; inset:8%; width:84%; height:84%; border:0; border-radius:50%; object-fit:cover; object-position:center;
+}
+.chat-message [data-mt01] .mt01-portrait:after {
+  content:"" !important; position:absolute; inset:0; background:url("../../assets/ui/chat/mt01/R05-aro.webp") center/contain no-repeat;
+}
+.chat-message [data-mt01] :is(.mtrol-roll-card__header,.mtrol-roll-card__result,.mtrol-roll-card__breakdown,.mtrol-roll-card__dice,.mtrol-roll-card__modifier-grid,.mtrol-roll-card__modifier-slot,.mtrol-roll-card__modifier-value,.mtrol-roll-card__formula,.mtrol-roll-card__title,.mtrol-roll-card__total) {
+  all:unset; display:block; min-width:0; box-sizing:border-box; overflow-wrap:anywhere; color:inherit; font:inherit;
+}
+.chat-message [data-mt01] .mtrol-roll-card__header { grid-area:title }
+.chat-message [data-mt01] .mt01-category { color:var(--accent); font-size:11px; text-transform:uppercase; letter-spacing:.1em }
+.chat-message [data-mt01] .mtrol-roll-card__title,
+.chat-message [data-mt01] h2,
+.chat-message [data-mt01="trade"] > strong {
+  display:block; color:#f3e3c0; font:700 clamp(15px,5cqi,22px)/1.2 var(--face); margin:3px 0;
+  border:0; padding:0; text-shadow:none; background:none;
+}
+.chat-message [data-mt01] .mtrol-roll-card__formula { color:#d6ccba; font-size:12px }
+.chat-message [data-mt01] .mtrol-roll-card__breakdown {
+  grid-area:roll; display:grid; align-items:center; gap:10px; grid-template-columns:minmax(0,1fr);
+  padding-top:10px; background:url("../../assets/ui/chat/mt01/R11-separador.webp") top center/100% auto no-repeat;
+}
+.chat-message [data-mt01] .mtrol-roll-card__dice:before {
+  content:"Tirada" !important; display:block; color:var(--gold); text-align:center; font:13px/25px var(--face);
+  background:url("../../assets/ui/chat/mt01/R07-tirada.webp") center/170px auto no-repeat;
+}
+.chat-message [data-mt01] .mtrol-roll-breakdown { display:block!important; max-height:none; height:auto; overflow:visible }
+.chat-message [data-mt01] .mtrol-die-group { display:flex; align-items:center; gap:6px; margin:4px 0; flex-wrap:wrap }
+.chat-message [data-mt01] .mtrol-die-group__results { display:flex; flex-wrap:wrap; gap:3px; padding:0; margin:0; min-width:0; justify-content:center }
+.chat-message [data-mt01] .mtrol-die-group[data-faces="10"] .mtrol-die-group__results .roll {
+  display:grid; place-items:center; width:43px; min-width:43px; height:43px; margin:0;
+  color:white; font:700 17px/1 var(--body); background:url("../../assets/ui/chat/mt01/R08-d10.webp") center/contain no-repeat;
+}
+.chat-message [data-mt01] .mtrol-roll-card__modifier-grid:not([hidden]) {
+  border:10px solid transparent; border-image:url("../../assets/ui/chat/mt01/R06-bonos.webp") 85 68 67 fill / 12px stretch;
+  padding:0 6px 3px; text-align:center;
+}
+.chat-message [data-mt01] :is(.mtrol-roll-card__modifier-grid[hidden],[data-mtrol-modifier-count="0"]) { display:none }
+.chat-message [data-mt01] .mt01-caption { color:#ead5a6; font:700 12px var(--face) }
+.chat-message [data-mt01] .mtrol-roll-card__modifier-slot:not([data-mtrol-modifier-count="0"]) { display:flex; justify-content:space-between; gap:4px; font-size:12px; margin-top:4px }
+.chat-message [data-mt01] .mtrol-roll-card__modifier-value { color:#f4d192; font-weight:bold; margin-inline-start:auto }
+.chat-message [data-mt01] .mtrol-roll-card__result {
+  grid-area:result; display:flex; justify-content:center; gap:18px; align-items:center;
+  background:url("../../assets/ui/chat/mt01/R09-calculo.webp") center/100% auto no-repeat;
+}
+.chat-message [data-mt01] .mtrol-roll-card__total {
+  background:var(--medal) center/contain no-repeat; width:76px; height:76px; display:grid;
+  place-items:center; font:bold 23px var(--body); color:white; text-shadow:0 1px 3px #000;
+}
+.chat-message [data-mt01] [data-mtrol-total-length="long"] .mtrol-roll-card__total { width:auto; height:auto; background:#151311; padding:6px; border:1px solid var(--gold); font-size:17px }
+.chat-message [data-mt01="opposition"] button[data-action] {
+  max-width:100%; padding:6px 12px; margin:3px 0; height:auto; white-space:normal; color:#efdfbc;
+  border:6px solid transparent; border-image:url("../../assets/ui/chat/mt01/R10-boton.webp") 55 82 fill / 8px stretch;
+  background:#171412; font:700 12px var(--body); box-shadow:none;
+}
+.chat-message [data-mt01="opposition"] button[data-action]:enabled:hover { filter:brightness(1.3) }
+.chat-message [data-mt01="opposition"] button[data-action]:focus-visible { outline:2px solid white }
+.chat-message [data-mt01="opposition"] button[data-action]:active { transform:translateY(1px) }
+.chat-message [data-mt01="opposition"] button[data-action]:disabled { opacity:.55 }
+.chat-message [data-mt01] > p { color:#e4dccd; margin:7px 0; font:13px/1.5 var(--body) }
+.chat-message [data-mt01="trade"] { text-align:center }
+.chat-message [data-mt01="trade"] > strong { padding-bottom:10px; background:url("../../assets/ui/chat/mt01/R11-separador.webp") bottom center/100% auto no-repeat }
+.chat-message [data-mt01].mt01-waiting h2:before {
+  content:""; display:inline-block; width:25px; height:25px; vertical-align:middle;
+  background:url("../../assets/ui/chat/mt01/R13-espera.webp") center/contain no-repeat;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .chat-message [data-mt01].mt01-waiting h2:before { animation:mt01-wait 5s ease-in-out infinite }
+}
+@keyframes mt01-wait { 0%,70% {transform:rotate(0)} 100% {transform:rotate(180deg)} }
+@container (min-width: 355px) {
+  .chat-message .mtrol-roll-card[data-mt01] .mtrol-roll-card__breakdown:has(.mtrol-roll-card__modifier-grid:not([hidden])) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+}
+.mt-ui.application .mtrol-trade-runtime .mtrol-trade-runtime__portrait::after {
+  background:url("../../assets/ui/chat/mt01/R05-aro.webp") center/contain no-repeat; pointer-events:none;
+}
+.mt-ui.application .mtrol-trade-runtime .mtrol-trade-runtime__portrait img { object-position:center }
+.mt-ui.application .mtrol-trade-runtime .mtrol-trade-runtime__header {
+  background:url("../../assets/ui/chat/mt01/R11-separador.webp") center bottom/100% auto no-repeat;
+  padding-bottom:8px;
+}

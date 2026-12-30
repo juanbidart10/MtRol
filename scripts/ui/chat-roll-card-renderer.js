@@ -1,3 +1,4 @@
+import { decoratePanel, decorateRoll } from "./chat-pilot.js";
 import {
   buildMtrolCardMetadata,
   describeAttributeAdjustment,
@@ -545,6 +546,10 @@ export function enhanceMtrolChatRollCard(message, html, {
   const content = getMessageContent(root);
   if (!root || !content || !documentRef) return false;
 
+  if (message?.isContentVisible === false || message?.visible === false) return false;
+  if (decoratePanel(content, message?.flags?.mtrol)) return true;
+  // Un mensaje con acciones reales conserva el DOM que enlazó el controlador.
+  if (content.querySelector?.("button, [data-action]")) return false;
   if (isMtrolDestinyCardContent(content)) {
     markPremiumMessage(root);
     return false;
@@ -564,6 +569,8 @@ export function enhanceMtrolChatRollCard(message, html, {
     ? buildMtrolCardMetadata(storedMetadata, rolls)
     : inferHistoricalMetadata(content, rolls);
   const rollNodes = findRollDisplayNodes(content);
+  const visibleImage = content.querySelector?.(".mtrol-chat-card > img, .mtrol-combat-card > img")?.currentSrc;
+  const skill = content.querySelector?.('[data-mt01-skill="true"]');
 
   const card = documentRef.createElement("article");
   card.className = "mtrol-roll-card";
@@ -611,9 +618,14 @@ export function enhanceMtrolChatRollCard(message, html, {
   breakdown.append(dice, createModifierGrid(documentRef, modifiers));
   card.append(breakdown);
 
+  if (storedMetadata?.version === 10) {
+    const presentation = skill && storedMetadata.family === "attack"
+      ? { ...storedMetadata, category: "Competencia" } : storedMetadata;
+    decorateRoll(card, presentation, modifiers, visibleImage);
+  }
   content.replaceChildren(card);
   markPremiumMessage(root);
-  queueMtrolCardFitCheck(card);
+  if (!card.dataset.mt01) queueMtrolCardFitCheck(card);
   return true;
 }
 

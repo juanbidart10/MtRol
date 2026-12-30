@@ -203,7 +203,7 @@ export async function mtrolRoll(
         preparation: preparationBonus
       },
       content: `
-        <div class="mtrol-chat-card mtrol-chat-pifia">
+        <div class="mtrol-chat-card mtrol-chat-pifia" ${cardContext.category === "competencia" ? 'data-mt01-skill="true"' : ""}>
           <h2>💀 PIFIA 💀</h2>
           <p>${evaluacion.motivo}</p>
           ${chatRolls.html}
@@ -297,7 +297,7 @@ export async function mtrolRoll(
       effects: rollEffects.appliedEffects
     },
     content: `
-      <div class="mtrol-chat-card mtrol-chat-success">
+      <div class="mtrol-chat-card mtrol-chat-success" ${cardContext.category === "competencia" ? 'data-mt01-skill="true"' : ""}>
 
         <h2>${flavor}</h2>
 

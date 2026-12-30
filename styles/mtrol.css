@@ -76,6 +76,7 @@
 @import url("./ui/action-hud-config.css");
 @import url("./sheets/objeto.css");
 @import url("./ui/trade-dialog.css");
+@import url("./combat/mt-cards-01.css");
 
 #hotbar {
   display: none !important;
