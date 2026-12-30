@@ -92,7 +92,7 @@ Las marcas de un solo lugar bastan porque un recibo sin terminar impide otro uso
 Alternativa evaluada, no elegida: `foundry.documents.modifyBatch` (v14) permite enviar E1 + E2 + recibo juntos y, según su [documentación](https://foundryvtt.com/api/v14/functions/foundry.documents.modifyBatch.html), si una operación se cancela o falla no se aplica ninguna. Simplificaría la tabla, pero el informe G0 (§ límite técnico) no acreditó esa atomicidad entre documentos y nadie la probó en 14.365. Puede sondearse durante la certificación; el contrato no depende de ella.
 
 ## 5. Dependencias y ownership
-- Sin archivos comunes con ST-H1 ni #24. Bloquea el modo merge de PICKUP y las pilas; **no bloquea** recoger creando un Item nuevo.
+- Sin archivos comunes con ST-H1 ni #24; comparte `actor-resource-service.js` con REC-H1 (ver §7). Bloquea el modo merge de PICKUP y las pilas; **no bloquea** recoger creando un Item nuevo.
 - Archivos: `scripts/items/consumable-service.js`, `scripts/ui/consumable-chat-card.js` (A2); `scripts/actors/actor-resource-service.js` (opciones aditivas: `receiptScope: "actor"`, huella, datos extra en la escritura; sin ellas nada cambia para daño ni MP); `scripts/runtime/transaction-commands.js`, registro del reconciliador y de la consulta al iniciar (A6 delegado). `MTROL_TRANSIENT_ITEM_FLAGS` ya contempla `consumableDebit` (llega con ST-H1).
 - Tests: `consumable-authority-st-h2`, `consumable-conservation-st-h2` (nuevos), `consumable-service` (sólo declarar principal al GM del fixture), guardrails de autoridad (MASTER).
 
@@ -107,7 +107,7 @@ Alternativa evaluada, no elegida: `foundry.documents.modifyBatch` (v14) permite 
 ## 7. Riesgos y hallazgo aparte
 - Una escritura ya enviada por un GM relevado no se cancela (ADR 0001). La relectura posterior al recibo reduce la ventana, no la elimina.
 - Una edición manual de la cantidad entre la relectura y E2 no se detecta.
-- **REC-H1 (P1, fuera de este contrato):** el bloqueo no es sólo de consumibles. Un **daño** cortado por la recarga del GM también deja al personaje sin poder recibir más daño (reproducido con el mismo método), y no se encontró ninguna herramienta para que el GM lo destrabe. Este contrato lo evita para consumibles. Para daño y MP hace falta una tarea propia, con decisión de Dirección, porque toca recuperación de combate.
+- **REC-H1 (P1, contrato propio: `wave6-rec-h1-blocked-actor.md`):** el bloqueo no es sólo de consumibles; también lo causan un daño, un gasto de MP o un Orbe cortados. En combate se libera al borrar el combate; fuera de combate no hay salida. Si REC-H1 entra primero (recomendado), E1 usa su marca `resourceMark` en lugar de `consumableCredit` y su clasificación común.
 
 ## 8. Fases
 | Fase | Contenido | Horas (estimadas) |
