@@ -384,3 +384,40 @@ test("la integración mantiene UI, socket y schema aditivos", async () => {
   assert.match(commands, /mtrolUseConsumable:\s*"consumable\.use"/);
   assert.match(inspector, /canUse: consumable\.valid && canUserUseConsumable/);
 });
+
+test("ST-H2 GM secundario no consume localmente", async () => {
+  const actor = createActor({ hp: 20, hpMax: 50 });
+  const item = addConsumable(actor, { resource: "hp", amount: 10 });
+  const secondary = { id: "zzGm", active: true, isGM: true };
+  game.users.push(secondary);
+  game.user = secondary;
+  try {
+    await assert.rejects(authoritativeUse(actor, item), /Primary|primario|principal/i);
+    assert.equal(chatMessages.length, 0);
+  } finally {
+    game.users.pop();
+    game.user = gm;
+  }
+});
+
+test("ST-H2 el recibo de consumo no cambia al alternar combate", async () => {
+  const actor = createActor({ id: "scope" });
+  actor.documentName = "Actor";
+  actor.flags = { mtrol: {} };
+  actor.setFlag = async (ns, key, value) => { actor.flags[ns][key] = structuredClone(value); };
+  const item = addConsumable(actor, { resource: "hp", amount: 10, quantity: 3 });
+  const original = game.combat;
+  try {
+    game.combat = { id: "battle-a" };
+    const first = await authoritativeUse(actor, item);
+    resetActorResourceServiceForTests();
+    resetConsumableServiceForTests();
+    game.combat = { id: "battle-b" };
+    const second = await authoritativeUse(actor, item);
+    assert.equal(first.transactionId, second.transactionId);
+    assert.equal(actor.system.vitales.hp.value, 30);
+    assert.equal(item.system.cantidad, 2);
+  } finally {
+    game.combat = original;
+  }
+});

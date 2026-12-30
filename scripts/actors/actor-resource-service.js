@@ -95,7 +95,8 @@ export async function runActorResourceTransaction(
   return withActorResourceLock(normalized.actorUuid, async () => {
     // Quien paga por una oposición indica su Combat: el recibo se busca ahí, aunque
     // el Primary GM tenga otro a la vista.
-    const combat = transaction.combat ?? game.combat;
+    // Un consumible pertenece al actor aunque el GM cambie de combate.
+    const combat = normalized.origin === "consumable" ? null : transaction.combat ?? game.combat;
     const scope = combat ? { combat, actor } : { actor };
     const persisted = transactionCoordinator.get(scope, normalized.transactionId);
     if (persisted?.command && persisted.command !== `resource.${normalized.origin}`) {
@@ -281,6 +282,7 @@ export async function restoreActorResourceAuthoritative(actor, resource, amount,
       // certified pre-write rejection permits compensation of our HP/MP write.
       if (error.transactionNoEffects !== true || Number(canonicalActor.system?.vitales?.[normalizedResource]?.value) !== after) throw error;
       try {
+        authority?.assert();
         await canonicalActor.update({
           [resourcePath]: before
         }, {

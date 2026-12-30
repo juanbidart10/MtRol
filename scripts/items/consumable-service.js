@@ -1,3 +1,5 @@
+import { liveAuthorityScope } from "../runtime/authority-boundary.js";
+import { isPrimaryActiveGM } from "../core/socket-requests.js";
 import {
   restoreActorResourceAuthoritative
 } from "../actors/actor-resource-service.js";
@@ -114,7 +116,7 @@ function validateConsumableUse(actor, item, user) {
   return configuration;
 }
 
-async function consumeOneUnit(actor, item, expectedConfiguration) {
+async function consumeOneUnit(actor, item, expectedConfiguration, authority) {
   let currentItem, currentConfiguration;
   try {
     currentItem = getCanonicalItem(actor, item.id);
@@ -152,9 +154,11 @@ async function consumeOneUnit(actor, item, expectedConfiguration) {
       actor,
       item: currentItem,
       reason: "última unidad consumida",
+      boundary: (_label, write) => { authority.assert(); return write(); },
       createChatMessage: false
     });
   } else {
+    authority.assert();
     await currentItem.update({
       "system.cantidad": remainingQuantity
     });
@@ -168,6 +172,7 @@ async function consumeOneUnit(actor, item, expectedConfiguration) {
 
 async function useConsumableAuthoritativeInternal(payload, {
   requestingUserId,
+  authority,
   trustedActor = null,
   trustedItem = null
 } = {}) {
@@ -176,9 +181,7 @@ async function useConsumableAuthoritativeInternal(payload, {
   if (unexpected.length > 0) {
     throw new Error(`Payload de consumible inválido: ${unexpected.join(", ")}.`);
   }
-  if (!game.user?.isGM) {
-    throw new Error("Solo un GM puede resolver consumibles autoritativamente.");
-  }
+  authority.assert();
 
   const actorUuid = String(payload?.actorUuid ?? "").trim();
   const itemId = String(payload?.itemId ?? "").trim();
@@ -209,8 +212,12 @@ async function useConsumableAuthoritativeInternal(payload, {
     configuration.effect.amount,
     {
       transactionId,
+      authority,
       updateOptions: { mtrolResourceOrigin: "consumable" },
-      commit: async () => consumeOneUnit(actor, item, configuration)
+      commit: async () => {
+        authority.assert();
+        return consumeOneUnit(actor, item, configuration, authority);
+      }
     }
   );
 
@@ -231,6 +238,7 @@ async function useConsumableAuthoritativeInternal(payload, {
       : resourceResult.itemDeleted
   };
 
+  authority.assert();
   const existingCardId = resourceResult.cardMessageId ?? null;
   const cardMissing = existingCardId && game.messages?.get
     ? !game.messages.get(existingCardId)
@@ -244,12 +252,14 @@ async function useConsumableAuthoritativeInternal(payload, {
     changed: resourceResult.changed !== false,
     reasonCode: resourceResult.changed === false ? "RESOURCE_AT_MAXIMUM" : null
   };
-  const scope = game.combat ? { combat: game.combat } : { actor };
-  await transactionCoordinator.amendCompletedResult(scope, transactionId, () => finalResult);
+  authority.assert();
+  await transactionCoordinator.amendCompletedResult({ actor }, transactionId, () => finalResult, authority.guarded);
   return finalResult;
 }
 
 export async function useConsumableAuthoritative(payload = {}, options = {}) {
+  if (!isPrimaryActiveGM()) throw new Error("Solo el GM principal puede resolver consumibles.");
+  const authority = liveAuthorityScope();
   const actorUuid = String(payload?.actorUuid ?? "").trim();
   const transactionId = String(payload?.transactionId ?? "").trim();
   const transactionKey = `${actorUuid}:${transactionId}`;
@@ -268,6 +278,7 @@ export async function useConsumableAuthoritative(payload = {}, options = {}) {
 
   const operation = useConsumableAuthoritativeInternal(payload, {
     ...options,
+    authority,
     trustedActor: actor,
     trustedItem: item
   }).then(result => {
@@ -294,7 +305,7 @@ export async function useConsumable(actor, item) {
   };
 
   const operation = (async () => {
-    if (user?.isGM) {
+    if (isPrimaryActiveGM()) {
       return useConsumableAuthoritative(payload, {
         requestingUserId: user.id,
         trustedActor: actor,
