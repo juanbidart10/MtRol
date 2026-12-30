@@ -6,7 +6,7 @@ Estado: `PROPOSAL`, 30/12/2026, base `develop@37c80d2`. Última estable: v1.4.11
 
 | Fase | Contenido | Depende de | Horas de Claude |
 | --- | --- | --- | --- |
-| 0 | G3B1-CERT-01 en Foundry QA y sonda S1 | PC encendida | 1 a 2 |
+| 0 | G3B1-CERT-01 en Foundry QA y sonda S1. **Hecha el 30/12** | PC encendida | 1 a 2 |
 | 1 | ST-H1: comercio y arrastre conservan los datos del objeto | GO, contrato propio (PR #101) | 3 a 4,5 |
 | 2 | LEDGER-AUTH-01 rehecho sobre `develop` (sólo el ledger) y PK-H2 | GO | 1 |
 | 3 | PICKUP núcleo: permiso, transacción, recuperación | Contrato, 0, 1, 2 | 2 a 3 |

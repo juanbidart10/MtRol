@@ -1,6 +1,6 @@
 # G3B1-CERT-01 automatizada (develop 37c80d2)
 
-Estado: escrita el 30/12/2026, **todavía sin ejecutar** (la PC estaba desconectada). Los primeros errores pueden ser del arnés y no de MtRol: verificar antes de declarar un FAIL.
+Estado: ejecutada el 30/12/2026, ver `RESULTADO.md`. **Los archivos de esta carpeta son la primera versión.** La que se ejecutó tiene correcciones (cierre ordenado de Foundry, `danio` numérico, PASS falsos en A01, A02 y A12, sondas X1 y X2) y está en la PC de QA, `C:/FoundryRuntime/MtRolFrenteA-QA/harness/g3b1-150`.
 
 1. Sistema: copia propia de develop en 37c80d2 (`git rev-parse HEAD` = 37c80d2bc6154149a8937239a42000910f9de059) en `C:/FoundryRuntime/MtRolFrenteA-QA/sys-g3b1`. No reutilizar ni modificar `sys-dirtok`.
 2. Datos: `data-g3b1-a`, `-b1`, `-b2`, `-c` en la misma carpeta, con la estructura de `data-dirtok` (Config y enlace `Data/systems/mtrol` a `sys-g3b1`). Son carpetas nuevas: si alguna ya existe, parar y avisar.

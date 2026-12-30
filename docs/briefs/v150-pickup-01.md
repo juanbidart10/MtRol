@@ -2,7 +2,7 @@
 
 - Orden: V150-GROUND-01, Fase 2 (Dirección, 30/12/2026). Riesgo: CRÍTICO.
 - `BASE_SHA`: `develop@37c80d2bc6154149a8937239a42000910f9de059`.
-- Estado: `APPROVED_BY_DIRECTION` (30/12/2026, con las opciones recomendadas G-1 a G-8). Falta el dictamen preventivo de Codex y G3B1-CERT-01. **Nada de esto está implementado.**
+- Estado: `APPROVED_BY_DIRECTION` (30/12/2026, con las opciones recomendadas G-1 a G-8). Falta el dictamen preventivo de Codex. G3B1-CERT-01 corrida: PARTIAL, sin pérdidas ni duplicaciones. **Nada de esto está implementado.**
 - Reemplaza, para la v1.5.0, a `wave3-pickup-01.md` (PR #16, base `ee7ed4d`). Conserva de esa revisión lo que Codex ya había aceptado (V1-01, PK-01, PK-03, oráculo de P8, extensión de recovery) y cambia el punto que no tenía dictamen (PK-D01).
 
 ## 1. Objetivo y límites
@@ -91,7 +91,8 @@ Los objetos soltados antes de la 1.5.0 no se habilitan solos. El drop deja de pu
 
 **Opción B (respaldo): dos escrituras,** crear y después cerrar. Exige la primitiva «reserva de creación» de PK-D01 en el ledger. Se usa si S1 no confirma el lote en 14.365.
 
-La sonda S1 está en el arnés de G3B1 y no se ejecutó todavía.
+**Resultado de S1 (Foundry 14.365, 30/12/2026): se usa la opción B.** El lote no es todo o nada: si un hook `preUpdateScene` cancela la segunda operación, el objeto queda creado igual. Con una segunda operación inexistente, el error salta antes de enviar y no se crea nada. No se probó un rechazo del servidor (Foundry corrigió el dato inválido que se envió). Un `_id` repetido se rechaza sin pisar el objeto, y de eso depende el reintento seguro de B.
+Donde §9 dice «reenvía el mismo lote», en B se reenvía la creación con el mismo `_id`; donde dice «sólo cierra el Ground», no cambia. La reserva de creación impide usar o mover el objeto hasta cerrar el Ground.
 
 ### Antes y después
 Antes del checkpoint 5 todo fallo se deshace: Ground `ACTIVE`, reserva liberada, turno libre. Desde el 5 sólo se avanza o se retiene `RECOVERY_REQUIRED`; nunca se borra el objeto entregado ni se reactiva el Ground.
@@ -104,7 +105,7 @@ Antes del checkpoint 5 todo fallo se deshace: Ground `ACTIVE`, reserva liberada,
 - **PK-5 Autoridad.** Sólo escribe el Primary, revalidado en cada escritura, incluido el ledger.
 - **PK-6 Confirmación.** La respuesta de Foundry no es prueba: decide la relectura.
 - **PK-7 Interacción nula ante duda.** Con evidencia incompleta se retiene para el GM.
-- **PK-8 Salida para el GM.** Toda retención debe tener una acción con evidencia. Hoy el drop cortado entre la reserva y la creación del Ground retiene el objeto sin salida automática (por lectura de código; el arnés lo mide). El recibo vive en la escena y su comando no entra en el bloqueo de recursos del Actor (`resource.*`, `damage.*`, `orb.*`).
+- **PK-8 Salida para el GM.** Toda retención debe tener una acción con evidencia. Hoy el drop cortado entre la reserva y la creación del Ground retiene el objeto sin salida automática (confirmado en Foundry: 15 cortes quedaron retenidos, siempre con el objeto en el inventario). El recibo vive en la escena y su comando no entra en el bloqueo de recursos del Actor (`resource.*`, `damage.*`, `orb.*`).
 
 Límite declarado: hay exclusión local y recuperación durable, no exclusión en el servidor. Una escritura ya enviada por un GM que pierde la autoridad no se puede cancelar.
 
@@ -159,6 +160,6 @@ Foundry real, 2 GM y 2 jugadores: menú y arrastre; dos jugadores sobre el mismo
 
 ## 14. Condiciones para empezar
 1. Dirección aprueba este contrato: **hecho**. Falta el dictamen preventivo de Codex.
-2. G3B1-CERT-01 corrida sin pérdidas ni duplicaciones.
-3. Sonda S1 resuelta (elige A o B).
+2. G3B1-CERT-01 corrida sin pérdidas ni duplicaciones: **hecho** (PARTIAL por casos no ejecutables, ver `docs/runtime/g3b1-cert-150/RESULTADO.md`).
+3. Sonda S1 resuelta: **hecho**, opción B.
 4. LEDGER-AUTH-01 (parte ledger) y ST-H1 integrados antes de integrar la recogida; se puede desarrollar en paralelo.
