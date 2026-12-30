@@ -776,14 +776,26 @@ export class TradeTransferCoordinator {
               // Hubo una espera desde la última comprobación.
               if (confirmEvidence) beforeEffect();
             }
-            mutations.sources.push({ kind, entry, entryKey, dispatched: true });
+            // El checkpoint y el permiso de borrado son esperas independientes.
+            // No registrar un débito propio hasta el instante de su despacho.
+            const recordDispatch = () => {
+              authority?.assert();
+              const live = entry.sourceActor.items?.get?.(entry.item.id);
+              if (!live || getItemQuantity(live) !== entry.sourceQuantity ||
+                  functionalItemData(live) !== functionalItemData(entry.snapshot)) {
+                throw stateAmbiguous("El objeto cambió antes de despachar el débito.");
+              }
+              currentCredit(entry, plan.executionId, entryKey, createdForEntry.get(entryKey)?.id ?? null);
+              mutations.sources.push({ kind, entry, entryKey, dispatched: true });
+              sent = true;
+            };
             let sent = false;
             try {
               if (kind === "deleted") {
                 const deleteEffect = authorizationOptions => {
                   // El ledger autoriza de forma asíncrona: se vuelve a comprobar.
                   if (confirmEvidence) beforeEffect();
-                  sent = true;
+                  recordDispatch();
                   return entry.sourceActor.deleteEmbeddedDocuments(
                     "Item", [entry.item.id], {
                       render: false,
@@ -798,7 +810,7 @@ export class TradeTransferCoordinator {
                   await deleteEffect({});
                 }
               } else {
-                sent = true;
+                recordDispatch();
                 await entry.sourceActor.updateEmbeddedDocuments("Item", [{
                   _id: entry.item.id,
                   "system.cantidad": entry.remainingQuantity

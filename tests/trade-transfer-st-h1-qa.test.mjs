@@ -387,3 +387,28 @@ test("QA03 receipt legacy con débito ya aplicado (sin checkpoint): completa sin
   assert.equal(a.items[0].system.cantidad, 3);
   assert.equal(b.items.length, 1);
 });
+
+for (const quantity of [2, 5]) {
+  test('ST-H1 cambio externo durante intención de débito, q=' + quantity, async () => {
+    const a = makeTradeActor("raceA", [potion("potionQ1aaaaaaaa", 5)]);
+    const b = makeTradeActor("raceB");
+    const p = await plan(a, b, [tradeOffer(a.items[0], quantity)], "exec-race");
+    const ctx = realCoordinator();
+    const repo = ctx.world.repository;
+    const mutate = repo.mutate;
+    let injected = false;
+    repo.mutate = async (...args) => {
+      const value = await mutate(...args);
+      if (!injected && JSON.stringify(value.runtime).includes("debit-dispatch:")) {
+        a.items[0].system.cantidad = 8;
+        injected = true;
+      }
+      return value;
+    };
+    const result = await ctx.trade.executePlan(p).catch(e => e);
+    assert.ok(injected);
+    assert.equal(sourceQty(a, "potionQ1aaaaaaaa"), 8);
+    assert.ok(result instanceof Error);
+    assert.equal(b.items.length, 0);
+  });
+}
