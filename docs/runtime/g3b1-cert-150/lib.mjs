@@ -4,7 +4,7 @@ import { createRequire } from "node:module"; import { spawn } from "node:child_p
 const require = createRequire(process.env.PW_BASE);
 const { chromium } = require("playwright-core");
 export const G = process.env.G ?? "A";
-export const PORT = { A: 30021, B1: 30022, B2: 30023, C: 30024 }[G]; if (!PORT) throw new Error("G inválido");
+export const PORT = { A: 30021, B1: 30022, B2: 30023, C: 30024, T: 30025, L: 30026, K: 30027 }[G]; if (!PORT) throw new Error("G inválido");
 export const root = process.env.QA_ROOT ?? "C:/FoundryRuntime/MtRolFrenteA-QA", data = `${root}/data-g3b1-${G.toLowerCase()}`, W = `g3b1-cert-150-${G.toLowerCase()}`;
 export const out = `C:/FoundryRuntime/QA/evidencia/g3b1-cert-150/${G}`, mundo = `${data}/Data/worlds/${W}`, URL0 = `http://localhost:${PORT}`;
 export const wait = ms => new Promise(r => setTimeout(r, ms));

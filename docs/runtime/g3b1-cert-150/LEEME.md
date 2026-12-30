@@ -11,3 +11,8 @@ Estados: PASS, CONTENIDO (nada perdido ni duplicado, pero queda bloqueado para r
 
 Prohibido: mundos productivos, puertos 30000 y 30012, matar procesos ajenos, borrar `plat01a.lock*`, falsificar flags o recibos, restaurar encima de un mundo existente, cortar Foundry de golpe.
 Quedan BLOCKED por diseño: corte abrupto del servidor (F15-b), escritor viejo vivo tras el relevo (F13-a{k}.2) y A→B→A en el mismo tick (F13-b). El agregado máximo es PARTIAL.
+
+## PR #103 (ST-H1) y PR #104 (LEDGER-AUTH-01): `st.mjs`
+- `G=T SHA=9b991b5` (puerto 30025, `data-g3b1-t`, sistema `sys-st` en 9b991b5): casos H1-1 a H1-7. RETENIDO = el total no cierra pero el sistema lo declara para revisión del GM.
+- `G=L SHA=177faf0` (30026, `data-g3b1-l`, `sys-led` en 177faf0): relevo del GM justo antes de guardar una reserva.
+- `G=K SHA=37c80d2` (30027, `data-g3b1-k`, `sys-g3b1`): el mismo caso sin el arreglo, como control. Ahí se espera FAIL en LA; si da PASS, el caso L no demuestra nada.
