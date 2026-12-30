@@ -112,3 +112,24 @@
   background:url("../../assets/ui/chat/mt01/R11-separador.webp") center bottom/100% auto no-repeat;
   padding-bottom:8px;
 }
+
+/* El arte de la habilidad tiene prioridad sobre el icono de categoría. */
+.chat-message .mtrol-roll-card[data-mt01-art="skill"] {
+  container-type:normal; grid-template-columns:clamp(112px,43cqi,188px) minmax(0,1fr);
+  grid-template-areas:"art title" "roll roll" "result result";
+  gap:8px 12px;
+}
+.chat-message [data-mt01-art="skill"] .mt01-portrait img {
+  inset:6%; width:88%; height:88%; background:#101010;
+}
+.chat-message [data-mt01-art="skill"] .mtrol-roll-card__title {
+  font-size:clamp(16px,5.5cqi,24px); line-height:1.25; text-wrap:balance;
+}
+@container (max-width: 280px) {
+  .chat-message .mtrol-roll-card[data-mt01-art="skill"] {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"art" "title" "roll" "result";
+    text-align:center;
+  }
+  .chat-message [data-mt01-art="skill"] .mt01-portrait { width:58%; justify-self:center }
+}

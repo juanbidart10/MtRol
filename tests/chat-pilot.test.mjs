@@ -48,3 +48,13 @@ test("MT01 · los recursos locales usados existen y son WebP", async () => {
   }
   assert.match(css,/prefers-reduced-motion:no-preference/);
 });
+
+test("MT01 · arte público de habilidad, sin rutas privadas ni atributos inyectados", async () => {
+  const { skillArtMarkup } = await import("../scripts/ui/skill-art.js");
+  const prefix = "systems/mtrol/assets/skills/banners/";
+  const markup = img => skillArtMarkup({ type: "competencia", img });
+  assert.match(markup(prefix + "orbe-aumentado.png"), /mt01-skill-image/);
+  for (const path of ["worlds/privado.png", "https://example.org/image.png", prefix + "../oculto.png",
+    prefix + 'a" onerror="x.png', undefined]) assert.equal(markup(path), "");
+  assert.equal(skillArtMarkup({ type: "personaje", img: prefix + "actor.png" }), "");
+});

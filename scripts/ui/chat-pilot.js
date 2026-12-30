@@ -31,7 +31,11 @@ export function decorateRoll(card, data, modifiers, visibleImage) {
   const defaultIcon = kind === "attribute" && attributes.has(title)
     ? art + "atributos/mt-attr-" + title + ".webp"
     : art + "iconos/mt-ico-" + ({spell:"llama", attack:"llama-combate", skill:"competencias"}[kind] ?? "dado") + ".webp";
-  icon.addEventListener("error", () => { icon.src = fallback; }, { once: true });
+  if (visibleImage) card.dataset.mt01Art = "skill";
+  icon.addEventListener("error", () => {
+    delete card.dataset.mt01Art;
+    icon.src = fallback;
+  }, { once: true });
   icon.src = visibleImage || defaultIcon;
   portrait.append(icon);
   const state = {critical:"Crítico", fumble:"Pifia"}[card.dataset.mtrolState];

@@ -569,7 +569,8 @@ export function enhanceMtrolChatRollCard(message, html, {
     ? buildMtrolCardMetadata(storedMetadata, rolls)
     : inferHistoricalMetadata(content, rolls);
   const rollNodes = findRollDisplayNodes(content);
-  const visibleImage = content.querySelector?.(".mtrol-chat-card > img, .mtrol-combat-card > img")?.currentSrc;
+  const illustration = content.querySelector?.(".mtrol-chat-card > img.mt01-skill-image, .mtrol-combat-card > img");
+  const visibleImage = illustration?.currentSrc || illustration?.getAttribute?.("src");
   const skill = content.querySelector?.('[data-mt01-skill="true"]');
 
   const card = documentRef.createElement("article");

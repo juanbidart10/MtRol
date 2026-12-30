@@ -1,3 +1,4 @@
+import { skillArtMarkup } from "../ui/skill-art.js";
  // =========================
 // MTROL - ROLLS ORCHESTRATOR
 // =========================
@@ -204,6 +205,7 @@ export async function mtrolRoll(
       },
       content: `
         <div class="mtrol-chat-card mtrol-chat-pifia" ${cardContext.category === "competencia" ? 'data-mt01-skill="true"' : ""}>
+          ${skillArtMarkup(cardContext.item)}
           <h2>💀 PIFIA 💀</h2>
           <p>${evaluacion.motivo}</p>
           ${chatRolls.html}
@@ -298,6 +300,7 @@ export async function mtrolRoll(
     },
     content: `
       <div class="mtrol-chat-card mtrol-chat-success" ${cardContext.category === "competencia" ? 'data-mt01-skill="true"' : ""}>
+          ${skillArtMarkup(cardContext.item)}
 
         <h2>${flavor}</h2>
 
