@@ -1,8 +1,8 @@
-# Contrato PICKUP-01 (R5): recoger objetos del suelo
+# Contrato PICKUP-01 (R6): recoger objetos del suelo
 
 - Orden: V150-GROUND-01, Fase 2 (Dirección, 30/12/2026). Riesgo: CRÍTICO.
 - `BASE_SHA`: `develop@37c80d2bc6154149a8937239a42000910f9de059`.
-- Estado: `APPROVED_BY_DIRECTION` (30/12/2026, con las opciones recomendadas G-1 a G-8). Falta el dictamen preventivo de Codex. G3B1-CERT-01 corrida: PARTIAL, sin pérdidas ni duplicaciones. **Nada de esto está implementado.**
+- Estado: `R6_PENDING_INDEPENDENT_QA` (30/12/2026, con las opciones recomendadas G-1 a G-8). El cambio de roles requiere revisor ajeno a la implementación. G3B1-CERT-01 corrida: PARTIAL, sin pérdidas ni duplicaciones. **Nada de esto está implementado.**
 - Reemplaza, para la v1.5.0, a `wave3-pickup-01.md` (PR #16, base `ee7ed4d`). Conserva de esa revisión lo que Codex ya había aceptado (V1-01, PK-01, PK-03, oráculo de P8, extensión de recovery) y cambia el punto que no tenía dictamen (PK-D01).
 
 ## 1. Objetivo y límites
@@ -82,17 +82,17 @@ Los objetos soltados antes de la 1.5.0 no se habilitan solos. El drop deja de pu
 | 8 | `turn-consumed` | Sólo en combate: finaliza el turno una vez |
 | 9 | receipt completado, luego `audit-published` | Aviso discreto en el chat y registro para el GM |
 
-### Entrega: el cambio respecto de R4
-**Opción A (recomendada, condicionada a la sonda S1): un lote.** `foundry.documents.modifyBatch` envía en un solo pedido, en este orden, (1) crear el objeto en el personaje con `_id` fijo y `keepId`, y (2) actualizar la escena con el Ground `TOMBSTONED` y la proyección `INVISIBLE`. La documentación de Foundry v14 dice que si una operación se cancela o falla, no se aplica ninguna.
-- Desaparece el estado intermedio con el objeto en dos lugares, y con él la reserva de creación de PK-D01.
-- La duda se resuelve leyendo el Ground: `TOMBSTONED` por esta operación = entregado, aunque el jugador ya haya usado el objeto; `PICKUP_PENDING` y objeto ausente = no entregado, se reenvía el mismo lote.
-- El lote se arma dentro de la cola de escritura del repositorio Ground y sale por `persistAtBoundary`, igual que hoy.
-- Un corte del servidor a mitad del lote no está garantizado por la documentación. Por eso crear va primero: si queda el objeto con el Ground `PICKUP_PENDING`, el recovery sólo cierra el Ground.
+### Entrega en dos escrituras (B obligatoria)
 
-**Opción B (respaldo): dos escrituras,** crear y después cerrar. Exige la primitiva «reserva de creación» de PK-D01 en el ledger. Se usa si S1 no confirma el lote en 14.365.
+S1 en Foundry 14.365 refutó A. Al cancelar preUpdateScene el objeto persistió incluso tras recargar y no hubo error. El rechazo de un identificador duplicado no demuestra entrega. Queda prohibido inferir atomicidad de modifyBatch.
 
-**Resultado de S1 (Foundry 14.365, 30/12/2026): se usa la opción B.** El lote no es todo o nada: si un hook `preUpdateScene` cancela la segunda operación, el objeto queda creado igual. Con una segunda operación inexistente, el error salta antes de enviar y no se crea nada. No se probó un rechazo del servidor (Foundry corrigió el dato inválido que se envió). Un `_id` repetido se rechaza sin pisar el objeto, y de eso depende el reintento seguro de B.
-Donde §9 dice «reenvía el mismo lote», en B se reenvía la creación con el mismo `_id`; donde dice «sólo cierra el Ground», no cambia. La reserva de creación impide usar o mover el objeto hasta cerrar el Ground.
+1. Junto al checkpoint 2 reservar en el ledger tanto el Ground como la creación en el actor destino. Vincular escena, groundId, UUID destino, id de operación, id fijo de objeto y huella de contenido. Adquirir ambos o retener los dos hasta conciliar. Comprobar persistencia por relectura. Una reserva de creación protege un id aun inexistente. No cuenta como cantidad disponible.
+2. Antes de 5, bloquear en cada frontera autoritativa el uso, edición, borrado, arrastre, equipamiento, transferencia, nuevo drop y comercio del id reservado por operaciones ajenas. Si algún camino no puede quedar protegido, detener la implementación. No confiar en la UI. Revalidar solicitante, turno, capacidad y generación del Primary.
+3. Tras 5 crear con keepId y marca de operación. Releer el actor canónico y exigir una sola coincidencia exacta. Si falta la confirmación, conservar las reservas. Verificar ausencia de operaciones aún en vuelo antes de reintentar. Nunca reasignar id.
+4. Sólo tras confirmar el crédito, cerrar el Ground dentro de la cola de escena. Releer autoridad y proyección retirada. Para 6 exigir ambas pruebas durables. Confirmar ambas reservas en 7 únicamente después del cierre. Un objeto acreditado pero bloqueado cuenta como tránsito, no como segunda unidad disponible.
+5. Un nuevo Primary reconstruye recibo, reservas, actor y escena antes de continuar. Una respuesta incierta, una divergencia o una escritura pendiente de otro GM exige revisión. Sin liberar por vencimiento ni repetir cobro, turno o creación. Cerrar al reiniciar debe ser idempotente.
+
+Pruebas negativas obligatorias con dos GM y dos jugadores: cancelar cada escritura por hook sin excepción, cortar antes y después de cada checkpoint, perder ACK, cambiar Primary, recargar, disputar el mismo Ground, intentar usar o transferir durante la reserva, colisión de id y reintento con carga alterada. Verificar por relectura tras reinicio y registrar evidencia por id.
 
 ### Antes y después
 Antes del checkpoint 5 todo fallo se deshace: Ground `ACTIVE`, reserva liberada, turno libre. Desde el 5 sólo se avanza o se retiene `RECOVERY_REQUIRED`; nunca se borra el objeto entregado ni se reactiva el Ground.
@@ -116,7 +116,7 @@ Límite declarado: hay exclusión local y recuperación durable, no exclusión e
 | Tras reservar | `ACTIVE`, `RESERVED` | Libera reserva y turno |
 | Tras `pickup-pending` | `PICKUP_PENDING` propio | Vuelve a `ACTIVE`, libera |
 | Tras `COMMITTING` | `PICKUP_PENDING` | Vuelve a `ACTIVE`, `ROLLED_BACK` |
-| Entrega sin confirmar, Ground `PICKUP_PENDING`, objeto ausente | — | Reenvía el mismo lote |
+| Entrega sin confirmar, Ground `PICKUP_PENDING`, objeto ausente | — | Sólo con reservas verificadas, ausencia probada y ningún despacho pendiente, reintentar con el mismo id. Si hay duda, retener |
 | Entrega sin confirmar, objeto presente y exacto | Ground `PICKUP_PENDING` | Sólo cierra el Ground |
 | Entrega sin confirmar, objeto distinto | — | `RECOVERY_REQUIRED` |
 | Ground `TOMBSTONED` | — | Completa reserva, turno y recibo |
@@ -150,7 +150,7 @@ Límite declarado: hay exclusión local y recuperación durable, no exclusión e
 
 ## 12. Archivos
 Nuevos: `scripts/ground/pickup-eligibility.js` (de #19), `ground-pickup-service.js`, `ground-pickup-adapter.js`, `ground-describe-service.js`, `ground-audit-presenter.js`, plantilla y estilo de la tarjeta.
-Cambian: `ground-commands.js`, `ground-lifecycle-service.js` (`beginPickup`, `cancelPickup`), `ground-repository.js` (escritura del par dentro de un lote), `ground-reconciliation-service.js`, `ground-canvas-renderer.js`, `ground-drop-adapter.js` (el GM Primary que suelta se despacha localmente, PK-H2), `shared-reservation-ledger.js`, `core/init.js`, `personaje-sheet.js` (sólo el despacho).
+Cambian: `ground-commands.js`, `ground-lifecycle-service.js` (`beginPickup`, `cancelPickup`), `ground-repository.js` (cierre del par y relectura), `ground-reconciliation-service.js`, `ground-canvas-renderer.js`, `ground-drop-adapter.js` (el GM Primary que suelta se despacha localmente, PK-H2), `shared-reservation-ledger.js`, `core/init.js`, `personaje-sheet.js` (sólo el despacho).
 No cambian: `ground-schema.js`, `mtrol-carry-weight.js`, comercio, iniciativa, daño, tiradas.
 
 ## 13. Pruebas exigidas
@@ -159,7 +159,7 @@ RED primero. Unidades: permisos, distancia (Token 1×1 y 2×2), permiso de recog
 Foundry real, 2 GM y 2 jugadores: menú y arrastre; dos jugadores sobre el mismo objeto; GM por otro; combate con un solo avance; corte del Primary en cada checkpoint; reinicio; objeto recogido y luego equipado, comerciado y vuelto a soltar; repetición del tramo de publicación del drop (F8 a F12).
 
 ## 14. Condiciones para empezar
-1. Dirección aprueba este contrato: **hecho**. Falta el dictamen preventivo de Codex.
-2. G3B1-CERT-01 corrida sin pérdidas ni duplicaciones: **hecho** (PARTIAL por casos no ejecutables, ver `docs/runtime/g3b1-cert-150/RESULTADO.md`).
+1. Dirección aprueba este contrato: **hecho**. El cambio de roles requiere revisor ajeno a la implementación.
+2. G3B1-CERT-01 corrida sin pérdidas ni duplicaciones: **pendiente de recertificación** (PARTIAL, 15 retenidos y A04 fallido, ver `docs/runtime/g3b1-cert-150/RESULTADO.md`).
 3. Sonda S1 resuelta: **hecho**, opción B.
 4. LEDGER-AUTH-01 (parte ledger) y ST-H1 integrados antes de integrar la recogida; se puede desarrollar en paralelo.
