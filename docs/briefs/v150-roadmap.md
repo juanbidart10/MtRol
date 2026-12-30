@@ -7,16 +7,18 @@ Estado: `PROPOSAL`, 30/12/2026, base `develop@37c80d2`. Última estable: v1.4.11
 | Fase | Contenido | Depende de | Horas de Claude |
 | --- | --- | --- | --- |
 | 0 | G3B1-CERT-01 en Foundry QA y sonda S1 | PC encendida | 1 a 2 |
-| 1 | LEDGER-AUTH-01 rehecho sobre `develop` (sólo el ledger) y PK-H2 | GO | 1 |
-| 2 | ST-H1: comercio conserva los datos del objeto | GO, contrato propio | ver contrato ST-H1 |
-| 3 | PICKUP núcleo: permiso, transacción, recuperación | Contrato, 0, 1 | 2 a 3 |
+| 1 | ST-H1: comercio y arrastre conservan los datos del objeto | GO, contrato propio (PR #101) | 3 a 4,5 |
+| 2 | LEDGER-AUTH-01 rehecho sobre `develop` (sólo el ledger) y PK-H2 | GO | 1 |
+| 3 | PICKUP núcleo: permiso, transacción, recuperación | Contrato, 0, 1, 2 | 2 a 3 |
 | 4 | PICKUP interfaz (tooltip, menú, arrastre) y turno en combate | 3 | 2 a 3 |
-| 5 | ST-H2: consumibles con autoridad y recibo | GO, contrato propio | ver contrato ST-H2 |
+| 5 | ST-H2: consumibles con autoridad y recibo | GO, contrato propio (PR #101) | 4,5 a 6,5 |
 | 6 | Foundry real completo, correcciones y candidato | 1 a 5 | 2 a 3 |
 
-Total de las fases 0, 1, 3, 4 y 6: 8 a 12 horas de Claude. No incluye ST-H1, ST-H2, la revisión de Codex ni las esperas por aprobaciones. Es una estimación sin medición previa de esta tarea.
+Total: 15,5 a 23 horas de Claude (8 a 12 de soltar y recoger, 7,5 a 11 de ST-H1 y ST-H2). No incluye la revisión de Codex ni las esperas por aprobaciones. Es una estimación sin medición previa de esta tarea.
 
-Las fases 1, 2 y 5 son PR independientes. Camino crítico: 0 → 1 → 3 → 4 → 6, con la 2 integrada antes que la 3.
+Las fases 1, 2 y 5 son PR independientes. Camino crítico: 0 → 1 → 2 → 3 → 4 → 6. La fase 5 puede ir en paralelo.
+
+Fuera de esta propuesta, para decisión aparte: REC-H1 (P1), un daño cortado por la recarga del GM deja al personaje sin poder recibir más daño.
 
 **Bloquean la publicación:** pérdida o duplicación en G3B1; LEDGER-AUTH-01; ST-H1; matriz de recogida incompleta; falta de revisión independiente o de excepción escrita de Dirección.
 
@@ -32,4 +34,4 @@ Ninguno se integra directamente.
 | #16 | Fuente histórica; PICKUP pasa a `v150-pickup-01.md` |
 | #17 | Válido y compatible; espera a STACKS |
 | #19 | Reimplantar en la fase 3 |
-| #21, #24 | Conflicto con develop; rehacer (fases 2 y 1) |
+| #21, #24 | Conflicto con develop; rehacer (fases 1 y 2) |
