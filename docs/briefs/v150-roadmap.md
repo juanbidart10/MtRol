@@ -11,14 +11,15 @@ Estado: `PROPOSAL`, 30/12/2026, base `develop@37c80d2`. Última estable: v1.4.11
 | 2 | LEDGER-AUTH-01 rehecho sobre `develop` (sólo el ledger) y PK-H2 | GO | 1 |
 | 3 | PICKUP núcleo: permiso, transacción, recuperación | Contrato, 0, 1, 2 | 2 a 3 |
 | 4 | PICKUP interfaz (tooltip, menú, arrastre) y turno en combate | 3 | 2 a 3 |
-| 5 | ST-H2: consumibles con autoridad y recibo | GO, contrato propio (PR #101) | 4,5 a 6,5 |
-| 6 | Foundry real completo, correcciones y candidato | 1 a 5 | 2 a 3 |
+| 5 | REC-H1: salida para el personaje que queda bloqueado tras un corte | GO, contrato propio (PR #101) | 5,5 a 7 |
+| 6 | ST-H2: consumibles con autoridad y recibo | GO, contrato propio (PR #101); después de la 5, comparten `actor-resource-service.js` | 4,5 a 6,5 |
+| 7 | Foundry real completo, correcciones y candidato | 1 a 6 | 2 a 3 |
 
-Total: 15,5 a 23 horas de Claude (8 a 12 de soltar y recoger, 7,5 a 11 de ST-H1 y ST-H2). No incluye la revisión de Codex ni las esperas por aprobaciones. Es una estimación sin medición previa de esta tarea.
+Total: 21 a 30 horas de Claude (8 a 12 de soltar y recoger, 13 a 18 de ST-H1, REC-H1 y ST-H2). No incluye la revisión de Codex ni las esperas por aprobaciones. Es una estimación sin medición previa de esta tarea.
 
-Las fases 1, 2 y 5 son PR independientes. Camino crítico: 0 → 1 → 2 → 3 → 4 → 6. La fase 5 puede ir en paralelo.
+Las fases 1, 2, 5 y 6 son PR independientes. Camino crítico: 0 → 1 → 2 → 3 → 4 → 7. Las fases 5 y 6 pueden ir en paralelo a 3 y 4, en ese orden; recoger objetos no depende de ellas.
 
-Fuera de esta propuesta, para decisión aparte: REC-H1 (P1), un daño cortado por la recarga del GM deja al personaje sin poder recibir más daño.
+REC-H1 (P1): fuera de combate, un daño u otro cambio de recurso cortado deja al personaje bloqueado y sin salida; en combate, borrar el combate lo libera. Confirmado en simulación, no en Foundry. Dirección pidió el 30/12 preparar su contrato para la 1.5.0. Si hay que recortar, su mínimo útil es de 2,5 a 3 horas.
 
 **Bloquean la publicación:** pérdida o duplicación en G3B1; LEDGER-AUTH-01; ST-H1; matriz de recogida incompleta; falta de revisión independiente o de excepción escrita de Dirección.
 
