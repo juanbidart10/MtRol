@@ -32,7 +32,7 @@ function makeItem(actor, { id, name, quantity, type = "general", equipped = fals
     _source: { system: structuredClone(system) },
     parent: actor,
     toObject() {
-      return { _id: this.id, name: this.name, type: this.type, system: structuredClone(this.system), flags: { private: true } };
+      return { _id: this.id, name: this.name, type: this.type, system: structuredClone(this.system), flags: structuredClone(this.flags ?? { private: true }) };
     }
   };
 }
@@ -67,6 +67,8 @@ function makeActor(id, specs = []) {
           slot: source.system?.slot ?? "",
           weight: Number(source.system?.peso ?? 1)
         });
+        // Como Foundry: el documento creado persiste las flags recibidas (marca Trade incluida).
+        if (source.flags) item.flags = structuredClone(source.flags);
         items.push(item);
         return item;
       });
@@ -267,10 +269,13 @@ test("4-21 IDs de destino no colisionan con origen", async () => {
   assert.equal(new Set(b.items.map(item => item.id)).size, 2);
 });
 
-test("4-22 destino no recibe referencias de equipamiento ni flags privados", async () => {
+test("4-22 destino no recibe referencias de equipamiento y conserva flags exactas (ST-H1)", async () => {
   const a = makeActor("a22", [{ id: "p", name: "P", quantity: 1 }]); const b = makeActor("b22");
   const plan = await planFor(readySession(a, b, [offer(a.items[0], 1)]), [a, b]);
-  assert.equal(plan.entries[0].incomingData.system.equipado, false); assert.equal(plan.entries[0].incomingData.system.slot, ""); assert.equal("flags" in plan.entries[0].incomingData, false);
+  assert.equal(plan.entries[0].incomingData.system.equipado, false); assert.equal(plan.entries[0].incomingData.system.slot, "");
+  // ST-H1 (wave3-st-fix-01.md FX-INV-1, ratificado por QA Codex Wave 3 §5): las flags de
+  // terceros viajan verbatim y opacas; ninguna marca transitoria ni de equipamiento.
+  assert.deepEqual(plan.entries[0].incomingData.flags, { private: true });
 });
 
 test("4-23 peso final se conserva", async () => {

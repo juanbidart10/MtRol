@@ -307,11 +307,13 @@ function makeTransferActor(id, quantity = null) {
     items,
     failDebit: false,
     failRollbackDelete: false,
-    async createEmbeddedDocuments(_type, data) {
+    async createEmbeddedDocuments(_type, data, options = {}) {
       return data.map(source => {
+        // Como Foundry: keepId respeta el _id solicitado (ST-H1 QA, crédito por id del plan).
+        const itemId = options.keepId && source._id ? source._id : `created-${++nextId}`;
         const item = {
-          id: `created-${++nextId}`,
-          uuid: `${actor.uuid}.Item.created-${nextId}`,
+          id: itemId,
+          uuid: `${actor.uuid}.Item.${itemId}`,
           name: source.name,
           type: "objeto",
           parent: actor,
