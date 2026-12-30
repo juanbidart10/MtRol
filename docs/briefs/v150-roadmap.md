@@ -23,7 +23,7 @@ REC-H1 (P1): fuera de combate, un daño u otro cambio de recurso cortado deja al
 
 **Bloquean la publicación:** pérdida o duplicación en G3B1; LEDGER-AUTH-01; ST-H1; matriz de recogida incompleta; falta de revisión independiente o de excepción escrita de Dirección.
 
-**Propuesto para 1.5.1 (requiere confirmación de Dirección, porque el 19/12 había quedado en 1.5.0):** STACKS S1 y recogida especial con tirada. Siguen en 1.5.1: cantidades parciales, transporte físico, ITEM-REPAIR-01.
+**Pasan a 1.5.1 (decisión de Dirección del 30/12/2026):** STACKS S1 y recogida especial con tirada. Siguen en 1.5.1: cantidades parciales, transporte físico, ITEM-REPAIR-01.
 
 **Proyecto independiente:** MT-DEVOPS-01. No comparte ramas, fases ni horas con la v1.5.0.
 

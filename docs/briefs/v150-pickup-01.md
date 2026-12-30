@@ -2,7 +2,7 @@
 
 - Orden: V150-GROUND-01, Fase 2 (Dirección, 30/12/2026). Riesgo: CRÍTICO.
 - `BASE_SHA`: `develop@37c80d2bc6154149a8937239a42000910f9de059`.
-- Estado: `CONTRACT_READY_FOR_DIRECTION`. **Nada de esto está implementado.** No tiene revisión de Codex.
+- Estado: `APPROVED_BY_DIRECTION` (30/12/2026, con las opciones recomendadas G-1 a G-8). Falta el dictamen preventivo de Codex y G3B1-CERT-01. **Nada de esto está implementado.**
 - Reemplaza, para la v1.5.0, a `wave3-pickup-01.md` (PR #16, base `ee7ed4d`). Conserva de esa revisión lo que Codex ya había aceptado (V1-01, PK-01, PK-03, oráculo de P8, extensión de recovery) y cambia el punto que no tenía dictamen (PK-D01).
 
 ## 1. Objetivo y límites
@@ -135,7 +135,7 @@ Límite declarado: hay exclusión local y recuperación durable, no exclusión e
 ## 11. Decisiones de juego
 **Ya aprobadas (18 y 19/12), no se vuelven a preguntar:** cualquier jugador con un personaje que controla; GM por otros; una casilla; sin límites nuevos de peso; llega sin equipar; conserva todo; en combate sólo en turno propio y el éxito lo termina; un fallo no lo consume; un ganador; aviso si no está; registro GM y chat discreto; arrastre y menú; registros viejos no se habilitan solos.
 
-**A decidir:**
+**Decididas el 30/12/2026: rige la columna «Recomendado»:**
 | ID | Pregunta | Recomendado | Alternativas |
 | --- | --- | --- | --- |
 | G-1 | Qué muestra el tooltip de un objeto visible | Nombre, tipo e imagen | Agregar descripción; sólo nombre |
@@ -158,7 +158,7 @@ RED primero. Unidades: permisos, distancia (Token 1×1 y 2×2), permiso de recog
 Foundry real, 2 GM y 2 jugadores: menú y arrastre; dos jugadores sobre el mismo objeto; GM por otro; combate con un solo avance; corte del Primary en cada checkpoint; reinicio; objeto recogido y luego equipado, comerciado y vuelto a soltar; repetición del tramo de publicación del drop (F8 a F12).
 
 ## 14. Condiciones para empezar
-1. Dirección aprueba este contrato.
+1. Dirección aprueba este contrato: **hecho**. Falta el dictamen preventivo de Codex.
 2. G3B1-CERT-01 corrida sin pérdidas ni duplicaciones.
 3. Sonda S1 resuelta (elige A o B).
 4. LEDGER-AUTH-01 (parte ledger) y ST-H1 integrados antes de integrar la recogida; se puede desarrollar en paralelo.
