@@ -88,3 +88,15 @@ Los números corresponden a la base indicada. Incluye consumidores y referencias
 |R11-separador.webp|1200x19|12204|73de85b9a1d9892bc8a8db03a70f3b95e886fda0a3d39b20f5538c8af455c8e3|
 |R12-vs.webp|512x512|56300|d58aeeb1889d7d7646abf0769f0a612d90a5b43bc53c91884369133745792567|
 |R13-espera.webp|512x512|37120|b17c120424b642c2be35b17f82d4345364119935b41940a9cc593ff5f9372032|
+
+## Medición del render actual en Chromium 131
+
+Se cargó la hoja styles/mtrol.css y el módulo de presentación original en un DOM aislado. Se ejecutó enhanceMtrolChatRollCard con un hechizo de total 18, un nodo dice-roll y datos simulados. Cada muestra comprende el trabajo síncrono hasta medir el rectángulo. No incluye red, decodificación, Dice So Nice ni el ajuste asíncrono de Foundry.
+
+|Contenedor en px|Tarjeta visible en px|Mediana de 30 renders|
+|---|---|---|
+|240|174,22 × 348,44|1,9 ms|
+|303|174,22 × 348,44|1,6 ms|
+|480|174,22 × 348,44|1,4 ms|
+
+La regla de styles/combat/combat-chat.css línea 30 aplica zoom .575 al tamaño 303 × 606. Conservar esa regla global para los mensajes anteriores. El piloto necesita un selector propio que evite doble escala y altura fija. El CSS de combate también aplica sombras. Aislar el nuevo granito sin afectar formularios ni cartas de destino. Revisar en Foundry real los tres anchos, botones y permisos antes de extender la biblioteca. No hay certificación visual todavía.
