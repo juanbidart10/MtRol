@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" width="640" height="640" aria-label="MP">
+<defs><clipPath id="cut-mp"><rect width="640" height="306" y="215" style="transform:translateY(calc(306px * (1 - clamp(0, var(--mp, 1), 1))))"/></clipPath>
+<linearGradient id="color-mp" x2="0" y2="1"><stop stop-color="#00adff"/><stop offset=".6" stop-color="#00adff"/><stop offset="1" stop-color="#032d95"/></linearGradient></defs>
+<g clip-path="url(#cut-mp)" fill="none" stroke-linecap="round">
+<path d="M466 508 C 552 426 555 309 491 228" stroke="#032d95" stroke-width="26"/>
+<path d="M466 508 C 552 426 555 309 491 228" stroke="url(#color-mp)" stroke-width="21"/>
+<path d="M466 508 C 552 426 555 309 491 228" transform="translate(5 -2)" stroke="white" opacity=".32" stroke-width="4"/>
+</g></svg>
