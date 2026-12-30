@@ -36,7 +36,7 @@ export function shouldRenderGround(visibility, isGM) {
 
 export function buildGroundRenderModel(projection, { sceneId, isGM = false, gridSize } = {}) {
   const value = validateGroundPublicProjection(projection);
-  if (value.sceneId !== sceneId || !shouldRenderGround(value.visibility, isGM)) return null;
+  if (value.retired || value.sceneId !== sceneId || !shouldRenderGround(value.visibility, isGM)) return null;
   const size = Number(gridSize);
   if (!Number.isFinite(size) || size <= 0) return null;
   const administrative = value.visibility === GROUND_VISIBILITY.INVISIBLE && isGM === true;

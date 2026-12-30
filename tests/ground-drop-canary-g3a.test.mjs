@@ -990,3 +990,52 @@ test("G3B.1 usa sólo la frontera delete y el SharedReservationLedger existente"
   assert.equal((sockets.match(/game\.socket\.on\("system\.mtrol"/g) ?? []).length, 1);
   assert.doesNotMatch(sockets, /system\.mtrol\.ground/);
 });
+
+test("PK-H2 Primary usa despacho local con el mismo intent y sin socket", async () => {
+  const { item } = makeActor();
+  const calls = [];
+  const handler = createGroundDropCanvasHandler({
+    resolveUuid: () => item, transactionIdFactory: () => "local-1",
+    isPrimary: () => true,
+    dispatchLocal: async (...args) => { calls.push(args); return { groundId: GROUND_ID }; },
+    requestPrimary: async () => { calls.push("socket"); }
+  });
+  assert.equal(handler({ scene: { id: "scene-a" } }, realDrag(item)), false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [[GROUND_SOCKET_ACTION.DROP, { ...dropPayload(), transactionId: "local-1" }]]);
+});
+
+test("PK-H3 reserva durable sin ACK exige revisión y no debita", async () => {
+  const fx = await commandFixture();
+  const reserve = fx.reservationLedger.mutateReservationSet.bind(fx.reservationLedger);
+  fx.reservationLedger.mutateReservationSet = async (...args) => {
+    await reserve(...args);
+    throw new Error("ACK perdido");
+  };
+  await assert.rejects(fx.registry.dispatch(envelope("lost-reserve"), context()));
+  assert.equal(fx.actor.itemMutationCalls, 0);
+  assert.equal(fx.receiptStore.get(fx.scene, "lost-reserve").status, "recovery-required");
+  const result = await recoverGroundDropTransaction("scene-a", "lost-reserve", fx.dependencies);
+  assert.equal(result.ok, false);
+  assert.equal(fx.reservationLedger.get("ground:lost-reserve").state, "RELEASED");
+  assert.equal(fx.actor.itemMutationCalls, 0);
+  await assert.rejects(fx.registry.dispatch(envelope("lost-reserve"), context()), e => e.reasonCode === "GROUND_RESERVATION_ABORTED");
+});
+
+test("PK-H4 un replay fallido no se presenta como éxito", async () => {
+  const fx = await commandFixture();
+  fx.actor.deleteHook = async () => { throw new Error("cancelado"); };
+  const run = () => fx.registry.dispatch(envelope("reject-replay"), context());
+  await assert.rejects(run());
+  await assert.rejects(run(), e => e.reasonCode === "TRANSACTION_FAILED");
+  assert.equal(fx.actor.itemMutationCalls, 1);
+});
+
+test("PK-H5 la proyección revertida no deja sprite para GM", async () => {
+  const { buildGroundRenderModel } = await import("../scripts/ground/ground-canvas-renderer.js");
+  const fx = await commandFixture();
+  fx.actor.deleteHook = async () => { throw new Error("cancelado"); };
+  await assert.rejects(fx.registry.dispatch(envelope("residual"), context()));
+  const { publicProjection } = fx.repository.read("scene-a", GROUND_ID);
+  assert.equal(buildGroundRenderModel(publicProjection, { sceneId: "scene-a", gridSize: 100, isGM: true }), null);
+});

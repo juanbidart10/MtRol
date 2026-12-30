@@ -214,7 +214,11 @@ export function createGroundId({ worldId = globalThis.game?.world?.id, idGenerat
 
 export function validateGroundPublicProjection(value) {
   const source = clone(plainObject(value, "publicProjection"));
-  requireExactFields(source, PUBLIC_FIELDS, "publicProjection");
+  const retired = Object.hasOwn(source, "retired");
+  requireExactFields(source, retired ? [...PUBLIC_FIELDS, "retired"] : PUBLIC_FIELDS, "publicProjection");
+  if (retired && source.retired !== true) {
+    throw new GroundSchemaError("Proyección retirada inválida.", { path: "publicProjection.retired" });
+  }
   validateSchemaVersion(source.schemaVersion, "publicProjection.schemaVersion");
   validateGroundId(source.groundId, "publicProjection.groundId");
   validateSceneId(source.sceneId, "publicProjection.sceneId");
@@ -273,6 +277,7 @@ export function projectGroundPublicState(authorityRecord) {
     sceneId: authority.sceneId,
     position: authority.position,
     visibility: authority.visibility,
+    ...(authority.lifecycle === GROUND_LIFECYCLE.TOMBSTONED ? { retired: true } : {}),
     pickupEnabled: authority.pickupEnabled,
     appearance: authority.appearance
   });
@@ -309,6 +314,7 @@ export function detectGroundPairState(publicProjection, authorityRecord) {
   if (!authorityValue) return { status: "PUBLIC_ONLY", issues: ["missing-authority"] };
   if (!publicValue) return { status: "AUTHORITY_ONLY", issues: ["missing-public"] };
   const issues = [];
+  if (publicValue.retired && authorityValue.lifecycle !== GROUND_LIFECYCLE.TOMBSTONED) issues.push("retired-mismatch");
   if (publicValue.groundId !== authorityValue.groundId) issues.push("ground-id-mismatch");
   if (publicValue.sceneId !== authorityValue.sceneId) issues.push("scene-id-mismatch");
   for (const field of ["position", "visibility", "pickupEnabled", "appearance"]) {

@@ -558,7 +558,13 @@ async function dropGround(payload, context, envelope, dependencies) {
             error?.reasonCode ?? "GROUND_CAPACITY_CONFLICT",
             { cause: error }
           );
-          normalized.transactionNoEffects = true;
+          // La persistencia puede completarse aunque se pierda la confirmación.
+          // Sólo el conflicto de capacidad previo a escribir prueba que no hubo efectos.
+          normalized.transactionNoEffects = error?.reasonCode === "RESERVATION_CAPACITY_CONFLICT";
+          if (!normalized.transactionNoEffects) {
+            // Sólo este ejecutor puede certificar que abortó antes de crear Ground.
+            await checkpoint("reserve-ack-uncertain", { operationId: prepared.reservationOperationId });
+          }
           throw normalized;
         }
         await checkpoint("capacity-reserved", {
@@ -668,6 +674,9 @@ async function dropGround(payload, context, envelope, dependencies) {
       },
       reconcile: (receipt, recovery) => reconcileGroundDropReceipt(receipt, recovery, dependencies)
     });
+    if (result?.ok === false) {
+      throw new GroundCommandError("No se completó la operación de suelo.", result.reasonCode ?? "TRANSACTION_FAILED");
+    }
     dependencies.logger?.info?.("GROUND", "Ground drop command completed", {
       transactionId: envelope.transactionId,
       groundId: result.groundId,
@@ -735,6 +744,30 @@ async function reconcileGroundDropReceipt(
   }
 
   if (source.status === "EXACT") {
+    const abort = receipt.checkpoints?.["reserve-ack-uncertain"];
+    if (abort && pair.status === "ABSENT" && Object.keys(receipt.checkpoints).length === 1 &&
+        prepared.transactionId === transactionId && prepared.reservationOperationId === groundReservationId(transactionId)) {
+      const ledger = dependencies.reservationLedger;
+      const id = prepared.reservationOperationId;
+      const matches = record => record?.domain === GROUND_RESERVATION_DOMAIN &&
+        record.actorUuid === prepared.sourceActorUuid && record.itemUuid === prepared.sourceItemUuid &&
+        record.quantity === 1 && record.evidence?.transactionId === transactionId &&
+        record.evidence.groundId === prepared.groundId &&
+        record.evidence.expectedSourceFingerprint === prepared.expectedSourceFingerprint;
+      const record = ledger.get(id);
+      if (!matches(record)) return { resolved: false };
+      if (record.state === RESERVATION_STATES.RESERVED) {
+        assertAuthority();
+        await ledger.release(id, { authorityContext, evidence: { abortedBeforeGround: true } });
+        await hydrateReservationLedger(ledger);
+      }
+      assertAuthority();
+      const final = ledger.get(id);
+      if (!matches(final) || final.state !== RESERVATION_STATES.RELEASED ||
+          final.evidence.abortedBeforeGround !== true) return { resolved: false };
+      return { resolved: true, result: { ok: false, changed: false, transactionId,
+        reasonCode: "GROUND_RESERVATION_ABORTED" } };
+    }
     if (pair.status !== "MATCHED" || !pair.authorityRecord || !pair.publicProjection ||
         ![GROUND_LIFECYCLE.PENDING, GROUND_LIFECYCLE.RECOVERY_REQUIRED].includes(pair.authorityRecord.lifecycle) ||
         pair.publicProjection.visibility !== GROUND_VISIBILITY.INVISIBLE ||
@@ -968,10 +1001,11 @@ export async function dispatchGroundSocketCommand(request = {}, {
 }
 
 export async function dispatchGroundCommandLocal(action, payload = {}, requestingUserId = globalThis.game?.user?.id) {
+  const { transactionId, ...intent } = payload;
   return (await dispatchGroundSocketCommand({
     action,
-    transactionId: payload.transactionId,
+    transactionId,
     requestingUserId,
-    payload
+    payload: intent
   })).result;
 }

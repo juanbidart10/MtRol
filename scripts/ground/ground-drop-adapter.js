@@ -1,9 +1,10 @@
 import {
+  isPrimaryActiveGM,
   requestPrimaryGM,
   SOCKET_TIMEOUT_REASON_CODE
 } from "../core/socket-requests.js";
 import { isMtrolActor, isMtrolObject } from "../items/item-invariants.js";
-import { GROUND_SOCKET_ACTION } from "../runtime/ground-commands.js";
+import { dispatchGroundCommandLocal, GROUND_SOCKET_ACTION } from "../runtime/ground-commands.js";
 
 let hooksRegistered = false;
 
@@ -42,6 +43,8 @@ export function createGroundDropCanvasHandler({
   resolveUuid = defaultResolveUuid,
   transactionIdFactory = () => globalThis.foundry?.utils?.randomID?.(),
   requestPrimary = requestPrimaryGM,
+  isPrimary = isPrimaryActiveGM,
+  dispatchLocal = dispatchGroundCommandLocal,
   notifyError = message => globalThis.ui?.notifications?.error?.(message)
 } = {}) {
   return function groundDropCanvasHandler(canvas, data) {
@@ -49,12 +52,16 @@ export function createGroundDropCanvasHandler({
     if (!intent) return undefined;
     const transactionId = transactionIdFactory();
     const requestOptions = { transactionId, notifyOnTimeout: false };
-    void Promise.resolve(requestPrimary(GROUND_SOCKET_ACTION.DROP, intent, requestOptions))
-      .then(response => response?.reasonCode === SOCKET_TIMEOUT_REASON_CODE
-        ? requestPrimary(GROUND_SOCKET_ACTION.DROP, intent, requestOptions)
-        : response)
+    // Foundry no devuelve al emisor sus propios mensajes de socket.
+    const send = async () => {
+      if (!isPrimary()) return requestPrimary(GROUND_SOCKET_ACTION.DROP, intent, requestOptions);
+      const result = await dispatchLocal(GROUND_SOCKET_ACTION.DROP, { ...intent, transactionId });
+      return { ok: true, result };
+    };
+    void send()
+      .then(response => response?.reasonCode === SOCKET_TIMEOUT_REASON_CODE ? send() : response)
       .then(response => {
-        if (response?.ok !== true) notifyError(response?.error ?? "No se pudo crear el Ground.");
+        if (response?.ok !== true || response.result?.ok === false) notifyError(response?.error ?? "No se pudo crear el Ground.");
       })
       .catch(error => notifyError(error?.message ?? "No se pudo crear el Ground."));
     return false;
