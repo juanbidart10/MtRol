@@ -622,7 +622,7 @@ export function enhanceMtrolChatRollCard(message, html, {
   if (storedMetadata?.version === 10) {
     const presentation = skill && storedMetadata.family === "attack"
       ? { ...storedMetadata, category: "Competencia" } : storedMetadata;
-    decorateRoll(card, presentation, modifiers, visibleImage);
+    decorateRoll(card, presentation, modifiers, visibleImage, rolls);
   }
   content.replaceChildren(card);
   markPremiumMessage(root);

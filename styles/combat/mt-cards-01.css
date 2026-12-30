@@ -25,8 +25,8 @@
 .chat-message .message-content > [data-mt01][data-mtrol-state="critical"] { --total-bg:#342e21; }
 .chat-message .message-content > [data-mt01][data-mtrol-state="fumble"] { --total-bg:#352425; }
 .chat-message .mtrol-roll-card[data-mt01] {
-  display:grid; grid-template-columns:clamp(56px,21cqi,104px) minmax(0,1fr) auto;
-  grid-template-areas:"art title title" "roll roll roll" "result result result";
+  container-type:normal; display:grid; grid-template-columns:clamp(56px,21cqi,104px) minmax(0,1fr) auto;
+  grid-template-areas:"art title title" "roll roll roll" "detail detail detail" "result result result";
   gap:10px; align-items:center;
 }
 .chat-message [data-mt01] .mtrol-roll-card__art { display:none }
@@ -53,17 +53,6 @@
   grid-area:roll; display:grid; align-items:center; gap:10px; grid-template-columns:minmax(0,1fr);
   padding-top:10px; background:url("../../assets/ui/chat/mt01/R11-separador.webp") top center/100% auto no-repeat;
 }
-.chat-message [data-mt01] .mtrol-roll-card__dice:before {
-  content:"Tirada" !important; display:block; color:var(--gold); text-align:center; font:13px/25px var(--face);
-  background:url("../../assets/ui/chat/mt01/R07-tirada.webp") center/170px auto no-repeat;
-}
-.chat-message [data-mt01] .mtrol-roll-breakdown { display:block!important; max-height:none; height:auto; overflow:visible }
-.chat-message [data-mt01] .mtrol-die-group { display:flex; align-items:center; gap:6px; margin:4px 0; flex-wrap:wrap }
-.chat-message [data-mt01] .mtrol-die-group__results { display:flex; flex-wrap:wrap; gap:3px; padding:0; margin:0; min-width:0; justify-content:center }
-.chat-message [data-mt01] .mtrol-die-group[data-faces="10"] .mtrol-die-group__results .roll {
-  display:grid; place-items:center; width:43px; min-width:43px; height:43px; margin:0;
-  color:white; font:700 17px/1 var(--body); background:url("../../assets/ui/chat/mt01/R08-d10.webp") center/contain no-repeat;
-}
 .chat-message [data-mt01] .mtrol-roll-card__modifier-grid:not([hidden]) {
   border:1px solid #77603d; border-radius:5px; background:#151413;
   padding:0 12px 8px; text-align:center;
@@ -78,12 +67,12 @@
 .chat-message [data-mt01] .mtrol-roll-card__modifier-slot:not([data-mtrol-modifier-count="0"]) { display:flex; justify-content:space-between; gap:4px; font-size:12px; margin-top:4px }
 .chat-message [data-mt01] .mtrol-roll-card__modifier-value { color:#f4d192; font-weight:bold; margin-inline-start:auto }
 .chat-message [data-mt01] .mtrol-roll-card__result {
-  grid-area:result; display:flex; justify-content:center; gap:18px; align-items:center;
-  background:url("../../assets/ui/chat/mt01/R09-calculo.webp") center/100% auto no-repeat;
+  grid-area:result; display:flex; flex-wrap:wrap; justify-content:center; gap:6px 12px; align-items:center; padding:6px 12px;
+  border:1px solid #987442; border-radius:7px; background:linear-gradient(100deg,#18140f,#17131b 68%,#211828); box-shadow:inset 0 0 0 3px #100f0e,inset 0 0 0 4px #53402a;
 }
 .chat-message [data-mt01] .mtrol-roll-card__total {
-  background:var(--total-bg); border:1px solid #98805a; border-radius:50%;
-  width:52px; height:52px; display:grid; place-items:center;
+  background:var(--total-bg); border:1px solid #98805a; border-radius:8px;
+  width:47px; height:42px; display:grid; place-items:center;
   font:600 22px/1 var(--body); color:#eee5d6; font-variant-numeric:tabular-nums;
 }
 .chat-message [data-mt01] [data-mtrol-total-length="3"] .mtrol-roll-card__total {
@@ -110,8 +99,8 @@
   .chat-message [data-mt01].mt01-waiting h2:before { animation:mt01-wait 5s ease-in-out infinite }
 }
 @keyframes mt01-wait { 0%,70% {transform:rotate(0)} 100% {transform:rotate(180deg)} }
-@container (min-width: 355px) {
-  .chat-message .mtrol-roll-card[data-mt01] .mtrol-roll-card__breakdown:has(.mtrol-roll-card__modifier-grid:not([hidden])) { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+@container (min-width: 270px) {
+  .chat-message .mtrol-roll-card[data-mt01] .mtrol-roll-card__breakdown:has(.mtrol-roll-card__modifier-grid:not([hidden])) { grid-template-columns:minmax(78px,33%) minmax(0,1fr) }
 }
 .mt-ui.application .mtrol-trade-runtime .mtrol-trade-runtime__portrait::after {
   background:url("../../assets/ui/chat/mt01/R05-aro.webp") center/contain no-repeat; pointer-events:none;
@@ -122,23 +111,73 @@
   padding-bottom:8px;
 }
 
-/* El arte de la habilidad tiene prioridad sobre el icono de categoría. */
+.chat-message [data-mt01] .mt01-toggle {
+  display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:2px;
+  width:100%; height:auto; margin:0; padding:0 0 5px; border:1px solid #77603d;
+  background:#151413; border-radius:5px; color:#ead5a6; cursor:pointer; box-shadow:none;
+  font:12px/1.2 var(--body); white-space:normal;
+}
+.chat-message [data-mt01] .mt01-toggle .mt01-caption {
+  display:grid; place-items:center; width:100%; height:27px; border-bottom:1px solid #594b36;
+  background:#211e19; border-radius:4px 4px 0 0;
+}
+.chat-message [data-mt01] .mt01-toggle:is(:hover,:focus-visible) { outline:1px solid var(--gold); outline-offset:1px }
+.chat-message [data-mt01] .mt01-hint { width:100%; font-size:11px }
+.chat-message [data-mt01] .mt01-die {
+  display:grid; place-items:center; min-width:44px; min-height:44px; color:#fff; font:600 14px var(--body)
+}
+.chat-message [data-mt01] .mt01-die[data-faces="10"],
+.chat-message [data-mt01] .mt01-values[data-faces="10"] .roll {
+  background:url("../../assets/ui/chat/mt01/R08-d10.webp") center/contain no-repeat;
+}
+.chat-message [data-mt01] .mt01-details { grid-area:detail; min-width:0; padding:0 5px }
+.chat-message [data-mt01] .mt01-details[hidden],
+.chat-message [data-mt01] .mtrol-roll-card__dice[hidden] { display:none }
+.chat-message [data-mt01] .mt01-details > div {
+  border-top:1px solid #57442c; padding:5px 0; display:flex; gap:5px; align-items:center; flex-wrap:wrap;
+}
+.chat-message [data-mt01] .mt01-step { color:var(--gold); font:12px var(--face); margin-right:auto }
+.chat-message [data-mt01] .mt01-values { display:flex; flex-wrap:wrap; gap:4px; margin:0; padding:0; list-style:none }
+.chat-message [data-mt01] .mt01-values .roll { display:grid; place-items:center; margin:0; width:36px; height:36px; font:600 15px var(--body); color:#fff }
+.chat-message [data-mt01] .mt01-values:not([data-faces="10"]) .roll { color:#21190f; background:#dfcba8; border-radius:50% }
+.chat-message [data-mt01] .mt01-final { font:700 14px var(--face); color:#ecd3a1; text-align:center }
+.chat-message [data-mt01] .mt01-equation { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; color:#efe5d2; font:600 16px var(--body) }
+.chat-message [data-mt01] .mt01-natural { padding:3px 7px; border:1px solid #827082; border-radius:5px; background:var(--total-bg) }
+.chat-message [data-mt01] .mt01-equals { color:var(--gold) }
 .chat-message .mtrol-roll-card[data-mt01-art="skill"] {
-  container-type:normal; grid-template-columns:clamp(112px,43cqi,188px) minmax(0,1fr);
-  grid-template-areas:"art title" "roll roll" "result result";
+  grid-template-columns:40% minmax(0,1fr);
+  grid-template-areas:"art title" "roll roll" "detail detail" "result result";
   gap:8px 12px;
 }
-.chat-message [data-mt01-art="skill"] .mt01-portrait img {
-  inset:6%; width:88%; height:88%; background:#101010;
+.chat-message [data-mt01-art="skill"] .mt01-portrait {
+  aspect-ratio:auto; align-self:stretch; min-height:112px; background:#161418; border:1px solid #bb9351; border-radius:5px;
+}
+.chat-message [data-mt01-art="skill"] .mt01-portrait img { inset:0; width:100%; height:100%; border-radius:4px }
+.chat-message [data-mt01-art="skill"] .mt01-portrait:after {
+  background:url("../../assets/ui/chat/mt01/R02-NorthWest.webp") top left/26px auto no-repeat,
+    url("../../assets/ui/chat/mt01/R02-NorthEast.webp") top right/26px auto no-repeat,
+    url("../../assets/ui/chat/mt01/R02-SouthWest.webp") bottom left/26px auto no-repeat,
+    url("../../assets/ui/chat/mt01/R02-SouthEast.webp") bottom right/26px auto no-repeat;
 }
 .chat-message [data-mt01-art="skill"] .mtrol-roll-card__title {
-  font-size:clamp(16px,5.5cqi,24px); line-height:1.25; text-wrap:balance;
+  font:italic 700 clamp(18px,5.8cqi,29px)/1.12 Georgia,serif; color:#edcb91; text-wrap:balance; margin:6px 0;
 }
-@container (max-width: 280px) {
+.chat-message [data-mt01-art="skill"] .mt01-category {
+  display:inline-block; padding:2px 8px; border:1px solid #846584; background:var(--total-bg);
+  font-size:11px; letter-spacing:.04em; border-radius:3px;
+}
+@container (min-width: 455px) {
   .chat-message .mtrol-roll-card[data-mt01-art="skill"] {
-    grid-template-columns:minmax(0,1fr);
-    grid-template-areas:"art" "title" "roll" "result";
-    text-align:center;
+    grid-template-columns:32% minmax(0,1fr);
+    grid-template-areas:"art title" "art roll" "detail detail" "result result";
   }
-  .chat-message [data-mt01-art="skill"] .mt01-portrait { width:58%; justify-self:center }
+  .chat-message [data-mt01-art="skill"] .mtrol-roll-card__breakdown { gap:7px }
 }
+@container (max-width: 370px) {
+  .chat-message [data-mt01] .mt01-final:has(+ .mt01-equation) { flex-basis:100% }
+  .chat-message [data-mt01] .mt01-equation { font-size:14px; gap:4px }
+  .chat-message [data-mt01] .mtrol-roll-card__result { column-gap:6px }
+}
+.chat-message [data-mt01] .mt01-details > .mt01-mixed { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center }
+.chat-message [data-mt01] .mt01-mixed .mt01-step { grid-column:1/-1 }
+.chat-message [data-mt01] .mt01-face { color:var(--gold); font:600 14px var(--body) }

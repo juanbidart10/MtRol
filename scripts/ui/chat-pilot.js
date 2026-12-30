@@ -18,7 +18,115 @@ function label(doc, cls, text) {
   return el;
 }
 
-export function decorateRoll(card, data, modifiers, visibleImage) {
+// La igualdad sólo se imprime si los términos visibles explican exactamente el
+// valor publicado. Esta comprobación nunca escribe en el Roll ni decide su total.
+export function displayEquation(rolls, data) {
+  if (!Number.isFinite(data.total) || data.state === "fumble" || data.received ||
+      data.attributeAdjustments?.length || data.dharma?.used || data.orbBonus || data.orbPassiveBonus) return null;
+  const parts = [];
+  for (const roll of rolls) {
+    let sign = 1;
+    if (!roll.terms?.length) return null;
+    for (const term of roll.terms) {
+      if (term.operator) {
+        if (!["+", "-"].includes(term.operator)) return null;
+        sign = term.operator === "-" ? -1 : 1;
+        continue;
+      }
+      if (term.roll || term.modifiers?.length) return null;
+      if (term.faces && Array.isArray(term.results)) {
+        for (const die of term.results) {
+          if (die.active === false || die.discarded) continue;
+          if (!Number.isFinite(die.result) || die.count != null) return null;
+          parts.push({ die: true, value: sign * die.result });
+        }
+      } else if (Number.isFinite(term.number)) {
+        parts.push({ die: false, value: sign * term.number });
+      } else return null;
+      sign = 1;
+    }
+  }
+  return parts.length >= 2 && parts.length <= 6 &&
+    parts.reduce((n, part) => n + part.value, 0) === data.total ? parts : null;
+}
+
+function installBreakdown(card, data, rolls) {
+  const doc = card.ownerDocument;
+  const dice = card.querySelector(".mtrol-roll-card__dice");
+  const nodes = [...dice.querySelectorAll("[data-mtrol-result-id]")];
+  const total = card.querySelector(".mtrol-roll-card__result");
+  const caption = label(doc, "mt01-final", "Tirada final");
+  total.prepend(caption);
+  if (!nodes.length) { dice.hidden = true; return; }
+
+  const toggle = doc.createElement("button");
+  toggle.type = "button";
+  toggle.className = "mt01-toggle";
+  toggle.setAttribute("aria-expanded", "false");
+  const faces = new Map();
+  const rows = new Map();
+  const details = doc.createElement("section");
+  details.className = "mt01-details";
+  details.hidden = true;
+  details.setAttribute("aria-label", "Desglose de la tirada");
+  for (const node of nodes) {
+    const { mtrolFaces: face, mtrolRollIndex, chainDepth } = node.dataset;
+    faces.set(face, (faces.get(face) ?? 0) + 1);
+    const index = Number(mtrolRollIndex);
+    if (!rows.has(index)) {
+      const row = doc.createElement("div");
+      const name = chainDepth ? "Cadena crítica " + chainDepth : index ? "Tirada " + (index + 1) : "Tirada inicial";
+      row.append(label(doc, "mt01-step", name));
+      rows.set(index, row);
+    }
+    const row = rows.get(index);
+    if (row.lastElementChild.dataset.faces !== face) {
+      const list = doc.createElement("ol");
+      list.className = "dice-rolls mt01-values";
+      list.dataset.faces = face;
+      list.setAttribute("aria-label", "D" + face);
+      row.append(list);
+    }
+    row.lastElementChild.append(node);
+  }
+  if (faces.size > 1) {
+    for (const row of rows.values()) {
+      row.classList.add("mt01-mixed");
+      for (const list of row.querySelectorAll(".mt01-values")) {
+        list.before(label(doc, "mt01-face", "d" + list.dataset.faces));
+      }
+    }
+  }
+  for (const i of [...rows.keys()].sort((a,b) => a-b)) details.append(rows.get(i));
+  toggle.append(label(doc, "mt01-caption", "Dados"));
+  for (const [face, count] of faces) {
+    const tile = label(doc, "mt01-die", (count > 1 ? count : "") + "d" + face);
+    tile.dataset.faces = face;
+    toggle.append(tile);
+  }
+  const hint = label(doc, "mt01-hint", "Ver tirada ▾");
+  toggle.append(hint);
+  toggle.addEventListener("click", event => {
+    event.stopPropagation();
+    details.hidden = !details.hidden;
+    toggle.setAttribute("aria-expanded", String(!details.hidden));
+    hint.textContent = details.hidden ? "Ver tirada ▾" : "Ocultar ▴";
+  });
+  dice.replaceChildren(toggle);
+  total.before(details);
+  const parts = displayEquation(rolls, data);
+  if (parts) {
+    const equation = label(doc, "mt01-equation", "");
+    parts.forEach(({die, value}, index) => {
+      const sign = value < 0 ? "− " : index ? "+ " : "";
+      equation.append(label(doc, die ? "mt01-natural" : "mt01-add", sign + Math.abs(value)));
+    });
+    equation.append(label(doc, "mt01-equals", "="));
+    caption.after(equation);
+  }
+}
+
+export function decorateRoll(card, data, modifiers, visibleImage, rolls) {
   const kind = visualKind(data);
   if (!kind || !card.ownerDocument?.defaultView || card.dataset.mt01) return;
   const doc = card.ownerDocument;
@@ -50,7 +158,7 @@ export function decorateRoll(card, data, modifiers, visibleImage) {
       slot.prepend(label(doc, "mt01-mod", name));
     }
   } else grid.hidden = true;
-  card.querySelector(".mtrol-roll-card__result").prepend(label(doc,"mt01-caption","Total"));
+  installBreakdown(card, data, rolls);
   card.prepend(portrait);
   card.dataset.mt01 = kind;
 }

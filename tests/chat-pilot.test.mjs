@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { enhanceMtrolChatRollCard } from "../scripts/ui/chat-roll-card-renderer.js";
-import { decoratePanel } from "../scripts/ui/chat-pilot.js";
+import { decoratePanel, displayEquation } from "../scripts/ui/chat-pilot.js";
 
 test("MT01 · no inspecciona contenido oculto ni crea arte para mensajes ciegos", () => {
   const root = { nodeType: 1, matches: () => true, querySelector() { assert.fail("lectura privada"); } };
@@ -57,4 +57,21 @@ test("MT01 · arte público de habilidad, sin rutas privadas ni atributos inyect
   for (const path of ["worlds/privado.png", "https://example.org/image.png", prefix + "../oculto.png",
     prefix + 'a" onerror="x.png', undefined]) assert.equal(markup(path), "");
   assert.equal(skillArtMarkup({ type: "personaje", img: prefix + "actor.png" }), "");
+});
+
+test("MT01 · preserva el orden de los críticos y el signo de cada modificador", () => {
+  const rolls = [10, 10, 7].map(result => ({ terms: [{ faces: 10, results: [{ result }] }] }));
+  rolls[2].terms.push({ operator: "-" }, { number: 2 });
+  assert.deepEqual(displayEquation(rolls, { total: 25 }).map(p => p.value), [10, 10, 7, -2]);
+  assert.equal(displayEquation(rolls, { total: 27 }), null);
+});
+
+test("MT01 · evita cuentas engañosas y sumas largas", () => {
+  const die = { faces: 10, results: [{ result: 7 }, { result: 2, discarded: true }] };
+  const rolls = [{ terms: [die, { operator: "+" }, { number: 4 }] }];
+  assert.deepEqual(displayEquation(rolls, { total: 11 }).map(p => p.value), [7, 4]);
+  for (const extra of [{ state: "fumble" }, { dharma: { used: true } }, { attributeAdjustments: [1] }])
+    assert.equal(displayEquation(rolls, { total: 11, ...extra }), null);
+  assert.equal(displayEquation([{ terms: [die, { operator: "*" }, { number: 2 }] }], { total: 14 }), null);
+  assert.equal(displayEquation(Array(7).fill({ terms: [die] }), { total: 49 }), null);
 });
