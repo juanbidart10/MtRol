@@ -55,8 +55,7 @@ function installBreakdown(card, data, rolls) {
   const dice = card.querySelector(".mtrol-roll-card__dice");
   const nodes = [...dice.querySelectorAll("[data-mtrol-result-id]")];
   const total = card.querySelector(".mtrol-roll-card__result");
-  const caption = label(doc, "mt01-final", "Tirada final");
-  total.prepend(caption);
+  total.setAttribute("aria-label", "Resultado");
   if (!nodes.length) { dice.hidden = true; return; }
 
   const toggle = doc.createElement("button");
@@ -119,10 +118,12 @@ function installBreakdown(card, data, rolls) {
     const equation = label(doc, "mt01-equation", "");
     parts.forEach(({die, value}, index) => {
       const sign = value < 0 ? "− " : index ? "+ " : "";
-      equation.append(label(doc, die ? "mt01-natural" : "mt01-add", sign + Math.abs(value)));
+      const term = label(doc, "mt01-term", sign);
+      term.append(label(doc, die ? "mt01-natural" : "mt01-add", String(Math.abs(value))));
+      equation.append(term);
     });
     equation.append(label(doc, "mt01-equals", "="));
-    caption.after(equation);
+    total.prepend(equation);
   }
 }
 

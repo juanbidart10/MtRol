@@ -126,8 +126,9 @@
 .chat-message [data-mt01] .mt01-die {
   display:grid; place-items:center; min-width:44px; min-height:44px; color:#fff; font:600 14px var(--body)
 }
-.chat-message [data-mt01] .mt01-die[data-faces="10"],
-.chat-message [data-mt01] .mt01-values[data-faces="10"] .roll {
+.chat-message [data-mt01] .mt01-natural,
+.chat-message [data-mt01] .mt01-die,
+.chat-message [data-mt01] .mt01-values .roll {
   background:url("../../assets/ui/chat/mt01/R08-d10.webp") center/contain no-repeat;
 }
 .chat-message [data-mt01] .mt01-details { grid-area:detail; min-width:0; padding:0 5px }
@@ -139,10 +140,9 @@
 .chat-message [data-mt01] .mt01-step { color:var(--gold); font:12px var(--face); margin-right:auto }
 .chat-message [data-mt01] .mt01-values { display:flex; flex-wrap:wrap; gap:4px; margin:0; padding:0; list-style:none }
 .chat-message [data-mt01] .mt01-values .roll { display:grid; place-items:center; margin:0; width:36px; height:36px; font:600 15px var(--body); color:#fff }
-.chat-message [data-mt01] .mt01-values:not([data-faces="10"]) .roll { color:#21190f; background:#dfcba8; border-radius:50% }
-.chat-message [data-mt01] .mt01-final { font:700 14px var(--face); color:#ecd3a1; text-align:center }
 .chat-message [data-mt01] .mt01-equation { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; color:#efe5d2; font:600 16px var(--body) }
-.chat-message [data-mt01] .mt01-natural { padding:3px 7px; border:1px solid #827082; border-radius:5px; background:var(--total-bg) }
+.chat-message [data-mt01] .mt01-term { display:inline-flex; align-items:center; gap:4px }
+.chat-message [data-mt01] .mt01-natural { display:grid; place-items:center; min-width:36px; height:36px; color:white }
 .chat-message [data-mt01] .mt01-equals { color:var(--gold) }
 .chat-message .mtrol-roll-card[data-mt01-art="skill"] {
   grid-template-columns:40% minmax(0,1fr);
@@ -174,7 +174,6 @@
   .chat-message [data-mt01-art="skill"] .mtrol-roll-card__breakdown { gap:7px }
 }
 @container (max-width: 370px) {
-  .chat-message [data-mt01] .mt01-final:has(+ .mt01-equation) { flex-basis:100% }
   .chat-message [data-mt01] .mt01-equation { font-size:14px; gap:4px }
   .chat-message [data-mt01] .mtrol-roll-card__result { column-gap:6px }
 }
