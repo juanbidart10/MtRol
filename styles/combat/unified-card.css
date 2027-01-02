@@ -241,6 +241,41 @@
 .chat-message.mtrol-chat-v11 :is(.mtrol-chat-card, .mtrol-trade-chat) :is(p, li, small) { color: inherit; font-family: inherit; overflow-wrap: anywhere; }
 .chat-message.mtrol-chat-v11 :is(.mtrol-chat-card, .mtrol-trade-chat) strong { color: #f6e3b4; }
 .chat-message.mtrol-chat-v11 .mtrol-chat-card.mtrol-chat-pifia :is(h2, p) { color: #ff9384; }
-.chat-message.mtrol-chat-v11 .mtrol-chat-card button { width: 100%; height: auto; min-height: 36px; margin-top: 7px; padding: 7px 10px; font: 700 13.5px/1.2 "MT Serif", Georgia, serif; white-space: normal; }
-.chat-message.mtrol-chat-v11 .mtrol-chat-card button:not([data-action="mtrol-resolved-damage"]) { color: #f1e7d0; background: #2a241c; border: 1px solid #9c8a63; }
-.chat-message.mtrol-chat-v11 .mtrol-chat-card button:disabled { color: #b5ab96; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card :is(.mtrol-recovery, .mtrol-recovery__amount) strong { color: var(--recovery); }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card .mtrol-recovery[data-empty] strong { color: #b9ab8d; }
+.chat-message.mtrol-chat-v11 .mtrol-consumable-card__header { grid-template-columns: 54px minmax(0, 1fr); }
+.chat-message.mtrol-chat-v11 .mtrol-consumable-card__header img { width: 54px; height: 54px; object-fit: cover; border: 1px solid #b98c48; border-radius: 4px; }
+
+/* ---------- Botones: el daño es la acción de la card; cancelar queda en segundo plano ---------- */
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button {
+  position: relative; isolation: isolate; display: flex; align-items: center; justify-content: center; gap: 9px;
+  width: 100%; height: auto; min-height: 38px; margin: 8px 0 0; padding: 8px 18px;
+  color: #ddd0b4; font: 700 13px/1.2 "MT Serif", Georgia, serif; white-space: normal; text-shadow: 0 1px 2px #000;
+  background: #8b7547; border: 0; border-radius: 0; box-shadow: none; animation: none;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%);
+}
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button::before { content: ""; position: absolute; inset: 1px; z-index: -1; clip-path: inherit; background: linear-gradient(#2b2521, #171312); }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button:is(:hover, :focus-visible):not(:disabled) { color: #fff; background: #ebcb87; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button:is(:hover, :focus-visible):not(:disabled)::before { background: linear-gradient(#463a2c, #241d17); }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button:focus-visible { outline: 2px solid #fff; outline-offset: -5px; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button:disabled { color: #b5ab96; background: #5d523d; opacity: 1; cursor: not-allowed; }
+
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"] {
+  min-height: 58px; margin-top: 12px; padding: 10px 26px; color: #ffe9b8; background: none; clip-path: none;
+  font-size: 18px; letter-spacing: .02em; text-shadow: 0 0 10px rgb(255 120 60 / .7), 0 1px 2px #000;
+}
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]::before {
+  inset: 5px 8px; background: radial-gradient(ellipse at 50% 0, #d2452c, transparent 72%), linear-gradient(#8c2118, #3c0b0a);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+}
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border: 29px solid transparent; border-width: 29px 21px;
+  border-image: url("../../assets/ui/chat/cards-v11/franja-total.webp") 50% 90 / 29px 21px stretch;
+}
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]:is(:hover, :focus-visible):not(:disabled) { color: #fff; background: none; box-shadow: none; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]:is(:hover, :focus-visible):not(:disabled)::before { background: radial-gradient(ellipse at 50% 0, #ff6a3f, transparent 74%), linear-gradient(#b02c1d, #5a120e); }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]:active:not(:disabled) { transform: translateY(1px); }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]:disabled { color: #b5ab96; font-size: 14px; text-shadow: none; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]:disabled::before { background: #1f1b1a; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button[data-action="mtrol-resolved-damage"]:disabled::after { filter: grayscale(.8) brightness(.6); }

@@ -5,6 +5,7 @@ import {
 } from "./chat-roll-card-renderer.js";
 import { buildMtrolCardMetadata } from "./chat-card-assets.js";
 import { isMtrolDestinyCardContent } from "./destiny-chat-card.js";
+import { addRecoveryBar } from "./recovery-block.js";
 import { buildUnifiedCardModel } from "./unified-roll-card-model.js";
 
 export const CHAT_CARD_DESIGN_SETTING = "chatCardDesign";
@@ -168,8 +169,9 @@ function keepsOwnContent(message, content) {
   return String(type).startsWith("opposition-") || Boolean(content.querySelector?.("button"));
 }
 
-function dressTextCard(root, content) {
+function dressTextCard(root, content, documentRef) {
   if (!TEXT_CARD_SELECTORS.some(selector => content.querySelector?.(selector))) return false;
+  addRecoveryBar(content, documentRef);
   markPremiumMessage(root);
   root.classList?.add("mtrol-chat-v11");
   return true;
@@ -181,11 +183,11 @@ export function enhanceUnifiedChatCard(message, html, { documentRef = globalThis
   if (!root || !content || !documentRef) return false;
   if (isMtrolDestinyCardContent(content)) { markPremiumMessage(root); return false; }
   if (content.querySelector?.(".mtrol-ucard")) return false;
-  if (keepsOwnContent(message, content)) return dressTextCard(root, content);
+  if (keepsOwnContent(message, content)) return dressTextCard(root, content, documentRef);
 
   const rolls = getMessageRolls(message);
   const stored = getStoredMetadata(message);
-  if (!stored && (!rolls.length || !isMtrolMessageContent(content))) return dressTextCard(root, content);
+  if (!stored && (!rolls.length || !isMtrolMessageContent(content))) return dressTextCard(root, content, documentRef);
 
   const metadata = stored ? buildMtrolCardMetadata(stored, rolls) : inferHistoricalMetadata(content, rolls);
   // Daño e iniciativa arman sus dados en dos tandas y las dos numeran desde cero: ahí vale el orden.

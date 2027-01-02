@@ -140,6 +140,12 @@ async function created(act, { min = 1, settle = 900, ms = 15000 } = {}) {
   if (list.length < min) throw new Error(`Sin mensaje nuevo: ${JSON.stringify(answer)} ${JSON.stringify(await each(() => __notes.slice(-3)))}`);
   return list;
 }
+// Un crítico o una pifia pueden sumar además la carta de Dharma o de Karma: acá interesa el mensaje de la tirada.
+const createdRoll = async (act, options) => {
+  const list = await created(act, options), rolls = await gm(list => list.filter(id => game.messages.get(id).flags.mtrol?.rollCard), list);
+  if (rolls.length !== 1) throw new Error(`Se esperaba una sola tirada nueva y hubo ${rolls.length} en ${list.length} mensajes`);
+  return rolls[0];
+};
 const looks = async id => { await until(async () => every(await each(id => look(id), id), v => v.shown === false || v.loaded !== false), 6000); return each(id => look(id), id); };
 const shot = async (who, id, name, { open = false } = {}) => {
   const { page } = T[who], li = page.locator(`#chat [data-message-id="${id}"]`).first();
@@ -258,6 +264,8 @@ try {
       skill("Filo arcano", `${art}orbe-aumentado.png`, { ...opposed, actionDomain: "MAGICAL", damageType: "physical", formula: "1d4 + 50", damageFormula: "1d12 + @atributos.fuerza + @atributos.inteligencia" }),
       skill("Golpe parejo", `${art}cadenas-infernales.png`, { ...opposed, actionDomain: "PHYSICAL", damageType: "physical", formula: "1d4 + 10", damageFormula: "1d6 + 1" }),
       { name: "Poción menor", type: "objeto", img: "icons/consumables/potions/bottle-round-corked-red.webp", system: { tipoObjeto: "consumible", cantidad: 3, consumible: { operacion: "restore", recurso: "hp", valor: 15 } } },
+      { name: "Elixir de maná", type: "objeto", img: "icons/consumables/potions/bottle-round-corked-blue.webp", system: { tipoObjeto: "consumible", cantidad: 3, consumible: { operacion: "restore", recurso: "mp", valor: 25 } } },
+      skill("Meditar", `${art}Meditacion.jpg`, { ...base, effect: "mpRecovery", formula: "1d10 + 10", executionModes: [{ modeId: "RECOVER_MP", label: "Recuperar MP", strategy: "recover-mp" }] }),
       { name: "Escudo viejo", type: "objeto", img: "icons/svg/shield.svg", system: { tipoObjeto: "escudo", cantidad: 1 } }
     ]);
     const react = (extra, formula) => ({ ...opposed, actionDomain: "PHYSICAL", damageType: null, effect: "none", ejecutaDanio: false, resolutionResult: "defense", actionType: "defense", formula, ...extra });
@@ -295,7 +303,7 @@ try {
   });
   await block("imágenes ausentes, rotas y externas", async () => {
     for (const [name, label] of [["Sin imagen", "sin imagen"], ["Imagen rota", "rota"], ["Imagen externa", "de otro sitio"]]) {
-      const [id] = await created(() => use("Jug-1", ids.ana, name), { ms: 25000, settle: 1200 });
+      const id = await createdRoll(() => use("Jug-1", ids.ana, name), { ms: 25000, settle: 1200 });
       await until(async () => every(await each(id => look(id), id), v => v.portrait === "emblem"), 5000);
       const fumble = (await gm(id => game.messages.get(id).flags.mtrol?.rollCard?.state, id)) === "fumble";
       await verify(`imagen ${label}: aparece el emblema y la tarjeta sigue entera`, id, (v, t, seen) => every(seen, s => s.portrait === "emblem" && !s.image && s.emblem), { equation: !fumble });
@@ -304,14 +312,34 @@ try {
     await closeAll();
   });
   await block("atributo, iniciativa, consumible, estado, día", async () => {
-    const [attr] = await created(() => rollAttribute("Jug-1", ids.ana, "percepcion"), { ms: 25000 });
+    const attr = await createdRoll(() => rollAttribute("Jug-1", ids.ana, "percepcion"), { ms: 25000 });
     const fumble = (await gm(id => game.messages.get(id).flags.mtrol?.rollCard?.state, attr)) === "fumble";
-    await verify("atributo Percepción", attr, v => v.emblem === "atributo" && v.chips.includes("Atributo") || v.state !== "normal", { equation: !fumble });
+    await verify("atributo Percepción", attr, v => v.emblem === "atributo" && v.chips.includes("Atributo") && v.bonuses.join() === "Percepción +3" || v.state !== "normal", { equation: !fumble });
     await shot("Jug-1", attr, "atributo", { open: true });
     // El mismo controlador que usa el botón del inventario.
-    const [potion] = await created(() => T["Jug-1"].ev(id => { const a = game.actors.get(id), button = document.createElement("button"); button.dataset.itemId = a.items.getName("Poción menor").id; return a.sheet._onUseConsumable({ preventDefault() {}, currentTarget: button }); }, ids.ana));
+    const drink = async name => (await created(() => T["Jug-1"].ev(({ id, name }) => { const a = game.actors.get(id), button = document.createElement("button"); button.dataset.itemId = a.items.getName(name).id; return a.sheet._onUseConsumable({ preventDefault() {}, currentTarget: button }); }, { id: ids.ana, name })))[0];
+    const vital = (key, value) => gm(({ id, key, value }) => { const a = game.actors.get(id); return value === undefined ? a.system.vitales[key].value : a.update({ [`system.vitales.${key}.value`]: value }).then(() => value); }, { id: ids.ana, key, value });
+    const recovery = id => each(id => { const b = document.querySelector(`#chat [data-message-id="${id}"] .mtrol-recovery`), strong = b?.querySelector("strong"); return b ? { ...b.dataset, text: strong.textContent, color: getComputedStyle(strong).color, size: parseFloat(getComputedStyle(strong).fontSize), bar: b.querySelectorAll(".mtrol-recovery__bar").length, barStyle: b.querySelector(".mtrol-recovery__bar")?.getAttribute("style") } : null; }, id);
+    const COLORS = { hp: "rgb(123, 224, 138)", mp: "rgb(121, 196, 255)" };
+    const recovers = async (name, id, key, before) => {
+      const after = await vital(key), seen = await recovery(id);
+      check(name, after > before && every(seen, v => v?.resource === key && Number(v.before) === before && Number(v.after) === after && v.text === `+${after - before} ${key.toUpperCase()}` && v.color === COLORS[key] && v.size >= 28 && v.bar === 1), { before, after, seen: seen["Jug-1"] });
+    };
+    await vital("hp", 200); await vital("mp", 100);
+    const potion = await drink("Poción menor");
     const dressed = async (name, id, pattern) => { const seen = await looks(id); check(name, every(seen, v => v.v11 && !v.cards && !v.cut.length && pattern.test(v.text)), { texto: seen["Jug-1"].text, cortes: seen["Jug-1"].cut }); await shot("Jug-1", id, name.split(" ")[0]); };
     await dressed("consumible con el vestido nuevo", potion, /Poción menor/);
+    await recovers("consumible de HP: cantidad destacada en verde, igual a lo que subió", potion, "hp", 200);
+    const mana = await drink("Elixir de maná");
+    await dressed("maná: consumible de MP con el vestido nuevo", mana, /Elixir de maná/);
+    await recovers("consumible de MP: cantidad destacada en azul, igual a lo que subió", mana, "mp", 100);
+    await fixFaces([[6, 10]]);
+    const meditated = await created(() => use("Jug-1", ids.ana, "Meditar"), { min: 2, ms: 25000, settle: 1500 });
+    await fixFaces(null);
+    const meditation = await gm(list => list.find(id => game.messages.get(id).content.includes("Meditar exitoso")), meditated);
+    await dressed("meditar con el vestido nuevo", meditation, /Meditar exitoso/);
+    await recovers("meditar: MP recuperado en azul, igual a lo que subió después del costo", meditation, "mp", Number((await recovery(meditation))["GM-1"]?.before));
+    await vital("hp", 300); await vital("mp", 200);
     const [state] = await created(() => gm(async id => { const r = await game.mtrol.states.applyState?.(game.actors.get(id), "poison").catch(e => e.message); return String(r?.reasonCode ?? r); }, ids.beto), { ms: 6000 }).catch(error => { check("estado", false, error.message); return []; });
     if (state) await dressed("estado con el vestido nuevo", state, /./);
     const [broken] = await created(() => gm(() => ChatMessage.create({ content: '<div class="mtrol-chat-card"><p><strong>Escudo viejo</strong> se rompe y queda destruido.</p><p>destruido</p></div>' }).then(() => "ok")));
@@ -360,7 +388,7 @@ try {
       const cards = await gm(old => game.messages.contents.filter(m => !old.includes(m.id) && m.flags.mtrol?.rollCard).map(m => ({ id: m.id, title: m.flags.mtrol.rollCard.title, family: m.flags.mtrol.rollCard.family, state: m.flags.mtrol.rollCard.state, total: m.flags.mtrol.rollCard.total })), before);
       const damage = cards.at(-1);
       if (!damage) { check(`daño de «${attack}»`, false, { pressed, end: end?.damage?.status, cards }); continue; }
-      const { seen: dmg } = await verify(`daño de «${attack}»: imagen de la habilidad y total del motor`, damage.id, (v, t, s) => every(s, x => x.portrait === "image" && x.loaded) && v.rows.includes("Localización") && !v.rows.includes("Tirada 2") && v.chips[0] === "Daño localizado" && Number(t.flags.total) === Number(end?.damage?.total ?? t.flags.total), { equation: damage.state !== "fumble" });
+      const { seen: dmg } = await verify(`daño de «${attack}»: imagen de la habilidad y total del motor`, damage.id, (v, t, s) => every(s, x => x.portrait === "image" && x.loaded) && v.rows.includes("Localización") && !v.rows.includes("Tirada 2") && (damage.state === "fumble" ? v.chips.join() === "Daño,Pifia" && v.total === "0" : v.chips[0] === "Daño localizado") && Number(t.flags.total) === Number(end?.damage?.total ?? t.flags.total), { equation: damage.state !== "fumble" });
       check(`daño de «${attack}»: la vida bajó lo que dice el motor; el detalle recibido sólo lo ven GM y dueño`, (damage.state === "fumble" || hp0 - hp1 > 0) && dmg["GM-1"].rows.includes("Daño en el objetivo") === dmg["Jug-2"].rows.includes("Daño en el objetivo") && !dmg["Jug-1"].rows.includes("Daño en el objetivo"), { hp0, hp1, total: damage.total, filas: dmg["GM-1"].rows, atacante: dmg["Jug-1"].rows });
       keep.damage = damage.id;
       await shot("Jug-1", damage.id, `danio-${attack.split(" ")[0].toLowerCase()}-jugador`, { open: true });
@@ -374,7 +402,7 @@ try {
     await fixFaces(null);
     const seen = await looks(o.message);
     check("contraataque: el botón de daño lo tiene quien defendió", seen["Jug-2"].buttons.includes("LANZAR DAÑO"), Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.buttons])));
-    const [id] = (await created(() => clickChat("Jug-2", "mtrol-resolved-damage", o.id), { ms: 20000, settle: 1500 })).slice(-1);
+    const id = await createdRoll(() => clickChat("Jug-2", "mtrol-resolved-damage", o.id), { ms: 20000, settle: 1500 });
     const state = await gm(id => game.messages.get(id).flags.mtrol?.rollCard?.state, id);
     await verify("daño del contraataque con la imagen de la respuesta", id, (v, t, s) => every(s, x => x.portrait === "image" && /farol-del-eter/.test(x.image)), { equation: state !== "fumble" });
     await closeAll();
@@ -395,9 +423,8 @@ try {
   // ---------- Casos raros con caras fijas ----------
   const forced = async (name, faces, formula, card, extra, options) => {
     await fixFaces(faces);
-    const list = await created(() => T["Jug-1"].ev(async ({ ana, formula, card }) => { const a = game.actors.get(ana); const item = a.items.getName(card.title); await game.mtrol.roll(formula, a, card.title, { ...card, item, competenciaUuid: item?.uuid, icon: item?.img }); return "ok"; }, { ana: ids.ana, formula, card }), { ms: 30000, settle: 1200 });
+    const id = await createdRoll(() => T["Jug-1"].ev(async ({ ana, formula, card }) => { const a = game.actors.get(ana); const item = a.items.getName(card.title); await game.mtrol.roll(formula, a, card.title, { ...card, item, competenciaUuid: item?.uuid, icon: item?.img }); return "ok"; }, { ana: ids.ana, formula, card }), { ms: 30000, settle: 1200 });
     await fixFaces(null);
-    const id = list.at(-1);
     await verify(name, id, extra, options);
     return id;
   };

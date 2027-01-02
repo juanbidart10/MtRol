@@ -249,6 +249,7 @@ import {
 
 import { adjustCompetenceLevel } from "../../progression/competence-level-service.js";
 import { logger } from "../../utils/logger.js";
+import { buildRecoveryBlock } from "../../ui/recovery-block.js";
 
 export {
   buildInternalItemDragData,
@@ -2805,7 +2806,11 @@ export class PersonajeSheet extends ActorSheet {
       speaker: ChatMessage.getSpeaker({ actor }),
       content: `
         <div class="mtrol-chat-card mtrol-chat-success">
-          <h2>${mensaje}</h2>
+          <h2>Meditar exitoso</h2>
+          ${buildRecoveryBlock({
+            resource: "mp", restored: mpRecuperado, max: mpMax,
+            before: restauracionAplicada?.mpAnterior, after: restauracionAplicada?.mpNuevo
+          })}
           <p>Restauraci&oacute;n calculada: ${restauracion} MP.</p>
         </div>
       `

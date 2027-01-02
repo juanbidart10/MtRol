@@ -1,3 +1,5 @@
+import { buildRecoveryBlock } from "./recovery-block.js";
+
 function escapeHTML(value) {
   if (globalThis.foundry?.utils?.escapeHTML) {
     return foundry.utils.escapeHTML(String(value ?? ""));
@@ -25,11 +27,9 @@ export function buildConsumableChatCardContent(result = {}) {
         <img src="${escapeHTML(result.itemImg)}" alt="${escapeHTML(result.itemName)}">
         <h2>${escapeHTML(result.actorName)} utiliza ${escapeHTML(result.itemName)}</h2>
       </header>
-      <p class="mtrol-consumable-card__resource"><strong>${label}</strong></p>
-      <p>${escapeHTML(result.before)} / ${escapeHTML(result.max)} → ${escapeHTML(result.after)} / ${escapeHTML(result.max)}</p>
+      ${buildRecoveryBlock({ ...result, caption: "Restauración efectiva" })}
       ${fullMessage}
       <p>Potencia: <strong>+${escapeHTML(result.amount)} ${label}</strong></p>
-      <p>Restauración efectiva: <strong>+${escapeHTML(result.restored)} ${label}</strong></p>
       ${overflowMessage}
       <p>Unidades restantes: <strong>${escapeHTML(result.remainingQuantity)}</strong></p>
     </div>

@@ -347,3 +347,44 @@ test("el D8 usa el octaedro de Foundry mientras el recurso entregado dibuje un D
   assert.match(d8.attrs.style, /icons\/svg\/d8-grey\.svg/);
   assert.equal(d10.attrs.style, undefined);
 });
+
+/* ---------- Recuperación de HP y MP ---------- */
+const { buildRecoveryBlock, addRecoveryBar } = await import("../scripts/ui/recovery-block.js");
+
+test("el bloque de recuperación dice recurso, cantidad y valores, y no inventa lo que falta", () => {
+  const mp = buildRecoveryBlock({ resource: "mp", restored: 12, before: 24, after: 36, max: 50 });
+  assert.match(mp, /data-resource="mp" data-before="24" data-after="36" data-max="50"/);
+  assert.match(mp, /<strong>\+12 MP<\/strong>/);
+  assert.match(mp, /24 \/ 50 → 36 \/ 50/);
+  const unknown = buildRecoveryBlock({ resource: "hp", restored: 5, max: 50 });
+  assert.match(unknown, /\+5 HP/);
+  assert.doesNotMatch(unknown, /data-before|NaN|undefined|→/);
+  assert.match(buildRecoveryBlock({ resource: "hp", restored: 0 }), /data-empty="true"/);
+  assert.doesNotMatch(buildRecoveryBlock({ resource: "<b>", restored: "<i>", before: "<u>", after: 1, max: 2 }), /<b>|<i>|<u>/);
+});
+
+test("la barra de recuperación se dibuja una sola vez y sólo con números válidos", () => {
+  const block = Object.assign(el("div", "mtrol-recovery"), { dataset: { before: "24", after: "36", max: "50" } });
+  const empty = el("div", "mtrol-recovery");
+  const { content } = render({ id: "r", rolls: [], flags: {} }, [], block, empty);
+  addRecoveryBar(content, documentRef);
+  const bars = content.querySelectorAll(".mtrol-recovery__bar");
+  assert.equal(bars.length, 1);
+  assert.equal(bars[0].attrs.style, "--from: 48.0%; --to: 72.0%");
+});
+
+test("azul para MP; los botones de daño conservan acción y texto", async () => {
+  const css = await read("styles/combat/consumable-card.css");
+  assert.match(css, /\[data-resource="mp"\] \{ --recovery: #79c4ff/);
+  const button = Object.assign(text("button", "", "LANZAR DAÑO"), { dataset: { action: "mtrol-resolved-damage", pendingActionId: "p" } });
+  const { html, content } = render({ id: "o", rolls: [], flags: { mtrol: { presentationType: "opposition-resolution" } } }, [], button);
+  assert.ok(html.classList.contains("mtrol-chat-v11"));
+  assert.equal(content.querySelector("button"), button);
+  assert.deepEqual([button.textContent, button.dataset.action, button.dataset.pendingActionId], ["LANZAR DAÑO", "mtrol-resolved-damage", "p"]);
+});
+
+test("la tirada de atributo nombra su valor con el atributo; un ataque sin referencias sigue diciendo «Modificador»", () => {
+  const rolls = [roll(13, die(10, 10), op("+"), num(3))];
+  assert.equal(build({ family: "check", categoryLabel: "Atributo", title: "Percepción", total: 13 }, rolls).bonuses[0].label, "Percepción");
+  assert.equal(build({ family: "attack", title: "Tajo", total: 13 }, rolls).bonuses[0].label, "Modificador");
+});

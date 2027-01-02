@@ -1,4 +1,7 @@
 // Mensajes de ejemplo con la misma forma que guarda el sistema (rolls, flags.mtrol.rollCard y contenido).
+import { buildConsumableChatCardContent } from "../../../scripts/ui/consumable-chat-card.js";
+import { buildRecoveryBlock } from "../../../scripts/ui/recovery-block.js";
+
 const die = (faces, ...values) => ({ faces, results: values.map(result => ({ result, active: true })) });
 const op = operator => ({ operator });
 const num = (number, flavor) => ({ number, options: flavor ? { flavor } : {} });
@@ -7,6 +10,8 @@ const dados = rolls => rolls.map(([flavor], i) => `<div class="mtrol-roll-block"
 const carta = (id, rollCard, rolls, extra = {}) => ({ id, rolls: rolls.map(([, r]) => r), flags: { mtrol: { rollCard } }, content: `<div class="mtrol-chat-card">${dados(rolls)}</div>`, ...extra });
 const img = name => `systems/mtrol/assets/skills/banners/${name}`;
 const source = name => ({ itemUuid: "Actor.a.Item.b", img: img(name) });
+
+const consumible = (id, result) => ({ id, rolls: [], flags: {}, content: buildConsumableChatCardContent({ actorName: "Lerathiel", itemImg: img("Meditacion.jpg"), ...result }) });
 
 export const MESSAGES = [
   carta("Hechizo", { family: "spell", title: "Gravitas Absolutem", formula: "1d10 + 4 + 2 + 1", total: 14, source: source("explosion-primordial.png"),
@@ -31,7 +36,12 @@ export const MESSAGES = [
   carta("Sin dados", { family: "damage", title: "Daño aplicado", categoryLabel: "Daño autorizado", formula: "12", total: 12 }, []),
   { id: "Histórico", rolls: [roll(11, die(10, 7), op("+"), num(4))], flags: {}, content: `<div class="mtrol-chat-card"><h2>⚔️ Fuego fatuo | MAGIA</h2>${dados([["Tirada"]])}</div>` },
   { id: "Oposición", rolls: [roll(4, die(10, 4))], flags: { mtrol: { presentationType: "opposition-resolution" } }, content: `<div class="mtrol-chat-card"><h2>OPOSICIÓN · Esperando lanzamiento de daño</h2><p><strong>Lerathiel — Tajo</strong><br>Resultado: 24</p><p>Empate · 1d10: 4. Ganador: Lerathiel.</p><p>Ahora: Lerathiel debe lanzar daño contra Orco.</p><button type="button" data-action="mtrol-resolved-damage">LANZAR DAÑO</button><button type="button" data-action="mtrol-cancel-damage">CANCELAR DAÑO</button></div>` },
-  { id: "Consumible", rolls: [], flags: {}, content: `<div class="mtrol-chat-card mtrol-consumable-card"><header class="mtrol-consumable-card__header"><img src="${img("Meditacion.jpg")}" alt=""><h2>Lerathiel utiliza Poción menor</h2></header><p class="mtrol-consumable-card__resource"><strong>HP</strong></p><p>20 / 60 → 35 / 60</p><p>Potencia: <strong>+15 HP</strong></p></div>` },
+  { id: "Daño en otro combate", rolls: [], flags: {}, content: `<div class="mtrol-chat-card"><h2>OPOSICIÓN · Esperando lanzamiento de daño</h2><button type="button" data-action="mtrol-resolved-damage" disabled>VOLVÉ A SU COMBATE PARA LANZAR DAÑO</button><button type="button" data-action="mtrol-cancel-damage">CERRAR DAÑO (GM)</button></div>` },
+  consumible("Consumible", { itemName: "Poción menor", resource: "hp", before: 20, after: 35, max: 60, amount: 15, restored: 15, remainingQuantity: 2 }),
+  consumible("Consumible de MP", { itemName: "Elixir de maná", resource: "mp", before: 30, after: 50, max: 50, amount: 25, restored: 20, overflow: 5, remainingQuantity: 1 }),
+  consumible("Consumible sin efecto", { itemName: "Poción menor", resource: "hp", before: 60, after: 60, max: 60, amount: 15, restored: 0, overflow: 15, remainingQuantity: 2 }),
+  { id: "Consumible anterior", rolls: [], flags: {}, content: `<div class="mtrol-chat-card mtrol-consumable-card"><header class="mtrol-consumable-card__header"><img src="${img("Meditacion.jpg")}" alt=""><h2>Lerathiel utiliza Poción menor</h2></header><p class="mtrol-consumable-card__resource"><strong>HP</strong></p><p>20 / 60 → 35 / 60</p><p>Potencia: <strong>+15 HP</strong></p></div>` },
+  { id: "Meditar", rolls: [], flags: {}, content: `<div class="mtrol-chat-card mtrol-chat-success"><h2>Meditar exitoso</h2>${buildRecoveryBlock({ resource: "mp", restored: 12, before: 24, after: 36, max: 50 })}<p>Restauración calculada: 12 MP.</p></div>` },
   { id: "Estado", rolls: [], flags: {}, content: `<div class="mtrol-chat-card"><h2>Estado aplicado</h2><p><strong>Orco</strong> recibe <strong>Envenenado</strong>.</p></div>` },
   { id: "Comercio", rolls: [], flags: {}, content: `<div class="mtrol-trade-chat"><strong>Intercambio completado</strong><p>Lerathiel y Orco</p></div>` }
 ];

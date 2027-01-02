@@ -134,10 +134,11 @@ export function buildEquation({ metadata, rolls, groups, modifiers, adjustments 
 
 export function buildUnifiedCardModel(message, metadata, rolls, flavors = []) {
   const groups = buildRollGroups(rolls, flavors, metadata);
-  const modifiers = nameModifiers(
-    rolls.flatMap((roll, index) => groups[index].role === "main" ? getMtrolRollModifiers(roll) : []),
-    metadata.modifierSources
-  );
+  const numbers = rolls.flatMap((roll, index) => groups[index].role === "main" ? getMtrolRollModifiers(roll) : []);
+  // La tirada de atributo es «1d10 + valor»: el primer número suelto es el atributo que da nombre a la tarjeta.
+  const attribute = fold(metadata.category) === "atributo" && !metadata.modifierSources?.length && numbers[0]
+    ? [{ label: metadata.title, value: numbers[0].value }] : metadata.modifierSources;
+  const modifiers = nameModifiers(numbers, attribute);
   const adjustments = [
     ...getAttributeAdjustmentModifiers(metadata).map((entry, index) => ({
       label: `Pasiva de ${metadata.attributeAdjustments[index].attribute}`, value: entry.value, detail: describeModifier(entry)
