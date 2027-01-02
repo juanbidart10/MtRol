@@ -40,7 +40,7 @@ DELTA:
 - tests/destiny-reveal.test.mjs: RED 67bacdc → GREEN en el commit siguiente
 - tools/qa/destiny-reveal/run.mjs: los cuatro clientes esperan la misma carta; suma un jugador sin permiso que mira otra escena
 TESTS: `npm test` 3782/3781/0/1; focalizados 14/14
-FOUNDRY: pendiente
+FOUNDRY: 14.365, 2 GM + 2 jugadores, 22/22 @ 5943867 (después sólo documentación), 166 s; evidencia en C:\FoundryRuntime\QA\evidencia\destiny-reveal-todos
 ```
 Pedido de Juan: la carta debe verse en todos los usuarios. Foundry ya entrega `updateActor` a cada cliente, tenga o no permiso sobre el Actor, así que no hace falta un mensaje nuevo. No cambian permisos, reglas, valores ni el aviso del chat. Efecto a tener en cuenta: el nombre de un enemigo que saca carta aparece en grande para todos; el chat público ya lo mostraba en las tiradas. Las tablas de Foundry de abajo son de R1.
 
