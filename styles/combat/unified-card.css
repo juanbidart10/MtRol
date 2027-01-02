@@ -1,0 +1,246 @@
+/* Tarjeta unificada del chat (v11). Arte en assets/ui/chat/cards-v11, generado por tools/visual/chat-cards/derivar.py.
+   Todo cuelga de .mtrol-ucard o de .mtrol-chat-v11: no cambia los mensajes de Foundry ni las cartas anteriores. */
+
+.chat-message.mtrol-chat-v11 .message-content { container: mtrol-ucard / inline-size; display: block; padding: 0; overflow: visible; }
+
+.chat-message .mtrol-ucard {
+  --card-accent: #d6a11d;
+  --card-glow: rgb(214 161 29 / .28);
+  --card-gold: #ebcb87;
+  --card-ink: #efe7d6;
+  --card-dim: #b9ab8d;
+  --frame-panel: url("../../assets/ui/chat/cards-v11/marco-panel.webp");
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  color: var(--card-ink);
+  font: 400 13px/1.25 "MT Serif", Georgia, serif;
+  text-align: left;
+  text-shadow: none;
+  background: #0b0a0a url("../../assets/ui/chat/cards-v11/fondo-marmol.webp") center / 560px;
+  border-radius: 4px;
+}
+
+.chat-message .mtrol-ucard[data-family="spell"] { --card-accent: #c98cf0; --card-glow: rgb(160 84 220 / .34); }
+.chat-message .mtrol-ucard[data-family="damagePhysical"] { --card-accent: #ee7a64; --card-glow: rgb(210 70 50 / .32); }
+.chat-message .mtrol-ucard[data-family="defense"] { --card-accent: #7fc9ea; --card-glow: rgb(70 150 200 / .32); }
+.chat-message .mtrol-ucard[data-state="critical"] { --card-accent: #ffd66e; --card-glow: rgb(255 200 80 / .36); }
+.chat-message .mtrol-ucard[data-state="fumble"] { --card-accent: #ef6a58; --card-glow: rgb(190 40 30 / .36); }
+
+.chat-message .mtrol-ucard :where(h2, h3, p, ol, ul, li, dl, dt, dd, img, section, header, details, output, strong) {
+  margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit;
+  letter-spacing: 0; text-align: inherit; text-shadow: none; text-transform: none; list-style: none;
+}
+.chat-message .mtrol-ucard :where(*, *::before, *::after) { box-sizing: border-box; }
+
+/* ---------- Disposición: angosta (barra del chat) y ancha (ventana separada) ---------- */
+.chat-message .mtrol-ucard {
+  display: grid;
+  grid-template: "portrait header" auto "panels panels" auto "strip strip" auto "details details" auto / 92px minmax(0, 1fr);
+  gap: 7px 10px;
+  padding: 7px;
+}
+.chat-message .mtrol-ucard__portrait { grid-area: portrait; }
+.chat-message .mtrol-ucard__header { grid-area: header; align-self: center; min-width: 0; }
+.chat-message .mtrol-ucard__panels { grid-area: panels; display: grid; grid-template-columns: minmax(84px, 37%) auto minmax(0, 1fr); align-items: stretch; gap: 3px; }
+.chat-message .mtrol-ucard__strip { grid-area: strip; }
+.chat-message .mtrol-ucard__details { grid-area: details; }
+
+/* ---------- Imagen de la habilidad ---------- */
+.chat-message .mtrol-ucard__portrait {
+  position: relative;
+  min-height: 112px;
+  background: #0b0a0a url("../../assets/ui/chat/cards-v11/fondo-marmol.webp") 30% 20% / 300px;
+}
+.chat-message .mtrol-ucard__portrait::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  border: 17px solid transparent;
+  border-image: url("../../assets/ui/chat/cards-v11/marco-retrato.webp") 76 / 17px stretch;
+}
+.chat-message .mtrol-ucard__image {
+  position: absolute; inset: 5px; display: block; width: calc(100% - 10px); height: calc(100% - 10px);
+  max-width: none; object-fit: cover; object-position: center; border-radius: 3px;
+}
+.chat-message .mtrol-ucard__medal {
+  position: absolute; z-index: 1; top: -6px; left: -6px; width: 38px; height: 46px; display: grid; justify-items: center;
+}
+.chat-message .mtrol-ucard__medal::before { content: ""; position: absolute; top: 3px; left: 5px; width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--card-accent) 34%, #0c0a0c), #0c0a0c 78%); }
+.chat-message .mtrol-ucard__medal::after { content: ""; position: absolute; inset: -2px -4px; background: url("../../assets/ui/chat/cards-v11/medallon.webp") center / contain no-repeat; }
+.chat-message .mtrol-ucard__emblem {
+  display: block; background: var(--card-accent);
+  -webkit-mask: var(--emblem) center / contain no-repeat; mask: var(--emblem) center / contain no-repeat;
+}
+.chat-message .mtrol-ucard__medal .mtrol-ucard__emblem { position: relative; width: 17px; height: 17px; margin-top: 8px; }
+.chat-message .mtrol-ucard__portrait > .mtrol-ucard__emblem { position: absolute; inset: 24%; }
+.chat-message .mtrol-ucard__emblem[data-emblem="ataque"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-ataque.webp"); }
+.chat-message .mtrol-ucard__emblem[data-emblem="atributo"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-atributo.webp"); }
+.chat-message .mtrol-ucard__emblem[data-emblem="critico"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-critico.webp"); }
+.chat-message .mtrol-ucard__emblem[data-emblem="dano"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-dano.webp"); }
+.chat-message .mtrol-ucard__emblem[data-emblem="defensa"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-defensa.webp"); }
+.chat-message .mtrol-ucard__emblem[data-emblem="iniciativa"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-iniciativa.webp"); }
+.chat-message .mtrol-ucard__emblem[data-emblem="magia"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-magia.webp"); }
+.chat-message .mtrol-ucard__emblem[data-emblem="pifia"] { --emblem: url("../../assets/ui/chat/cards-v11/emblema-pifia.webp"); }
+
+/* ---------- Nombre y tipo ---------- */
+.chat-message .mtrol-ucard__overline { color: var(--card-dim); font-size: 12px; }
+.chat-message .mtrol-ucard__title {
+  padding: 2px 0 5px; border-bottom: 1px solid rgb(185 140 72 / .5);
+  color: var(--card-gold); font-size: 19px; font-style: italic; font-weight: 700; line-height: 1.08;
+  overflow-wrap: anywhere; text-wrap: balance;
+}
+.chat-message .mtrol-ucard__chips { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; }
+.chat-message .mtrol-ucard__chip {
+  padding: 2px 11px; color: color-mix(in srgb, var(--card-accent) 72%, #fff); font-size: 12px; line-height: 1.3;
+  background: color-mix(in srgb, var(--card-accent) 46%, transparent);
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%);
+  position: relative; isolation: isolate;
+}
+.chat-message .mtrol-ucard__chip::before { content: ""; position: absolute; inset: 1px; z-index: -1; clip-path: inherit; background: color-mix(in srgb, var(--card-accent) 16%, #0d0b0d); }
+
+/* ---------- Dados y bonificadores ---------- */
+.chat-message .mtrol-ucard__panel {
+  position: relative; min-width: 0; padding: 7px 10px 9px;
+  background: rgb(8 7 8 / .72);
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 15px), 0 15px);
+}
+.chat-message .mtrol-ucard__panel::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border: 11px solid transparent;
+  border-width: 16px 11px;
+  border-image: var(--frame-panel) 76 52 / 16px 11px stretch;
+}
+.chat-message .mtrol-ucard__panel-title { padding-bottom: 3px; color: var(--card-gold); font-size: 13px; font-weight: 700; text-align: center; border-bottom: 1px solid rgb(185 140 72 / .34); }
+.chat-message .mtrol-ucard__plus { align-self: center; color: var(--card-gold); font-size: 21px; font-weight: 700; line-height: 1; }
+.chat-message .mtrol-ucard__empty { padding: 12px 0 8px; color: var(--card-dim); font-size: 12px; text-align: center; }
+.chat-message .mtrol-ucard__dice { display: flex; flex-direction: column; }
+.chat-message .mtrol-ucard__dice-list { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; padding: 4px 0 1px; }
+.chat-message .mtrol-ucard__dice-names { color: var(--card-dim); font-size: 11px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+
+.chat-message .mtrol-ucard__die {
+  --die: 29px;
+  position: relative; display: grid; place-items: center; flex: none; width: var(--die); height: var(--die);
+  color: #fff6e2; font-size: calc(var(--die) * .42); font-weight: 700; line-height: 1;
+  font-variant-numeric: lining-nums; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000;
+}
+.chat-message .mtrol-ucard__dice-list[data-density="single"] .mtrol-ucard__die { --die: 54px; }
+.chat-message .mtrol-ucard__dice-list[data-density="dense"] .mtrol-ucard__die { --die: 24px; font-size: 11.5px; }
+.chat-message .mtrol-ucard__die::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: var(--die-art) center / contain no-repeat;
+  filter: brightness(1.3) drop-shadow(0 0 1px var(--card-accent)) drop-shadow(0 0 5px var(--card-glow));
+}
+.chat-message .mtrol-ucard__dice-list { isolation: isolate; }
+.chat-message .mtrol-ucard__die[data-faces="4"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d4.webp"); }
+.chat-message .mtrol-ucard__die[data-faces="4"] > span { transform: translateY(18%); }
+.chat-message .mtrol-ucard__die[data-faces="6"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d6.webp"); }
+/* El D8 entregado dibuja un D10: se usa el octaedro de Foundry, oscurecido, hasta tener el arte corregido. */
+.chat-message .mtrol-ucard__die[data-faces="8"] { --die-art: url("../../../../icons/svg/d8-grey.svg"); }
+.chat-message .mtrol-ucard__die[data-faces="8"]::before { filter: brightness(.42) sepia(.35) drop-shadow(0 0 1px #d9c9a8) drop-shadow(0 0 2px var(--card-glow)); }
+.chat-message .mtrol-ucard__die[data-faces="10"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d10.webp"); }
+.chat-message .mtrol-ucard__die[data-faces="12"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d12.webp"); }
+.chat-message .mtrol-ucard__die[data-faces="20"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d20.webp"); }
+.chat-message .mtrol-ucard__die[data-faces="other"]::before { background: #1b181a; border: 1px solid #b98c48; border-radius: 30%; inset: 2px; }
+.chat-message .mtrol-ucard__die[data-mark="critical"] { color: #ffd66e; }
+.chat-message .mtrol-ucard__die[data-mark="fumble"] { color: #ff8d7c; }
+.chat-message .mtrol-ucard__die[data-role="chain"]::before { filter: brightness(1.35) drop-shadow(0 0 2px #ffd66e); }
+.chat-message .mtrol-ucard__die[data-dharma] > span { border-bottom: 1.5px solid #8fd8ff; }
+
+.chat-message .mtrol-ucard__bonus { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 1px; border-bottom: 1px solid rgb(185 140 72 / .2); font-size: 12.5px; line-height: 1.15; }
+.chat-message .mtrol-ucard__bonus:last-child { border-bottom: 0; }
+.chat-message .mtrol-ucard__bonus-label { min-width: 0; overflow-wrap: break-word; hyphens: auto; }
+.chat-message .mtrol-ucard__bonus-value { flex: none; color: var(--card-gold); font-size: 14px; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; }
+
+/* ---------- Suma final ---------- */
+.chat-message .mtrol-ucard__strip { position: relative; display: flex; align-items: center; gap: 4px; height: 62px; padding: 0 22px 0 24px; }
+.chat-message .mtrol-ucard__strip::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, transparent, rgb(6 5 6 / .82) 9% 91%, transparent);
+}
+.chat-message .mtrol-ucard__strip::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  border: 31px solid transparent; border-width: 31px 22px;
+  border-image: url("../../assets/ui/chat/cards-v11/franja-total.webp") 50% 90 / 31px 22px stretch;
+}
+.chat-message .mtrol-ucard__equation { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 4px; min-width: 0; color: var(--card-gold); font-size: 17px; font-weight: 700; line-height: 1; font-variant-numeric: lining-nums; }
+.chat-message .mtrol-ucard__step { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
+.chat-message .mtrol-ucard__equation[data-size="medium"] { font-size: 15px; }
+.chat-message .mtrol-ucard__equation[data-size="long"] { font-size: 13px; }
+.chat-message .mtrol-ucard__equation:not([data-size="short"]), .chat-message .mtrol-ucard__equation:not([data-size="short"]) .mtrol-ucard__step { column-gap: 2px; }
+.chat-message .mtrol-ucard__sign { color: var(--card-dim); font-weight: 400; }
+.chat-message .mtrol-ucard__term[data-kind="dice"], .chat-message .mtrol-ucard__term[data-kind="chain"] {
+  padding: .25em .38em; color: #fff; border: 1px solid color-mix(in srgb, var(--card-accent) 70%, #000); border-radius: 4px;
+  background: color-mix(in srgb, var(--card-accent) 22%, #0c0a0c);
+}
+.chat-message .mtrol-ucard__total {
+  position: relative; isolation: isolate; z-index: 1; display: grid; flex: none; place-items: center; min-width: 66px; height: 46px; padding: 0 12px;
+  color: var(--card-gold); font-size: 27px; font-weight: 700; line-height: 1; font-variant-numeric: lining-nums tabular-nums;
+}
+.chat-message .mtrol-ucard__total[data-length="long"] { font-size: 21px; }
+.chat-message .mtrol-ucard__total::before {
+  content: ""; position: absolute; inset: 3px; z-index: -1; background: radial-gradient(ellipse, var(--card-glow), transparent 72%), #0b090b;
+  clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 10px), 0 10px);
+}
+.chat-message .mtrol-ucard__total::after {
+  content: ""; position: absolute; inset: 0; border: 15px solid transparent;
+  border-image: url("../../assets/ui/chat/cards-v11/marco-total.webp") 62 / 15px stretch;
+}
+
+/* ---------- Ver tirada ---------- */
+.chat-message .mtrol-ucard__toggle { display: block; padding: 3px 8px; color: var(--card-dim); font-size: 12.5px; text-align: center; cursor: pointer; list-style: none; }
+.chat-message .mtrol-ucard__toggle::-webkit-details-marker { display: none; }
+.chat-message .mtrol-ucard__toggle::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border: solid currentcolor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.chat-message .mtrol-ucard__details[open] > .mtrol-ucard__toggle::after { transform: translateY(1px) rotate(225deg); }
+.chat-message .mtrol-ucard__toggle:hover { color: var(--card-gold); }
+.chat-message .mtrol-ucard__toggle:focus-visible { color: var(--card-gold); outline: 2px solid var(--card-gold); outline-offset: -2px; border-radius: 3px; }
+.chat-message .mtrol-ucard__rows { padding: 4px 6px 5px; background: rgb(6 5 6 / .7); border-top: 1px solid rgb(185 140 72 / .4); }
+.chat-message .mtrol-ucard__row { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid rgb(185 140 72 / .16); font-size: 12.5px; }
+.chat-message .mtrol-ucard__row:last-child { border-bottom: 0; }
+.chat-message .mtrol-ucard__row dt { color: var(--card-dim); overflow-wrap: break-word; }
+.chat-message .mtrol-ucard__row dd { text-align: right; overflow-wrap: anywhere; font-variant-numeric: lining-nums; }
+.chat-message .mtrol-ucard__row strong { color: var(--card-gold); font-size: 15px; font-weight: 700; }
+.chat-message .mtrol-ucard__row .mtrol-ucard__dice-list { justify-content: flex-end; padding: 0; }
+
+@container mtrol-ucard (max-width: 255px) {
+  .chat-message .mtrol-ucard { grid-template-columns: 80px minmax(0, 1fr); }
+  .chat-message .mtrol-ucard__title { font-size: 17px; }
+  .chat-message .mtrol-ucard__strip { padding: 0 17px 0 18px; }
+  .chat-message .mtrol-ucard__total { min-width: 58px; padding: 0 9px; font-size: 23px; }
+}
+
+/* ---------- Chat ancho: la composición de la referencia ---------- */
+@container mtrol-ucard (min-width: 430px) {
+  .chat-message .mtrol-ucard { grid-template: "portrait header" auto "portrait panels" 1fr "strip strip" auto "details details" auto / 31% minmax(0, 1fr); gap: 8px 12px; padding: 10px; font-size: 14px; }
+  .chat-message .mtrol-ucard__portrait { min-height: 196px; }
+  .chat-message .mtrol-ucard__portrait::after { border-width: 24px; border-image-width: 24px; }
+  .chat-message .mtrol-ucard__medal { transform: scale(1.35); transform-origin: 0 0; }
+  .chat-message .mtrol-ucard__title { font-size: 25px; }
+  .chat-message .mtrol-ucard__dice-list[data-density="single"] .mtrol-ucard__die { --die: 68px; }
+  .chat-message .mtrol-ucard__dice-list[data-density="several"] .mtrol-ucard__die { --die: 36px; }
+  .chat-message .mtrol-ucard__bonus { font-size: 14px; }
+  .chat-message .mtrol-ucard__strip { height: 72px; padding: 0 34px; }
+  .chat-message .mtrol-ucard__strip::after { border-width: 36px 26px; border-image-width: 36px 26px; }
+  .chat-message .mtrol-ucard__equation[data-size], .chat-message .mtrol-ucard__equation[data-size] .mtrol-ucard__step { column-gap: 9px; }
+  .chat-message .mtrol-ucard__equation[data-size] { font-size: 22px; }
+  .chat-message .mtrol-ucard__equation[data-size="long"] { font-size: 19px; }
+  .chat-message .mtrol-ucard__total { min-width: 92px; height: 56px; font-size: 34px; }
+}
+
+/* ---------- Tarjetas de texto: oposición, consumible, estado, objeto roto, comercio, día ---------- */
+.chat-message.mtrol-chat-v11 :is(.mtrol-chat-card, .mtrol-trade-chat) {
+  zoom: 1; position: relative; padding: 15px 15px 14px; color: #efe7d6; border: 0; border-radius: 0; box-shadow: none; text-align: left;
+  font: 400 13.5px/1.35 "MT Serif", Georgia, serif;
+  background: #0b0a0a url("../../assets/ui/chat/cards-v11/fondo-marmol.webp") center / 560px;
+  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 17px, 100% calc(100% - 17px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 17px), 0 17px);
+}
+.chat-message.mtrol-chat-v11 :is(.mtrol-chat-card, .mtrol-trade-chat)::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border: 12px solid transparent; border-width: 18px 12px;
+  border-image: url("../../assets/ui/chat/cards-v11/marco-panel.webp") 76 52 / 18px 12px stretch;
+}
+.chat-message.mtrol-chat-v11 .mtrol-chat-card h2 { margin: 0 0 8px; padding: 0 0 6px; color: #ebcb87; border: 0; border-bottom: 1px solid rgb(185 140 72 / .5); font: 700 17px/1.15 "MT Serif", Georgia, serif; letter-spacing: 0; text-align: center; text-shadow: none; overflow-wrap: anywhere; }
+.chat-message.mtrol-chat-v11 :is(.mtrol-chat-card, .mtrol-trade-chat) :is(p, li, small) { color: inherit; font-family: inherit; overflow-wrap: anywhere; }
+.chat-message.mtrol-chat-v11 :is(.mtrol-chat-card, .mtrol-trade-chat) strong { color: #f6e3b4; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card.mtrol-chat-pifia :is(h2, p) { color: #ff9384; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button { width: 100%; height: auto; min-height: 36px; margin-top: 7px; padding: 7px 10px; font: 700 13.5px/1.2 "MT Serif", Georgia, serif; white-space: normal; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button:not([data-action="mtrol-resolved-damage"]) { color: #f1e7d0; background: #2a241c; border: 1px solid #9c8a63; }
+.chat-message.mtrol-chat-v11 .mtrol-chat-card button:disabled { color: #b5ab96; }

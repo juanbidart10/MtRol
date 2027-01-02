@@ -55,6 +55,7 @@ import {
   consumePreparation
 } from "../combat/turn-system.js";
 
+import { describeModifierSources } from "./modifier-labels.js";
 import { resolveGameplayRollEffects } from "../effects/effect-pipeline.js";
 
 export { resolveGameplayRollEffects } from "../effects/effect-pipeline.js";
@@ -176,7 +177,8 @@ export async function mtrolRoll(
     ...cardContext,
     title: cardContext.title ?? flavor,
     icon: cardContext.icon ?? actor.img ?? "",
-    formula: cardContext.formula ?? formulaVisualFinal
+    formula: cardContext.formula ?? formulaVisualFinal,
+    modifierSources: describeModifierSources(formula, data, etiquetas)
   };
 
   const dharmaCardAudit =
@@ -291,6 +293,16 @@ export async function mtrolRoll(
           ? "critical"
           : "normal",
       total: totalFinal,
+      outcome: {
+        base: totalBase,
+        extra: evaluacion.totalExtra,
+        adjustments: [
+          { label: "Dharma", value: evaluacion.dharmaBonus },
+          { label: `Orbe ${orbRollBonus.name}`, value: orbRollBonus.bonus },
+          ...orbPassiveBonus.sources.map(source => ({ label: source.passiveName, value: source.bonus })),
+          { label: "Preparación", value: preparationBonus }
+        ]
+      },
       dharma: dharmaCardAudit,
       orbBonus: orbRollBonus.bonus > 0 ? orbRollBonus : null,
       orbPassiveBonus: orbPassiveBonus.bonus > 0 ? orbPassiveBonus : null,

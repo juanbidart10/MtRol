@@ -28,7 +28,7 @@ function hasReference(text) {
  * operando: en `2 * +x` el signo pertenece a `x` y no abre un sumando nuevo.
  * Devuelve null si los paréntesis no cierran o falta un operando.
  */
-function splitTopLevelTerms(text) {
+export function splitTopLevelTerms(text) {
   const terms = [];
   const stack = [];
   let sign = 1, start = 0, previous = "";

@@ -1,5 +1,11 @@
 {
   "MTROL": {
+    "ChatCards": {
+      "SettingName": "Diseño de las cards del chat",
+      "SettingHint": "«Unificado» muestra la imagen de la habilidad, los dados, los bonificadores y el total. «Anterior» recupera las cartas verticales. No cambia ninguna tirada ni los mensajes guardados.",
+      "Unified": "Unificado",
+      "Legacy": "Anterior"
+    },
     "StatusFx": {
       "Confused": "Confundido",
       "SettingName": "Efectos animados de estado",

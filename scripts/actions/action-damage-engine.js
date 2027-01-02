@@ -4,6 +4,7 @@ import {
   resolveAttributeComponents,
   verifyAttributeComponents
 } from "../rolls/attribute-roll-formula.js";
+import { describeModifierSources } from "../rolls/modifier-labels.js";
 import {
   mtrolEvaluarDadosMtrol,
   mtrolCalcularTotalBaseSinCriticos
@@ -697,6 +698,8 @@ export function prepareDamageFormulaContext({
     formulaData: resolution.formulaData,
     resolution,
     effectiveFormula,
+    // Sólo para la tarjeta: no entra en el registro de la ejecución.
+    modifierSources: describeModifierSources(resolvedFormula, resolution.formulaData, etiquetas),
     breakdown: {
       labels: etiquetas,
       weapons: armas,
@@ -780,6 +783,7 @@ async function createDamageFumbleMessage(
       categoryLabel: "Daño",
       formula: damageRoll.formula ?? "",
       total: 0,
+      competenciaUuid: damageContext.competenciaUuid ?? null,
       icon: damageContext.icon ?? actor.img ?? ""
     },
     content: `
@@ -997,6 +1001,7 @@ async function executeCompetenciaDamage({
       totalFinalDanio,
       cardContext: {
         ...damageContext,
+        modifierSources: formulaEffects.modifierSources,
         breakdown: formulaEffects.breakdown
       },
       flags: damageMessageFlags(damageContext.transactionId),

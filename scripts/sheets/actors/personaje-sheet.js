@@ -2045,7 +2045,7 @@ export class PersonajeSheet extends ActorSheet {
     try {
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-        content: `<strong>🌙 ${this.actor.name}</strong> ha restaurado el día. Los costes acumulados de MP fueron reiniciados.`
+        content: `<div class="mtrol-chat-card"><p><strong>🌙 ${foundry.utils.escapeHTML(this.actor.name)}</strong> ha restaurado el día. Los costes acumulados de MP fueron reiniciados.</p></div>`
       });
     } catch (error) {
       logger.warn("SHEET", "Día restaurado sin mensaje de chat", { error: error.message });

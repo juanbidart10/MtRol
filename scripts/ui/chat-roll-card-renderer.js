@@ -9,20 +9,20 @@ import { isMtrolDestinyCardContent } from "./destiny-chat-card.js";
 
 let premiumRollCardHandlerRegistered = false;
 
-function getRootElement(html) {
+export function getRootElement(html) {
   if (!html) return null;
   if (html.nodeType === 1) return html;
   if (html[0]?.nodeType === 1) return html[0];
   return null;
 }
 
-function getMessageContent(root) {
+export function getMessageContent(root) {
   if (!root) return null;
   if (root.matches?.(".message-content")) return root;
   return root.querySelector?.(".message-content") ?? null;
 }
 
-function getMessageRolls(message) {
+export function getMessageRolls(message) {
   if (Array.isArray(message?.rolls)) return message.rolls.filter(Boolean);
   if (message?.rolls && Symbol.iterator in Object(message.rolls)) {
     return Array.from(message.rolls).filter(Boolean);
@@ -30,7 +30,7 @@ function getMessageRolls(message) {
   return message?.roll ? [message.roll] : [];
 }
 
-function getStoredMetadata(message) {
+export function getStoredMetadata(message) {
   return message?.flags?.mtrol?.rollCard ?? message?.getFlag?.("mtrol", "rollCard") ?? null;
 }
 
@@ -38,7 +38,7 @@ function getAll(root, selector) {
   return Array.from(root?.querySelectorAll?.(selector) ?? []);
 }
 
-function inferHistoricalMetadata(content, rolls) {
+export function inferHistoricalMetadata(content, rolls) {
   const title =
     content.querySelector?.("h2")?.textContent?.trim() ||
     content.querySelector?.(".dice-flavor")?.textContent?.trim() ||
@@ -90,7 +90,7 @@ function createCardHeader(documentRef, metadata) {
 }
 
 /** Desglose del daño recibido. Revela armadura y pasiva: sólo para el GM y el dueño del objetivo. */
-function describeReceivedDamage(received) {
+export function describeReceivedDamage(received) {
   if (!received) return null;
   const user = globalThis.game?.user;
   if (user?.isGM !== true && getActorByUuidSync(received.targetActorUuid)?.isOwner !== true) return null;
@@ -197,7 +197,7 @@ export function getMtrolRollModifiers(roll) {
   return modifiers;
 }
 
-function getAttributeAdjustmentModifiers(metadata) {
+export function getAttributeAdjustmentModifiers(metadata) {
   return (metadata.attributeAdjustments ?? []).map(entry => ({
     label: describeAttributeAdjustment(entry),
     operator: "+",
@@ -207,11 +207,11 @@ function getAttributeAdjustmentModifiers(metadata) {
   }));
 }
 
-function describeModifier(modifier) {
+export function describeModifier(modifier) {
   return modifier.label ? `${modifier.label}: ${modifier.display}` : modifier.display;
 }
 
-function groupModifiers(modifiers) {
+export function groupModifiers(modifiers) {
   if (modifiers.length <= 4) return modifiers.map(modifier => [modifier]);
 
   const groups = modifiers.map(modifier => [modifier]);
@@ -266,7 +266,7 @@ function createModifierGrid(documentRef, modifiers) {
   return list;
 }
 
-function findRollDisplayNodes(content) {
+export function findRollDisplayNodes(content) {
   const nodes = [];
   const seen = new Set();
 
@@ -280,7 +280,7 @@ function findRollDisplayNodes(content) {
   return nodes;
 }
 
-function isMtrolMessageContent(content) {
+export function isMtrolMessageContent(content) {
   return Boolean(
     content?.querySelector?.(".mtrol-roll-block") ||
     content?.querySelector?.(".mtrol-chat-card") ||
@@ -294,7 +294,7 @@ function getNativeRoll(rollNode) {
     : rollNode?.querySelector?.(".dice-roll") ?? null;
 }
 
-function getRollFlavor(rollNode) {
+export function getRollFlavor(rollNode) {
   return String(
     getNativeRoll(rollNode)?.querySelector?.(".dice-flavor")?.textContent ?? ""
   ).trim();
@@ -317,7 +317,7 @@ function getCriticalChainIndex(flavor, rollIndex) {
  * Dados en el orden de la tirada, incluidos los que van entre paréntesis. Uno
  * anidado se identifica por su ruta («2.0»); Dharma sólo usa los de primer nivel.
  */
-function getDieTerms(roll, path = "") {
+export function getDieTerms(roll, path = "") {
   return Array.from(roll?.terms ?? []).flatMap((term, index) => {
     const termIndex = path ? `${path}.${index}` : index;
     if (term?.roll?.terms) return getDieTerms(term.roll, String(termIndex));
@@ -327,7 +327,7 @@ function getDieTerms(roll, path = "") {
   });
 }
 
-function getActiveResults(term) {
+export function getActiveResults(term) {
   return Array.from(term?.results ?? [])
     .map((result, resultIndex) => ({ result, resultIndex }))
     .filter(({ result }) => result?.active !== false);
@@ -342,7 +342,7 @@ function createFallbackDieResult(documentRef, faces, value) {
   );
 }
 
-function getDharmaTrace(metadata, rollIndex, termIndex, resultIndex) {
+export function getDharmaTrace(metadata, rollIndex, termIndex, resultIndex) {
   if (rollIndex !== 0) return null;
 
   return Array.from(metadata?.dharma?.traces ?? []).find(trace =>
@@ -351,7 +351,7 @@ function getDharmaTrace(metadata, rollIndex, termIndex, resultIndex) {
   ) ?? null;
 }
 
-function describeDharmaTrace(trace) {
+export function describeDharmaTrace(trace) {
   const prefix = `D${trace.faces}, natural ${trace.naturalResult}`;
 
   if (trace.naturalCritical && trace.fumblePrevented) {
@@ -481,7 +481,7 @@ function createNormalizedBreakdown(documentRef, message, metadata, rolls, rollNo
   return { breakdown, groupCount: groupsByFaces.size };
 }
 
-function markPremiumMessage(root) {
+export function markPremiumMessage(root) {
   root?.classList?.add(
     "mtrol-premium-roll-message",
     "mtrol-chat-message--premium"
@@ -617,10 +617,12 @@ export function enhanceMtrolChatRollCard(message, html, {
   return true;
 }
 
-export function registerMtrolPremiumRollCards() {
+export function registerMtrolPremiumRollCards(enhance = enhanceMtrolChatRollCard) {
   if (premiumRollCardHandlerRegistered) return;
   premiumRollCardHandlerRegistered = true;
   Hooks.on("renderChatMessage", (message, html) => {
-    enhanceMtrolChatRollCard(message, html);
+    // Tirada ciega o privada para este usuario: Foundry ya la ocultó y la tarjeta no puede volver a mostrarla.
+    if (message?.isContentVisible === false) return;
+    enhance(message, html);
   });
 }
