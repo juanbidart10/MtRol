@@ -253,7 +253,7 @@ try {
       skill("Sin imagen", null, free("1d10 + 3")), skill("Imagen rota", "worlds/chat-cards-v11/rota-v11.webp", free("1d10 + 3")), skill("Imagen externa", "https://example.com/externa.png", free("1d10 + 3")),
       skill("Cadenas infernales", `${art}cadenas-infernales.png`, { ...opposed, actionDomain: "PHYSICAL", damageType: "physical", formula: "1d4 + 50", damageFormula: "1d8 + 1d10 + @atributos.fuerza" }),
       skill("Ojo de Ulghur", `${art}ojo-de-ulghur.png`, { ...opposed, actionDomain: "MAGICAL", damageType: "magical", formula: "1d4 + 50", damageFormula: "2d6 + @atributos.inteligencia" }),
-      skill("Filo arcano", `${art}orbe-aumentado.png`, { ...opposed, actionDomain: "HYBRID", damageType: "hybrid", formula: "1d4 + 50", damageFormula: "1d12 + 2" }),
+      skill("Filo arcano", `${art}orbe-aumentado.png`, { ...opposed, actionDomain: "MAGICAL", damageType: "physical", formula: "1d4 + 50", damageFormula: "1d12 + @atributos.fuerza + @atributos.inteligencia" }),
       skill("Golpe parejo", `${art}cadenas-infernales.png`, { ...opposed, actionDomain: "PHYSICAL", damageType: "physical", formula: "1d4 + 10", damageFormula: "1d6 + 1" }),
       { name: "Poción menor", type: "objeto", img: "icons/consumables/potions/bottle-round-corked-red.webp", system: { tipoObjeto: "consumible", cantidad: 3, consumible: { operacion: "restore", recurso: "hp", valor: 15 } } },
       { name: "Escudo viejo", type: "objeto", img: "icons/svg/shield.svg", system: { tipoObjeto: "escudo", cantidad: 1 } }
