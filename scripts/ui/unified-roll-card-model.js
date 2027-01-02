@@ -62,13 +62,14 @@ export function resolveAbilityImage(message, metadata) {
   return candidates.find(src => isUsableCardImage(src)) ?? null;
 }
 
+/** La primera tirada es siempre la principal: su rótulo es el nombre de la habilidad, que puede decir «cadenas». */
 function classifyRoll(flavor, index) {
-  const name = fold(flavor);
-  if (name.includes("cadena")) return { role: "chain", label: `Cadena crítica ${name.match(/(\d+)\s*$/)?.[1] ?? index}` };
-  if (name.includes("localizacion")) return { role: "location", label: "Localización" };
-  if (name.includes("secundaria")) return { role: "secondary", label: "Dado secundario" };
-  if (name.includes("desempate")) return { role: "location", label: "Desempate" };
-  return { role: "main", label: index ? `Tirada ${index + 1}` : "Tirada" };
+  const name = fold(flavor).trim();
+  if (!index) return { role: "main", label: "Tirada" };
+  if (name.startsWith("cadena critica")) return { role: "chain", label: `Cadena crítica ${name.match(/(\d+)$/)?.[1] ?? index}` };
+  if (/^(?:tirada de )?localizacion/.test(name)) return { role: "location", label: "Localización" };
+  if (name === "iniciativa secundaria") return { role: "secondary", label: "Dado secundario" };
+  return { role: "main", label: `Tirada ${index + 1}` };
 }
 
 /** Todos los dados activos, con su resultado natural y el origen de cada uno. */

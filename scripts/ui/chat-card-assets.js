@@ -336,7 +336,8 @@ export function buildMtrolCardMetadata(data = {}, rolls = []) {
     family,
     state: resolveMtrolCardState(data),
     title: String(data.title ?? data.label ?? "Tirada MtROL"),
-    category: String(data.categoryLabel ?? MTROL_CARD_FAMILY_LABELS[family]),
+    // Al releer un mensaje guardado la categoría ya viene resuelta en `category`.
+    category: String(data.categoryLabel ?? (data.version === 10 ? data.category : null) ?? MTROL_CARD_FAMILY_LABELS[family]),
     rawFormula,
     formula: formatMtrolCardFormula(rawFormula),
     total: data.total ?? firstRoll?.total ?? null,

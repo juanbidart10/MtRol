@@ -60,7 +60,7 @@
   border-image: url("../../assets/ui/chat/cards-v11/marco-retrato.webp") 76 / 17px stretch;
 }
 .chat-message .mtrol-ucard__image {
-  position: absolute; inset: 5px; display: block; width: calc(100% - 10px); height: calc(100% - 10px);
+  position: absolute; inset: 7px; display: block; width: calc(100% - 14px); height: calc(100% - 14px);
   max-width: none; object-fit: cover; object-position: center; border-radius: 3px;
 }
 .chat-message .mtrol-ucard__medal {
@@ -135,7 +135,7 @@
 .chat-message .mtrol-ucard__die[data-faces="4"] > span { transform: translateY(18%); }
 .chat-message .mtrol-ucard__die[data-faces="6"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d6.webp"); }
 /* D8: el dibujo lo pone unified-roll-card.js (octaedro de Foundry, oscurecido acá). */
-.chat-message .mtrol-ucard__die[data-faces="8"]::before { filter: brightness(.42) sepia(.35) drop-shadow(0 0 1px #d9c9a8) drop-shadow(0 0 2px var(--card-glow)); }
+.chat-message .mtrol-ucard__die[data-faces="8"]::before { filter: brightness(.5) contrast(1.25) drop-shadow(0 0 1px var(--card-accent)) drop-shadow(0 0 5px var(--card-glow)); }
 .chat-message .mtrol-ucard__die[data-faces="10"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d10.webp"); }
 .chat-message .mtrol-ucard__die[data-faces="12"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d12.webp"); }
 .chat-message .mtrol-ucard__die[data-faces="20"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d20.webp"); }
@@ -212,6 +212,7 @@
   .chat-message .mtrol-ucard { grid-template: "portrait header" auto "portrait panels" 1fr "strip strip" auto "details details" auto / 31% minmax(0, 1fr); gap: 8px 12px; padding: 10px; font-size: 14px; }
   .chat-message .mtrol-ucard__portrait { min-height: 196px; }
   .chat-message .mtrol-ucard__portrait::after { border-width: 24px; border-image-width: 24px; }
+  .chat-message .mtrol-ucard__image { inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); }
   .chat-message .mtrol-ucard__medal { transform: scale(1.35); transform-origin: 0 0; }
   .chat-message .mtrol-ucard__title { font-size: 25px; }
   .chat-message .mtrol-ucard__dice-list[data-density="single"] .mtrol-ucard__die { --die: 68px; }

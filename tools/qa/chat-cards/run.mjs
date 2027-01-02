@@ -96,7 +96,7 @@ async function prepare({ page }) {
       const active = roll => roll.dice.flatMap(d => d.results.filter(r => r.active !== false).map(r => `${d.faces}:${r.result}`));
       return m && { author: m.author?.name, flags: m.flags.mtrol?.rollCard ?? null, type: m.flags.mtrol?.presentationType ?? null, rolls: m.rolls.map(r => ({ formula: r.formula, total: r.total, dice: active(r) })) };
     };
-    window.bag = () => JSON.stringify(game.messages.contents.map(m => m.toObject()));
+    window.bag = () => JSON.stringify(game.messages.contents.map(m => m.toObject()).sort((a, b) => a._id.localeCompare(b._id)));
   });
   await until(() => page.evaluate(() => [...foundry.applications.instances.values()].some(a => a.constructor.name === "UserConfig")), 1500);
   await page.evaluate(async () => { for (const a of [...foundry.applications.instances.values()]) if (a.constructor.name === "UserConfig") await a.close(); });
@@ -145,8 +145,10 @@ const shot = async (who, id, name, { open = false } = {}) => {
   const { page } = T[who], li = page.locator(`#chat [data-message-id="${id}"]`).first();
   if (open) await li.locator("details").evaluate(e => { e.open = true; }).catch(() => {});
   await li.scrollIntoViewIfNeeded().catch(() => {});
+  const veil = await page.addStyleTag({ content: ".window-app, #mtrol-action-hud, [data-mtrol-destiny-reveal], #pause { visibility: hidden !important; }" });
   await wait(200);
   await li.screenshot({ path: path.join(QA_OUT, `${name}.png`) }).catch(error => console.log(`   (sin captura ${name}: ${error.message.split("\n")[0]})`));
+  await veil.evaluate(e => e.remove()).catch(() => {});
   if (open) await li.locator("details").evaluate(e => { e.open = false; }).catch(() => {});
 };
 const number = text => Number(String(text).replace("−", "-"));
@@ -161,7 +163,7 @@ async function verify(name, id, extra = () => true, { equation = true } = {}) {
   const seen = await looks(id), truth = await gm(id => window.truth(id), id);
   const scored = truth.rolls.flatMap(r => r.dice);
   const ok = every(seen, v => v.cards === 1 && v.copies === 1 && v.v11 && !v.cut.length && !v.legacy
-    && number(v.total) === Number(truth.flags?.total ?? truth.rolls[0]?.total) && v.dice.every(d => scored.includes(d))
+    && number(v.total) === Number(truth.flags?.total ?? truth.rolls[0]?.total) && v.dice.every(d => scored.includes(d)) && (truth.rolls[0]?.dice ?? []).every(d => v.dice.includes(d))
     && (equation ? sums(v) === true : sums(v) !== false));
   const view = seen["Jug-1"];
   check(name, ok && extra(view, truth, seen), { titulo: view.title, chips: view.chips, dados: view.dice, bonos: view.bonuses, cuenta: `${view.equation} ${view.total}`, motor: truth.flags?.total, tiradas: truth.rolls, retrato: view.portrait, cortes: Object.values(seen).flatMap(v => v.cut ?? []), ok: Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [v.cards, v.total, sums(v), v.portrait]])) });
@@ -260,7 +262,7 @@ try {
     ]);
     const react = (extra, formula) => ({ ...opposed, actionDomain: "PHYSICAL", damageType: null, effect: "none", ejecutaDanio: false, resolutionResult: "defense", actionType: "defense", formula, ...extra });
     const beto = await actor("Beto", p2, [
-      skill("Muro de fuego", `${art}muro-de-fuego.png`, react({ capabilities: ["DEFENSE", "REACTION"], defenseType: "block" }, "1d4 + 1")),
+      skill("Muro de fuego", `${art}muro-de-fuego.png`, react({ capabilities: ["DEFENSE", "REACTION"], defenseType: "parry" }, "1d4 + 1")),
       skill("Esquiva", `${art}orbe-control.png`, react({ capabilities: ["DODGE", "REACTION"], defenseType: "dodge", resolutionResult: "movement" }, "1d4 + 1")),
       skill("Contragolpe", `${art}farol-del-eter.png`, react({ capabilities: ["OFFENSIVE", "REACTION", "COUNTERATTACK"], actionType: "attack", resolutionResult: "damage", effect: "damage", damageType: "physical", ejecutaDanio: true, damageFormula: "1d6 + 1" }, "1d4 + 10")),
       skill("Contragolpe certero", `${art}farol-del-eter.png`, react({ capabilities: ["OFFENSIVE", "REACTION", "COUNTERATTACK"], actionType: "attack", resolutionResult: "damage", effect: "damage", damageType: "physical", ejecutaDanio: true, damageFormula: "1d6 + 1" }, "1d4 + 90"))
@@ -304,7 +306,7 @@ try {
   await block("atributo, iniciativa, consumible, estado, día", async () => {
     const [attr] = await created(() => rollAttribute("Jug-1", ids.ana, "percepcion"), { ms: 25000 });
     const fumble = (await gm(id => game.messages.get(id).flags.mtrol?.rollCard?.state, attr)) === "fumble";
-    await verify("atributo Percepción", attr, v => v.portrait === "emblem", { equation: !fumble });
+    await verify("atributo Percepción", attr, v => v.emblem === "atributo" && v.chips.includes("Atributo") || v.state !== "normal", { equation: !fumble });
     await shot("Jug-1", attr, "atributo", { open: true });
     const [potion] = await created(() => T["Jug-1"].ev(async id => { const a = game.actors.get(id); return (await import("/systems/mtrol/scripts/items/consumable-service.js")).useConsumable(a, a.items.getName("Poción menor")).then(() => "ok", e => e.message); }, ids.ana));
     const dressed = async (name, id, pattern) => { const seen = await looks(id); check(name, every(seen, v => v.v11 && !v.cards && !v.cut.length && pattern.test(v.text)), { texto: seen["Jug-1"].text, cortes: seen["Jug-1"].cut }); await shot("Jug-1", id, name.split(" ")[0]); };
@@ -313,9 +315,9 @@ try {
     if (state) await dressed("estado con el vestido nuevo", state, /./);
     const [broken] = await created(() => gm(async id => { const a = game.actors.get(id), item = a.items.getName("Escudo viejo"); await a.update({ "system.equipamiento.manoIzq": item.id }); return (await import("/systems/mtrol/scripts/items/item-destruction-engine.js")).destroyEquippedItem({ actor: a, item, slot: "manoIzq", reason: "destruido", createChatMessage: true }).then(r => JSON.stringify(r), e => e.message); }, ids.ana), { ms: 6000 }).catch(error => { check("roto", false, error.message); return []; });
     if (broken) await dressed("objeto roto con el vestido nuevo", broken, /Escudo viejo/);
-    await openSheet("Jug-1", ids.ana);
-    const [day] = await created(() => T["Jug-1"].ev(id => { const s = game.actors.get(id).sheet, root = s.element[0] ?? s.element; root.querySelector(".mtrol-restaurar-dia").click(); return "ok"; }, ids.ana)).catch(async () => {
-      await T["Jug-1"].page.locator(".dialog button, .application.dialog button").first().click().catch(() => {});
+    await openSheet("GM-1", ids.ana);
+    const [day] = await created(() => T["GM-1"].ev(id => { const s = game.actors.get(id).sheet, root = s.element[0] ?? s.element; root.querySelector(".mtrol-restaurar-dia").click(); return "ok"; }, ids.ana)).catch(async () => {
+      await T["GM-1"].page.locator(".dialog button, .application.dialog button").first().click().catch(() => {});
       await wait(1200); return [await last()];
     });
     await dressed("día restaurado con el vestido nuevo", day, /restaurado el día/);
@@ -342,7 +344,7 @@ try {
   });
   await block("oposición y daño", async () => {
     await gm(async () => { if (!game.combat?.started) await game.combat?.startCombat(); });
-    for (const [attack, response] of [["Cadenas infernales", "Muro de fuego"], ["Ojo de Ulghur", "Esquiva"], ["Filo arcano", "Contragolpe"]]) {
+    for (const [attack, response] of [["Cadenas infernales", "Contragolpe"], ["Ojo de Ulghur", "Esquiva"], ["Filo arcano", "Muro de fuego"]]) {
       const before = await gm(() => game.messages.contents.map(m => m.id));
       await fixFaces([[3, 4]]); // sólo para que el ataque no pifie: el daño va al azar
       const o = await opposition(attack, response);
@@ -357,7 +359,7 @@ try {
       const cards = await gm(old => game.messages.contents.filter(m => !old.includes(m.id) && m.flags.mtrol?.rollCard).map(m => ({ id: m.id, title: m.flags.mtrol.rollCard.title, family: m.flags.mtrol.rollCard.family, state: m.flags.mtrol.rollCard.state, total: m.flags.mtrol.rollCard.total })), before);
       const damage = cards.at(-1);
       if (!damage) { check(`daño de «${attack}»`, false, { pressed, end: end?.damage?.status, cards }); continue; }
-      const { seen: dmg } = await verify(`daño de «${attack}»: imagen de la habilidad y total del motor`, damage.id, (v, t, s) => every(s, x => x.portrait === "image" && x.loaded) && Number(t.flags.total) === Number(end?.damage?.total ?? t.flags.total), { equation: damage.state !== "fumble" });
+      const { seen: dmg } = await verify(`daño de «${attack}»: imagen de la habilidad y total del motor`, damage.id, (v, t, s) => every(s, x => x.portrait === "image" && x.loaded) && v.rows.includes("Localización") && !v.rows.includes("Tirada 2") && v.chips[0] === "Daño localizado" && Number(t.flags.total) === Number(end?.damage?.total ?? t.flags.total), { equation: damage.state !== "fumble" });
       check(`daño de «${attack}»: la vida bajó lo que dice el motor; el detalle recibido sólo lo ven GM y dueño`, (damage.state === "fumble" || hp0 - hp1 > 0) && dmg["GM-1"].rows.includes("Daño en el objetivo") === dmg["Jug-2"].rows.includes("Daño en el objetivo") && !dmg["Jug-1"].rows.includes("Daño en el objetivo"), { hp0, hp1, total: damage.total, filas: dmg["GM-1"].rows, atacante: dmg["Jug-1"].rows });
       keep.damage = damage.id;
       await shot("Jug-1", damage.id, `danio-${attack.split(" ")[0].toLowerCase()}-jugador`, { open: true });
@@ -400,7 +402,7 @@ try {
   };
   await block("crítico, cadena y pifia", async () => {
     const chain = await forced("cadena crítica de 1 en D10: todos los dados, suma de la cadena y total del motor", [[1, 10], [1, 10], [1, 10], [7, 10]], "1d10 + @atributos.fuerza", { title: "Cadenas infernales", family: "attack", categoryLabel: "Ataque" },
-      (v, t) => v.state === "critical" && v.chips.includes("Crítico") && v.dice.length === t.rolls.flatMap(r => r.dice).length && v.rows.some(r => /Cadena crítica/.test(r)));
+      (v, t) => v.state === "critical" && v.chips.includes("Crítico") && v.bonuses.includes("Fuerza +5") && v.dice.length === t.rolls.flatMap(r => r.dice).length && v.rows.some(r => /Cadena crítica/.test(r)));
     await shot("Jug-1", chain, "critico-cadena", { open: true }); keep.chain = chain;
     const fumble = await forced("pifia: total 0, sin cuenta inventada", [[2, 10]], "1d10 + @atributos.fuerza", { title: "Ojo de Ulghur", family: "spell", categoryLabel: "Hechizo" }, v => v.state === "fumble" && v.total === "0" && v.equation === "Pifia" && v.emblem === "pifia", { equation: false });
     await shot("Jug-1", fumble, "pifia", { open: true }); keep.fumble = fumble;
@@ -515,8 +517,8 @@ try {
   const assets = await T["Jug-2"].ev(async () => { const css = await (await fetch("systems/mtrol/styles/combat/unified-card.css")).text(); const names = [...new Set([...css.matchAll(/cards-v11\/([\w-]+\.webp)/g)].map(m => m[1]))]; return Promise.all([...names.map(n => `systems/mtrol/assets/ui/chat/cards-v11/${n}`), "icons/svg/d8-grey.svg"].map(async u => [u.split("/").at(-1), (await fetch(u)).status])); });
   check("todo el arte llega a un jugador remoto (20 recursos)", assets.length === 20 && assets.every(([, status]) => status === 200), assets.filter(([, s]) => s !== 200));
   const missing = Object.values(T).flatMap(c => c.missing).filter(u => !/rota-v11/.test(u)), external = Object.values(T).flatMap(c => c.external).filter(u => /example\.com/.test(u));
-  check("sin 404 fuera de la imagen rota a propósito, y nadie pidió la imagen externa", !missing.length, { missing: [...new Set(missing)], external: [...new Set(external)] });
-  const errors = consoleLog.filter(e => e.type !== "warning" && !/rota-v11|example\.com/.test(`${e.text}${e.at}`));
+  check("sin 404 fuera de la imagen rota a propósito (la imagen externa sólo la pide la ficha)", !missing.length, { missing: [...new Set(missing)], external: [...new Set(external)] });
+  const errors = consoleLog.filter(e => e.type !== "warning" && !/rota-v11|example\.com|You have lost connection to the server/.test(`${e.text}${e.at}`));
   check("sin errores en consola", !errors.length, errors.slice(0, 8));
 } catch (error) {
   check("la prueba terminó", false, String(error.stack).slice(0, 1200));

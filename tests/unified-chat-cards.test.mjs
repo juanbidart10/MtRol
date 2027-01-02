@@ -143,6 +143,40 @@ test("todos los dados activos aparecen una vez con su origen; los descartados no
   assert.equal(new Set(ids).size, ids.length);
 });
 
+test("daño e iniciativa numeran sus dados en dos tandas: cada uno conserva su lugar", () => {
+  const batch = (index, flavor) => Object.assign(el("div", "mtrol-roll-block", el("div", "dice-roll", text("div", "dice-flavor", flavor))), { dataset: { mtrolRollIndex: String(index) } });
+  const draw = (rolls, rollCard, ...batches) => {
+    const content = el("div", "message-content", el("div", "mtrol-combat-card", ...batches));
+    card.enhanceUnifiedChatCard({ id: rollCard.title, rolls, flags: { mtrol: { rollCard: buildMtrolCardMetadata(rollCard, rolls) } } }, el("li", "chat-message", content), { documentRef });
+    return { dice: content.querySelector(".mtrol-ucard__dice").querySelectorAll(".mtrol-ucard__die").map(entry => entry.textContent),
+      bonuses: content.querySelectorAll(".mtrol-ucard__bonus").map(entry => entry.textContent), equation: content.querySelector(".mtrol-ucard__equation").textContent, rows: content.querySelector(".mtrol-ucard__rows").textContent };
+  };
+  const damage = draw([roll(17, die(8, 4), op("+"), die(10, 8), op("+"), num(5)), roll(9, die(10, 9))],
+    { title: "Cadenas infernales", family: "damage", total: 17, outcome: { base: 17 }, modifierSources: [{ label: "Fuerza", value: 5 }] }, batch(0, "Daño"), batch(0, "Tirada de Localización"));
+  assert.deepEqual([damage.dice, damage.bonuses, damage.equation], [["4", "8"], ["Fuerza+5"], "12+5="]);
+  assert.match(damage.rows, /Localización9/);
+  const initiative = draw([roll(13, die(10, 9), op("+"), num(4)), roll(2, die(10, 2))],
+    { title: "Iniciativa", family: "check", total: 15, outcome: { base: 13, adjustments: [{ label: "Dado secundario", value: 2 }] }, modifierSources: [{ label: "Destreza", value: 4 }] }, batch(0, "Iniciativa principal"), batch(0, "Iniciativa secundaria"));
+  assert.deepEqual([initiative.dice, initiative.bonuses, initiative.equation], [["9", "2"], ["Destreza+4", "Dado secundario+2"], "9+4+2="]);
+});
+
+test("una habilidad llamada «Cadenas…» no es una cadena crítica", () => {
+  const result = build({ title: "Cadenas infernales", total: 30, state: "critical", outcome: { base: 6, extra: 24 }, modifierSources: [{ label: "Fuerza", value: 5 }] },
+    [roll(6, die(10, 1), op("+"), num(5)), roll(8, die(10, 8))], ["Cadenas infernales", "Cadena crítica de daño 1"]);
+  assert.deepEqual(result.groups.map(group => [group.role, group.label]), [["main", "Tirada"], ["chain", "Cadena crítica 1"]]);
+  assert.deepEqual(result.bonuses.map(entry => entry.label), ["Fuerza"]);
+});
+
+test("la categoría y su emblema sobreviven a la relectura del mensaje", () => {
+  for (const [label, emblem] of [["Atributo", "atributo"], ["Iniciativa", "iniciativa"]]) {
+    const stored = buildMtrolCardMetadata({ family: "check", categoryLabel: label, total: 7 }, []);
+    const again = buildMtrolCardMetadata(stored, []);
+    assert.equal(again.category, label);
+    assert.equal(model.resolveCardEmblem(again), emblem);
+  }
+  assert.equal(buildMtrolCardMetadata({ category: "combate" }, []).category, buildMtrolCardMetadata({}, []).category, "la categoría del Item no es la de la tarjeta");
+});
+
 test("el dado de localización queda en el desglose y no entre los dados del daño", () => {
   const { content } = render({ id: "d", rolls: [roll(8, die(8, 8)), roll(5, die(10, 5))], flags: { mtrol: { rollCard: { title: "Tajo", family: "damage", total: 8, outcome: { base: 8 } } } } }, ["Daño", "Localización"]);
   assert.deepEqual(content.querySelector(".mtrol-ucard__dice").querySelectorAll(".mtrol-ucard__die").map(entry => entry.textContent), ["8"]);
@@ -219,6 +253,8 @@ test("«Ver tirada» es un details nativo y recuerda si estaba abierto", () => {
   details.open = true; details.listeners.toggle();
   assert.equal(render(message).content.querySelector("details").open, true);
   assert.equal(render(plain("otro")).content.querySelector("details").open, false);
+  details.children[0].listeners.click(); // el clic que cierra llega antes de que cambie «open»
+  assert.equal(render(message).content.querySelector("details").open, false, "redibujado entre el clic y «toggle»");
   details.open = false; details.listeners.toggle();
   assert.equal(render(message).content.querySelector("details").open, false);
 });

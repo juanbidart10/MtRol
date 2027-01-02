@@ -42,7 +42,6 @@ function createPortrait(d, card, model) {
   card.dataset.portrait = "image";
   const image = node(d, "img", "mtrol-ucard__image");
   image.alt = "";
-  image.decoding = "async";
   image.addEventListener?.("error", showEmblem, { once: true });
   image.src = model.image;
   portrait.append(image, node(d, "span", "mtrol-ucard__medal", { hidden: true }, createEmblem(d, model.emblem)));
@@ -131,14 +130,14 @@ function createBreakdown(d, model, messageId, received) {
   row("Resultado", node(d, "strong", "", { text: model.total ?? "—" }));
   if (received) row("Daño en el objetivo", text(received));
 
-  const details = node(d, "details", "mtrol-ucard__details", {},
-    node(d, "summary", "mtrol-ucard__toggle", { text: "Ver tirada" }),
+  const summary = node(d, "summary", "mtrol-ucard__toggle", { text: "Ver tirada" });
+  const details = node(d, "details", "mtrol-ucard__details", {}, summary,
     node(d, "dl", "mtrol-ucard__rows", {}, ...rows));
   details.open = openBreakdowns.has(messageId);
-  details.addEventListener?.("toggle", () => {
-    if (details.open) openBreakdowns.add(messageId);
-    else openBreakdowns.delete(messageId);
-  });
+  const remember = open => { if (open) openBreakdowns.add(messageId); else openBreakdowns.delete(messageId); };
+  // «toggle» llega un instante después del clic: si el mensaje se redibuja en el medio, vale el clic.
+  summary.addEventListener?.("click", () => remember(!details.open));
+  details.addEventListener?.("toggle", () => { if (details.isConnected !== false) remember(details.open); });
   return details;
 }
 
@@ -189,10 +188,11 @@ export function enhanceUnifiedChatCard(message, html, { documentRef = globalThis
   if (!stored && (!rolls.length || !isMtrolMessageContent(content))) return dressTextCard(root, content);
 
   const metadata = stored ? buildMtrolCardMetadata(stored, rolls) : inferHistoricalMetadata(content, rolls);
-  const flavors = [];
-  for (const [index, rollNode] of findRollDisplayNodes(content).entries()) {
-    flavors[Number(rollNode.dataset?.mtrolRollIndex ?? index)] = getRollFlavor(rollNode);
-  }
+  // Daño e iniciativa arman sus dados en dos tandas y las dos numeran desde cero: ahí vale el orden.
+  const rollNodes = findRollDisplayNodes(content), flavors = [];
+  const indexes = rollNodes.map((rollNode, order) => Number(rollNode.dataset?.mtrolRollIndex ?? order));
+  const numbered = new Set(indexes).size === indexes.length;
+  for (const [order, rollNode] of rollNodes.entries()) flavors[numbered ? indexes[order] : order] = getRollFlavor(rollNode);
   const model = buildUnifiedCardModel(message, metadata, rolls, flavors);
   content.replaceChildren(createUnifiedCard(documentRef, model, {
     messageId: String(message?.id ?? ""), received: describeReceivedDamage(metadata.received)
