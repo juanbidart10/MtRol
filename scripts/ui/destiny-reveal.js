@@ -2,7 +2,9 @@
 // MTROL - CARTA DE DHARMA / KARMA: ANIMACIÓN
 // =========================
 // Sólo presentación local: no escribe en el Actor ni envía nada. El aviso del
-// chat (destiny-chat-card.js) es independiente y no cambia.
+// chat (destiny-chat-card.js) es independiente y no cambia. Igual que ese aviso,
+// la ven todos los usuarios: updateActor llega a cada cliente aunque no tenga
+// permiso sobre el Actor.
 
 import { preUpdateActorDispatcher, updateActorDispatcher } from "../core/hook-dispatcher.js";
 import { logger } from "../utils/logger.js";
@@ -13,10 +15,6 @@ const LABELS = Object.freeze({ dharma: "Dharma", karma: "Karma" });
 
 export const destinyRevealImage = name =>
   new URL(`../../assets/ui/destiny-reveal/${name}.webp`, import.meta.url).href;
-
-export function canSeeDestinyReveal(actor, user) {
-  return Boolean(user && (user.isGM || actor?.testUserPermission?.(user, "OBSERVER")));
-}
 
 /** Muestra las cartas de a una; un fallo no frena a las siguientes. */
 export function createRevealQueue(reveal, onError) {
@@ -119,7 +117,7 @@ export function registerDestinyReveal({
   if (!installed) return false;
   update.subscribe("destiny-reveal.show", (actor, changes, options) => {
     const cards = readDestinyReveal(actor, changes, options);
-    if (!cards.length || !canSeeDestinyReveal(actor, game.user)) return;
+    if (!cards.length) return;
     // Sin await: la animación no demora a los demás suscriptores de updateActor.
     void show(cards.map(type => ({ type, name: actor.name })));
   }, { priority: 200 });
