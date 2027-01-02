@@ -10,7 +10,6 @@ import {
   recordDestinyCrossing
 } from "../scripts/ui/destiny-reveal-events.js";
 import {
-  canSeeDestinyReveal,
   createRevealQueue,
   destinyRevealImage,
   registerDestinyReveal
@@ -88,14 +87,6 @@ test("sin cruce no agrega nada a options y descarta metadatos mal formados", () 
     assert.deepEqual(readDestinyReveal(actor, change({ dharma: 5 }), { [DESTINY_REVEAL_OPTION]: value }), []);
   }
   assert.deepEqual(readDestinyReveal(actor, {}, undefined), []);
-});
-
-test("sólo GM y observadores del Actor ven la carta", () => {
-  const actor = createActor({ observers: ["obs"] });
-  assert.equal(canSeeDestinyReveal(actor, { id: "gm", isGM: true }), true);
-  assert.equal(canSeeDestinyReveal(actor, { id: "obs", isGM: false }), true);
-  assert.equal(canSeeDestinyReveal(actor, { id: "otro", isGM: false }), false);
-  assert.equal(canSeeDestinyReveal(actor, null), false);
 });
 
 test("la cola muestra de a una, en orden, y sigue si una falla", async () => {
@@ -194,18 +185,18 @@ test("una operación rechazada no muestra carta", async () => {
   });
 });
 
-test("el jugador sin permiso no recibe la carta", async () => {
+test("todos los usuarios reciben la carta, tengan o no permiso sobre el Actor", async () => {
   await withClients(async ({ install, write, shown }) => {
     install();
     const actor = createActor({ dharma: 4, observers: ["obs"] });
     actor.update = write(actor);
-    game.user = { id: "otro", isGM: false };
-    await actor.update({ "system.recursos.dharma": 5 });
-    assert.deepEqual(shown, []);
-    actor.system.recursos.dharma = 4;
-    game.user = { id: "obs", isGM: false };
-    await actor.update({ "system.recursos.dharma": 5 });
-    assert.deepEqual(shown, [{ type: "dharma", name: "Fahlyn" }]);
+    for (const user of [{ id: "gm", isGM: true }, { id: "obs", isGM: false }, { id: "otro", isGM: false }]) {
+      shown.length = 0;
+      actor.system.recursos.dharma = 4;
+      game.user = user;
+      await actor.update({ "system.recursos.dharma": 5 });
+      assert.deepEqual(shown, [{ type: "dharma", name: "Fahlyn" }], user.id);
+    }
   });
 });
 

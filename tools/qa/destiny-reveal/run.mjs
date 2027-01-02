@@ -121,7 +121,8 @@ function matches(seen, expected, { ordered = true } = {}) {
   });
 }
 const NONE = Object.fromEntries(ALL.map(who => [who, []]));
-const gms = list => ({ "GM-1": list, "GM-2": list });
+/** La carta es para todos los usuarios, tengan o no permiso sobre el Actor. */
+const everyone = list => Object.fromEntries(ALL.map(who => [who, list]));
 const brief = seen => Object.fromEntries(Object.entries(seen).map(([who, s]) => [who, { cartas: s.cards.map(c => `${c.type}:${c.name} ${c.ms}ms`), max: s.peak, avisos: s.notes.length, chat: s.chat }]));
 /** Fija saldos sin que cuente como caso (nunca pasa por un cruce a 5). */
 const prime = async (uuid, dharma, karma) => {
@@ -191,9 +192,9 @@ try {
     await until(() => ev(() => __cards.length), 4000);
     const inert = await T["Jug-1"].ev(() => { const host = document.querySelector("[data-mtrol-destiny-reveal]"); return host && document.elementFromPoint(innerWidth / 2, innerHeight / 2) !== host; });
     await wait(700); await shot("Jug-1", "01-dorso"); await wait(1100); await shot("Jug-1", "02-giro"); await wait(1700);
-    await Promise.all([shot("Jug-1", "03-dharma-jugador"), shot("GM-1", "04-dharma-gm"), shot("Jug-2", "05-dharma-sin-permiso")]);
-    const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
-    check("4→5 por el controlador de la hoja: una carta por cliente autorizado, 6 s y no tapa los clics", await setting && matches(seen, want) && inert && Object.values(seen).every(s => s.chat === 0), { ...brief(seen), inert });
+    await Promise.all([shot("Jug-1", "03-dharma-jugador"), shot("GM-1", "04-dharma-gm"), shot("Jug-2", "05-dharma-jugador-sin-permiso")]);
+    const want = everyone(["dharma:Ana"]), seen = await settle(want);
+    check("4→5 por el controlador de la hoja: una carta en cada cliente, 6 s y no tapa los clics", await setting && matches(seen, want) && inert && Object.values(seen).every(s => s.chat === 0), { ...brief(seen), inert });
     await ev(async uuid => { await (await fromUuid(uuid)).sheet.close(); }, ids.ana);
   });
 
@@ -212,7 +213,7 @@ try {
   await block("volver a 5 y recarga", async () => {
     await prime(ids.ana, 4, 0);
     await gmSet(ids.ana, "dharma", 5);
-    const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
+    const want = everyone(["dharma:Ana"]), seen = await settle(want);
     check("5→4→5: vuelve a aparecer una vez", matches(seen, want), brief(seen));
     await T["Jug-1"].page.reload({ waitUntil: "domcontentloaded" }); await prepare(T["Jug-1"]); await reset();
     await T["GM-1"].ev(async uuid => { await (await fromUuid(uuid)).update({ "system.vitales.hp.value": 4 }); }, ids.ana);
@@ -223,7 +224,7 @@ try {
   await block("0 a 5 y recurso doble", async () => {
     await prime(ids.ana, 0, 0);
     await T["GM-1"].ev(async uuid => { await (await fromUuid(uuid)).update({ "system.recursos.dharma": 5, "system.recursos.karma": 5 }); }, ids.ana);
-    const list = ["dharma:Ana", "karma:Ana"], want = { ...gms(list), "Jug-1": list, "Jug-2": [] };
+    const list = ["dharma:Ana", "karma:Ana"], want = everyone(list);
     setTimeout(() => shot("Jug-1", "06-karma-jugador"), 10200);
     const seen = await settle(want);
     check("0→5 en Dharma y Karma a la vez: dos cartas en cola, sin superponerse", matches(seen, want), brief(seen));
@@ -232,8 +233,8 @@ try {
   await block("dos actores", async () => {
     await prime(ids.ana, 4, 0); await prime(ids.beto, 0, 4);
     await T["GM-1"].ev(async ({ ana, beto }) => { await Actor.updateDocuments([{ _id: ana.split(".")[1], "system.recursos.dharma": 5 }, { _id: beto.split(".")[1], "system.recursos.karma": 5 }]); }, ids);
-    const want = { ...gms(["dharma:Ana", "karma:Beto"]), "Jug-1": ["dharma:Ana"], "Jug-2": ["karma:Beto"] }, seen = await settle(want);
-    check("dos actores en una misma escritura: cada jugador ve sólo el suyo", matches(seen, want, { ordered: false }), brief(seen));
+    const want = everyone(["dharma:Ana", "karma:Beto"]), seen = await settle(want);
+    check("dos actores en una misma escritura: todos ven las dos", matches(seen, want, { ordered: false }), brief(seen));
   });
 
   await block("tirada", async () => {
@@ -247,7 +248,7 @@ try {
       const root = actor.sheet.element?.[0] ?? actor.sheet.element;
       root.querySelector('.mtrol-roll-atributo[data-atributo="fuerza"]').click();
     }, ids.ana);
-    const want = { ...gms(["karma:Ana"]), "Jug-1": ["karma:Ana"], "Jug-2": [] };
+    const want = everyone(["karma:Ana"]);
     await until(() => ev(() => __cards.length), 15000);
     await wait(3600); await shot("GM-2", "07-karma-tirada-gm2");
     const seen = await settle(want), now = await values(ids.ana);
@@ -259,7 +260,7 @@ try {
   await block("dos cartas en una tirada", async () => {
     await prime(ids.ana, 2, 0);
     const out = await criticals(ids.ana, 10, "Jug-1"), list = ["dharma:Ana", "dharma:Ana"];
-    const want = { ...gms(list), "Jug-1": list, "Jug-2": [] }, seen = await settle(want), now = await values(ids.ana);
+    const want = everyone(list), seen = await settle(want), now = await values(ids.ana);
     check("diez críticos juntos (Dharma 2 + 10 = 2, saldo sin cambios): dos cartas, una por aviso del chat", out === "ok" && matches(seen, want) && agree(now, [2, 0]) && ALL.every(who => seen[who].chat === 2), { out, now, ...brief(seen) });
   });
 
@@ -276,13 +277,13 @@ try {
   await block("tokens", async () => {
     await prime(ids.ana, 4, 0);
     await T["GM-1"].ev(async uuid => { await (await fromUuid(uuid)).actor.update({ "system.recursos.dharma": 5 }); }, ids.token);
-    let want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
+    let want = everyone(["dharma:Ana"]), seen = await settle(want);
     check("token vinculado: una carta", matches(seen, want), brief(seen));
 
     await prime(ids.sint1, 4, 4); await prime(ids.sint2, 4, 0);
     const name = "Duende";
     const a = await gmSet(ids.sint1, "dharma", 5), b = await fumble(ids.sint1);
-    want = { ...gms([`dharma:${name}`, `karma:${name}`]), "Jug-1": [], "Jug-2": [`dharma:${name}`, `karma:${name}`] }; seen = await settle(want);
+    want = everyone([`dharma:${name}`, `karma:${name}`]); seen = await settle(want);
     const now = { sint1: await values(ids.sint1), sint2: await values(ids.sint2), base: await values(ids.duende) };
     check("token no vinculado: valor y tirada, sin tocar su gemelo ni el actor base", a && b === "ok" && matches(seen, want) && agree(now.sint1, [5, 0]) && agree(now.sint2, [4, 0]) && agree(now.base, [0, 0]), { a, b, now, ...brief(seen) });
 
@@ -290,9 +291,12 @@ try {
     await prime(ids.sint1, 4, 0);
     for (const scene of ["Otra", "Cartas"]) { await each(async scene => { await game.scenes.getName(scene).view(); }, scene); await wait(1200); }
     const replaced = await T["Jug-2"].ev(async uuid => { const token = (await fromUuid(uuid)).token, before = token.actor; token.delta?._createSyntheticActor?.({ reinitializeCollections: true }); token.reset?.(); return token.actor !== before; }, ids.sint1).catch(error => error.message);
+    // Jug-1 no tiene permiso sobre el Duende y además queda mirando otra escena.
+    await T["Jug-1"].ev(async () => { await game.scenes.getName("Otra").view(); }); await wait(1200);
     await reset(); await gmSet(ids.sint1, "dharma", 5);
-    want = { ...gms([`dharma:${name}`]), "Jug-1": [], "Jug-2": [`dharma:${name}`] }; seen = await settle(want);
-    check("token no vinculado después de cambiar de escena: una carta", matches(seen, want), { replaced, ...brief(seen) });
+    want = everyone([`dharma:${name}`]); seen = await settle(want);
+    check("token no vinculado después de cambiar de escena: una carta, también para quien mira otra escena", matches(seen, want), { replaced, ...brief(seen) });
+    await T["Jug-1"].ev(async () => { await game.scenes.getName("Cartas").view(); }); await wait(1200);
   });
 
   await block("dos GM a la vez", async () => {
@@ -304,7 +308,7 @@ try {
       await prime(ids.ana, 4, 0);
       await each(() => { window.__marks = 0; window.__markHook ??= Hooks.on("updateActor", (_actor, _changes, options) => { if (options.mtrolDestinyReveal) __marks += 1; }); });
       const out = await Promise.all([write("GM-1"), write("GM-2")]);
-      const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
+      const want = everyone(["dharma:Ana"]), seen = await settle(want);
       check(`dos GM fijan 5 al mismo tiempo ${name}: una sola carta`, matches(seen, want), { out, escriturasConMarca: await each(() => __marks), ...brief(seen) });
     }
   });
@@ -325,7 +329,7 @@ try {
     const round0 = await T["GM-1"].ev(() => [game.combat.round, game.combat.turn]);
     await T["GM-1"].ev(async () => { await game.combat.nextTurn(); });
     const round1 = await T["GM-1"].ev(() => [game.combat.round, game.combat.turn]);
-    const want = { ...gms(["dharma:Ana"]), "Jug-1": ["dharma:Ana"], "Jug-2": [] }, seen = await settle(want);
+    const want = everyone(["dharma:Ana"]), seen = await settle(want);
     check("con HUD y combate: la carta deja pasar los clics y el turno avanza", target && under !== "null" && hud?.hit === true && JSON.stringify(round0) !== JSON.stringify(round1) && matches(seen, want), { under, hud, round0, round1, ...brief(seen) });
     await T["GM-1"].ev(async () => { for (const c of [...game.combats]) await c.delete(); }); await wait(400);
   });
@@ -337,7 +341,7 @@ try {
     await gmSet(ids.raro, "dharma", 5);
     await until(() => T["Jug-1"].ev(() => __cards.length), 4000); await wait(3000);
     const reduced = await T["Jug-1"].ev(() => { const r = document.querySelector("[data-mtrol-destiny-reveal]").shadowRoot; return { transform: r.querySelector("article").style.transform, frente: !r.querySelector('img[alt="Dharma"]').hidden }; });
-    const name = '<img src=x onerror="window.__xss=1">Ñandú', want = { ...gms([`dharma:${name}`]), "Jug-1": [`dharma:${name}`], "Jug-2": [] }, seen = await settle(want);
+    const name = '<img src=x onerror="window.__xss=1">Ñandú', want = everyone([`dharma:${name}`]), seen = await settle(want);
     await T["GM-2"].ev(() => { window.requestAnimationFrame = __raf; }); await T["Jug-1"].page.emulateMedia({ reducedMotion: "no-preference" });
     const xss = await each(() => Boolean(window.__xss));
     check("nombre con HTML como texto, sin giro con movimiento reducido y cierre a los 6 s sin cuadros", matches(seen, want) && reduced.transform === "" && reduced.frente && Object.values(xss).every(v => !v), { reduced, xss, ...brief(seen) });

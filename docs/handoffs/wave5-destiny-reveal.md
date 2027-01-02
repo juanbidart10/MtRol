@@ -31,6 +31,19 @@ BLOCKERS:
 - NONE
 ```
 
+## R2 — La ven todos (2027-01-02)
+```
+BASE_SHA: 37c80d2 (develop, v1.4.11)
+HEAD_SHA: HEAD del PR
+DELTA:
+- scripts/ui/destiny-reveal.js: se quita el filtro por permiso (canSeeDestinyReveal)
+- tests/destiny-reveal.test.mjs: RED 67bacdc → GREEN en el commit siguiente
+- tools/qa/destiny-reveal/run.mjs: los cuatro clientes esperan la misma carta; suma un jugador sin permiso que mira otra escena
+TESTS: `npm test` 3782/3781/0/1; focalizados 14/14
+FOUNDRY: 14.365, 2 GM + 2 jugadores, 22/22 @ 5943867 (después sólo documentación), 166 s; evidencia en C:\FoundryRuntime\QA\evidencia\destiny-reveal-todos
+```
+Pedido de Juan: la carta debe verse en todos los usuarios. Foundry ya entrega `updateActor` a cada cliente, tenga o no permiso sobre el Actor, así que no hace falta un mensaje nuevo. No cambian permisos, reglas, valores ni el aviso del chat. Efecto a tener en cuenta: el nombre de un enemigo que saca carta aparece en grande para todos; el chat público ya lo mostraba en las tiradas. Las tablas de Foundry de abajo son de R1.
+
 ## Por qué no alcanza con observar el valor
 `mtrolAplicarDharmaKarma` reinicia el contador en la misma escritura: 4+1 se guarda como 0. El módulo de prueba, que compara valores en `updateActor`, no ve ninguna carta obtenida por dados. Sólo ve un valor fijado en 5, y la hoja no ofrece ese clic (`resource-segments.js` deja pulsar del 1 al 4).
 
@@ -55,7 +68,7 @@ BLOCKERS:
 | --- | --- |
 | Notificación «… obtuvo una Carta de …» | sólo el GM primario, que ejecuta la operación (sin cambios) |
 | Tarjeta del chat «alcanzó 5 puntos de …» | todos: `ChatMessage.create` sin `whisper` ni modo es público (sin cambios) |
-| Carta animada (nueva) | GM y usuarios con permiso OBSERVER o mayor sobre ese Actor |
+| Carta animada | R1 (v1.4.10 y v1.4.11): GM y usuarios con permiso OBSERVER o mayor sobre ese Actor. **Desde R2: todos los usuarios conectados** |
 
 La tarjeta del chat ya mostraba el nombre del Actor a todos, también a quien no lo observa. No se tocó.
 
