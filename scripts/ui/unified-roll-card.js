@@ -9,6 +9,8 @@ import { buildUnifiedCardModel } from "./unified-roll-card-model.js";
 
 export const CHAT_CARD_DESIGN_SETTING = "chatCardDesign";
 const FACES_WITH_ART = Object.freeze([4, 6, 8, 10, 12, 20]);
+// El D8 entregado dibuja un D10: se usa el octaedro que trae Foundry hasta tener el arte corregido.
+const D8_ART = "icons/svg/d8-grey.svg";
 const TEXT_CARD_SELECTORS = [".mtrol-chat-card", ".mtrol-trade-chat"];
 
 /** Desgloses abiertos en este cliente: un mensaje que se vuelve a dibujar conserva el suyo. */
@@ -55,13 +57,15 @@ function describeDie(die, group) {
 
 function createDie(d, die, group) {
   const description = describeDie(die, group);
-  return node(d, "li", "mtrol-ucard__die", {
+  const item = node(d, "li", "mtrol-ucard__die", {
     title: description, label: description,
     data: {
       faces: FACES_WITH_ART.includes(die.faces) ? String(die.faces) : "other", resultId: die.id, role: group.role,
       ...(die.mark ? { mark: die.mark } : {}), ...(die.dharma ? { dharma: "true" } : {})
     }
   }, node(d, "span", "", { text: die.value }));
+  if (die.faces === 8) item.setAttribute("style", `--die-art: url("${new URL(D8_ART, d.baseURI ?? "http://localhost/").href}")`);
+  return item;
 }
 
 function createDicePanel(d, model) {

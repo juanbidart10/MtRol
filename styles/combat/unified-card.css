@@ -134,8 +134,7 @@
 .chat-message .mtrol-ucard__die[data-faces="4"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d4.webp"); }
 .chat-message .mtrol-ucard__die[data-faces="4"] > span { transform: translateY(18%); }
 .chat-message .mtrol-ucard__die[data-faces="6"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d6.webp"); }
-/* El D8 entregado dibuja un D10: se usa el octaedro de Foundry, oscurecido, hasta tener el arte corregido. */
-.chat-message .mtrol-ucard__die[data-faces="8"] { --die-art: url("../../../../icons/svg/d8-grey.svg"); }
+/* D8: el dibujo lo pone unified-roll-card.js (octaedro de Foundry, oscurecido acá). */
 .chat-message .mtrol-ucard__die[data-faces="8"]::before { filter: brightness(.42) sepia(.35) drop-shadow(0 0 1px #d9c9a8) drop-shadow(0 0 2px var(--card-glow)); }
 .chat-message .mtrol-ucard__die[data-faces="10"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d10.webp"); }
 .chat-message .mtrol-ucard__die[data-faces="12"] { --die-art: url("../../assets/ui/chat/cards-v11/dado-d12.webp"); }

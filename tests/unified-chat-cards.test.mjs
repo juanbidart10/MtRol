@@ -305,6 +305,9 @@ test("todo el arte que pide el CSS está en el paquete y es liviano", async () =
   assert.doesNotMatch(css, /https?:|!important/);
 });
 
-test("el D8 usa el octaedro de Foundry mientras el recurso entregado dibuje un D10", async () => {
-  assert.match(await read("styles/combat/unified-card.css"), /data-faces="8"\] \{ --die-art: url\("\.\.\/\.\.\/\.\.\/\.\.\/icons\/svg\/d8-grey\.svg"\)/);
+test("el D8 usa el octaedro de Foundry mientras el recurso entregado dibuje un D10", () => {
+  const { content } = render({ id: "d8", rolls: [roll(13, die(8, 8), op("+"), die(10, 5))], flags: { mtrol: { rollCard: { title: "Tajo", total: 13 } } } });
+  const [d8, d10] = content.querySelector(".mtrol-ucard__dice").querySelectorAll(".mtrol-ucard__die");
+  assert.match(d8.attrs.style, /icons\/svg\/d8-grey\.svg/);
+  assert.equal(d10.attrs.style, undefined);
 });
