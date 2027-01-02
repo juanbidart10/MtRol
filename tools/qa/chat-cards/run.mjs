@@ -255,7 +255,7 @@ try {
       skill("Ojo de Ulghur", `${art}ojo-de-ulghur.png`, { ...opposed, actionDomain: "MAGICAL", damageType: "magical", formula: "1d4 + 50", damageFormula: "2d6 + @atributos.inteligencia" }),
       skill("Filo arcano", `${art}orbe-aumentado.png`, { ...opposed, actionDomain: "HYBRID", damageType: "hybrid", formula: "1d4 + 50", damageFormula: "1d12 + 2" }),
       skill("Golpe parejo", `${art}cadenas-infernales.png`, { ...opposed, actionDomain: "PHYSICAL", damageType: "physical", formula: "1d4 + 10", damageFormula: "1d6 + 1" }),
-      { name: "Poción menor", type: "objeto", img: "icons/consumables/potions/bottle-round-corked-red.webp", system: { tipoObjeto: "consumible", cantidad: 3, consumible: { operacion: "recuperar", recurso: "hp", valor: 15 } } },
+      { name: "Poción menor", type: "objeto", img: "icons/consumables/potions/bottle-round-corked-red.webp", system: { tipoObjeto: "consumible", cantidad: 3, consumible: { operacion: "restore", recurso: "hp", valor: 15 } } },
       { name: "Escudo viejo", type: "objeto", img: "icons/svg/shield.svg", system: { tipoObjeto: "escudo", cantidad: 1 } }
     ]);
     const react = (extra, formula) => ({ ...opposed, actionDomain: "PHYSICAL", damageType: null, effect: "none", ejecutaDanio: false, resolutionResult: "defense", actionType: "defense", formula, ...extra });
@@ -311,7 +311,7 @@ try {
     await dressed("consumible con el vestido nuevo", potion, /Poción menor/);
     const [state] = await created(() => gm(async id => { const r = await game.mtrol.states.applyState?.(game.actors.get(id), "poison").catch(e => e.message); return String(r?.reasonCode ?? r); }, ids.beto), { ms: 6000 }).catch(error => { check("estado", false, error.message); return []; });
     if (state) await dressed("estado con el vestido nuevo", state, /./);
-    const [broken] = await created(() => gm(async id => { const a = game.actors.get(id), item = a.items.getName("Escudo viejo"); await a.update({ "system.equipamiento.manoIzq": item.id }); return (await import("/systems/mtrol/scripts/items/item-destruction-engine.js")).destroyEquippedItem({ actor: a, item, slot: "manoIzq", reason: "qa" }).then(r => JSON.stringify(r), e => e.message); }, ids.ana), { ms: 6000 }).catch(error => { check("roto", false, error.message); return []; });
+    const [broken] = await created(() => gm(async id => { const a = game.actors.get(id), item = a.items.getName("Escudo viejo"); await a.update({ "system.equipamiento.manoIzq": item.id }); return (await import("/systems/mtrol/scripts/items/item-destruction-engine.js")).destroyEquippedItem({ actor: a, item, slot: "manoIzq", reason: "destruido", createChatMessage: true }).then(r => JSON.stringify(r), e => e.message); }, ids.ana), { ms: 6000 }).catch(error => { check("roto", false, error.message); return []; });
     if (broken) await dressed("objeto roto con el vestido nuevo", broken, /Escudo viejo/);
     await openSheet("Jug-1", ids.ana);
     const [day] = await created(() => T["Jug-1"].ev(id => { const s = game.actors.get(id).sheet, root = s.element[0] ?? s.element; root.querySelector(".mtrol-restaurar-dia").click(); return "ok"; }, ids.ana)).catch(async () => {
