@@ -1180,3 +1180,74 @@ test("T19: guardrail: el paquete no escribe reservas ni Items por su cuenta ni a
   assert.doesNotMatch(read("scripts/core/sockets.js"), /gm-recover|GMRecover|dispatchTradeRecoveryLocal/);
   assert.doesNotMatch(read("templates/apps/trade-recovery-app.html"), /forzar|liberar|data-recovery-action="(?!reevaluate|export|recover")/i);
 });
+// ------------------------------------------------------------- ST-H1: fidelidad y conservación en la sesión
+const DISPATCH_A = "debit-dispatch:0";
+const closedAs = () => [persisted.sessions, [...new Set(states())]];
+
+test("ST-H1: corte con la intención de débito guardada: el relevado no debita y «Reintentar» termina una sola vez", async () => {
+  const session = await afterCheckpoint(DISPATCH_A);
+  assert.deepEqual([quantityOf(actorA, "potion"), quantityOf(actorB, "potion")], [10, 3], "sin débito tras el relevo");
+  const names = Object.keys(receiptOf().checkpoints);
+  assert.ok(names.some(name => name.startsWith(DISPATCH_A)));
+  assert.equal(names.some(name => name.startsWith(DEBIT_A)), false);
+  assert.equal((await view(session)).verdict, "RESUMABLE");
+  const result = await act(session);
+  assert.deepEqual([result.outcome, result.state], ["closed", "COMPLETED"]);
+  assert.equal(actorWrites.length, 2, "sólo los dos débitos");
+  assertExactTransfer();
+  assert.deepEqual(closedAs(), [{}, ["COMMITTED"]]);
+});
+
+test("ST-H1: corte con la intención de débito guardada: el pase automático la termina una sola vez", async () => {
+  await afterCheckpoint(DISPATCH_A);
+  await A.recoverTradeTransactionsAuthoritative();
+  assertExactTransfer();
+  assert.deepEqual(closedAs(), [{}, ["COMMITTED"]]);
+});
+
+test("ST-H1: «Reintentar» no toma su propia intención de débito por un cambio ajeno", async () => {
+  const session = await afterCheckpoint(CREDIT_B);
+  assert.equal((await act(session)).state, "COMPLETED");
+  assert.ok(Object.keys(receiptOf().checkpoints ?? {}).length === 0 ||
+    Object.keys(receiptOf().checkpoints).some(name => name.startsWith("debit-dispatch:")));
+  assertExactTransfer();
+});
+
+test("ST-H1 (C): el objeto creado desaparece antes del débito: no se descuenta ni se da por completado", async () => {
+  const session = await negotiateReadyForLastConfirm();
+  let removed = false;
+  onSet = () => {
+    if (removed || !Object.keys(receiptOf()?.checkpoints ?? {}).some(name => name.startsWith(CREDIT_B))) return;
+    removed = true;
+    dropItem(actorB, "potion");
+  };
+  await assert.rejects(lastConfirm(session));
+  assert.equal(removed, true);
+  assertNoTransfer();
+  assert.notEqual(receiptOf().status, "completed");
+  assert.deepEqual(closedAs(), [{}, ["ROLLED_BACK"]], "revertido y con las reservas libres");
+});
+
+for (const [name, method, pick] of [
+  ["(D) el alta", "createEmbeddedDocuments", () => actorB],
+  ["(B) el débito parcial", "updateEmbeddedDocuments", () => actorA],
+  ["(B) el débito completo", "deleteEmbeddedDocuments", () => actorB]
+]) {
+  test(`ST-H1 ${name} se aplica y su respuesta se pierde: vuelve a la cantidad inicial y libera las reservas`, async () => {
+    const session = await negotiateReadyForLastConfirm();
+    const actor = pick();
+    const original = actor[method];
+    let lost = false;
+    actor[method] = async (...args) => {
+      const made = await original(...args);
+      if (!lost) { lost = true; throw new Error("se perdió la respuesta"); }
+      return made;
+    };
+    await assert.rejects(lastConfirm(session), /fue revertida/);
+    assert.equal(lost, true);
+    assertNoTransfer();
+    assert.equal(receiptOf().failureSafety, "rolled-back");
+    assert.deepEqual(closedAs(), [{}, ["ROLLED_BACK"]]);
+    assert.deepEqual(persisted.recovery.reviews, {});
+  });
+}

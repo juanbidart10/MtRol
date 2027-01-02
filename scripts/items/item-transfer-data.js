@@ -2,6 +2,13 @@ import { MTROL_OBJECT_TYPES, MTROL_COMPETENCE_TYPES } from "./item-invariants.js
 
 const SUPPORTED_TYPES = [...MTROL_OBJECT_TYPES, ...MTROL_COMPETENCE_TYPES];
 const DOCUMENT_FIELDS = ["_id", "id", "uuid", "parent", "actor", "ownership", "folder", "sort", "_stats"];
+const PROVENANCE_STATS = ["compendiumSource", "duplicateSource"];
+
+// ST-H1: evidencia de operaciones de otro documento; nunca viaja al destino
+// cuando el llamador pide `stripTransientFlags` (Trade).
+export const MTROL_TRANSIENT_ITEM_FLAGS = Object.freeze([
+  "tradeTransfer", "groundPickup", "stackCredits", "stackDebits", "stackSplit", "groundDebits", "consumableDebit"
+]);
 
 function validateItem(item) {
   if (!item || !SUPPORTED_TYPES.includes(item.type)) throw new TypeError("Tipo de Item no soportado.");
@@ -23,15 +30,38 @@ export function createItemTransferSnapshot(source) {
  * are preserved, never guessed. Callers must review module-specific bindings.
  * destinationItemUuid must match the ID/parent used by the eventual creator.
  */
-export function reconstructItemTransferData(snapshot, { quantity, destinationItemUuid = null } = {}) {
+export function reconstructItemTransferData(snapshot, {
+  quantity,
+  destinationItemUuid = null,
+  preserveProvenanceStats = false,
+  stripTransientFlags = false
+} = {}) {
   if (snapshot?.schemaVersion !== 1) throw new TypeError("Schema de transferencia no soportado.");
   validateItem(snapshot.item);
   const data = structuredClone(snapshot.item);
   const changes = [];
   for (const field of DOCUMENT_FIELDS) {
     if (!Object.hasOwn(data, field)) continue;
+    const original = data[field];
     delete data[field];
+    if (field === "_stats" && preserveProvenanceStats && original && typeof original === "object") {
+      const provenance = Object.fromEntries(PROVENANCE_STATS
+        .filter(key => Object.hasOwn(original, key) && original[key] !== undefined)
+        .map(key => [key, structuredClone(original[key])]));
+      if (Object.keys(provenance).length) {
+        data._stats = provenance;
+        changes.push({ path: "_stats", operation: "reduce", reason: "provenance-preserved" });
+        continue;
+      }
+    }
     changes.push({ path: field, operation: "omit", reason: "destination-document-metadata" });
+  }
+  if (stripTransientFlags && data.flags?.mtrol && typeof data.flags.mtrol === "object") {
+    for (const flag of MTROL_TRANSIENT_ITEM_FLAGS) {
+      if (!Object.hasOwn(data.flags.mtrol, flag)) continue;
+      delete data.flags.mtrol[flag];
+      changes.push({ path: `flags.mtrol.${flag}`, operation: "omit", reason: "transient-operation-mark" });
+    }
   }
   if (quantity !== undefined) {
     const original = data.system.cantidad;

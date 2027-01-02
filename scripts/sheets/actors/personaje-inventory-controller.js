@@ -1,5 +1,6 @@
 import { desequiparObjeto } from "../../items/equipment-engine.js";
 import { getItemUnitWeight, isMtrolCompetence, isMtrolObject } from "../../items/item-invariants.js";
+import { createItemTransferSnapshot, reconstructItemTransferData } from "../../items/item-transfer-data.js";
 import {
   assertCanAddItems, assertNoDuplicateCompetency, createCompetenceCopy, importCompetence, isCatalogCompetence
 } from "../../competencies/competence-import-service.js";
@@ -48,6 +49,35 @@ export async function createSheetItem(actor, itemData, { user = game.user } = {}
   return actor.createEmbeddedDocuments("Item", [itemData]);
 }
 
+// ST-H1: copia sin pérdidas. Los valores por defecto sólo completan lo que a un
+// objeto heredado le falta; nunca reemplazan ni descartan un campo del origen.
+function createObjectCopy(actor, item) {
+  const id = foundry.utils.randomID();
+  const { data } = reconstructItemTransferData(createItemTransferSnapshot(item), {
+    destinationItemUuid: `${actor.uuid}.Item.${id}`,
+    preserveProvenanceStats: true,
+    stripTransientFlags: true
+  });
+  if (data.type === "item") data.type = "objeto";
+  const { system } = data;
+  data.system = {
+    ...system,
+    tipoObjeto: system.tipoObjeto ?? "general",
+    cantidad: system.cantidad ?? 1,
+    material: system.material ?? "",
+    peso: getItemUnitWeight(data),
+    equipable: system.equipable ?? false,
+    equipado: false,
+    slot: system.slot ?? "",
+    defensa: system.defensa ?? 0,
+    defensaBase: system.defensaBase ?? system.defensa ?? 0,
+    danio: system.danio ?? "",
+    valor: system.valor ?? 0,
+    descripcion: system.descripcion ?? system.description ?? ""
+  };
+  return actor.createEmbeddedDocuments("Item", [{ ...data, _id: id }], { keepId: true });
+}
+
 export async function importDroppedItem(actor, data, { user = game.user } = {}) {
   requireGM(user);
   const item = await Item.implementation.fromDropData(data);
@@ -61,23 +91,7 @@ export async function importDroppedItem(actor, data, { user = game.user } = {}) 
     return { created: createdIds, sourceName: item.name };
   }
   if (isMtrolCompetence(item)) return { created: await createCompetenceCopy(actor, item), sourceName: item.name };
-  const itemData = item.toObject();
-  if (itemData.type === "item") itemData.type = "objeto";
-  itemData.system = {
-    tipoObjeto: itemData.system?.tipoObjeto ?? "general",
-    cantidad: itemData.system?.cantidad ?? 1,
-    material: itemData.system?.material ?? "",
-    peso: getItemUnitWeight(itemData),
-    equipable: itemData.system?.equipable ?? false,
-    equipado: false,
-    slot: itemData.system?.slot ?? "",
-    defensa: itemData.system?.defensa ?? 0,
-    defensaBase: itemData.system?.defensaBase ?? itemData.system?.defensa ?? 0,
-    danio: itemData.system?.danio ?? "",
-    valor: itemData.system?.valor ?? 0,
-    descripcion: itemData.system?.descripcion ?? itemData.system?.description ?? ""
-  };
-  const created = await actor.createEmbeddedDocuments("Item", [itemData]);
+  const created = await createObjectCopy(actor, item);
   return { created, sourceName: item.name };
 }
 

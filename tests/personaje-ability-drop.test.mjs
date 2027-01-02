@@ -345,16 +345,15 @@ test("el Primary revalida a quien pide y su propia primacía antes de crear", as
   assert.equal(copies(actor), 1);
 });
 
-test("equipamiento y otros Items: los datos creados no cambian", async () => {
+test("equipamiento y otros Items: copia completa, sin equipar y con identidad propia (ST-H1)", async () => {
   const system = { tipoObjeto: "arma", cantidad: 3, material: "acero", peso: 2, equipable: true, equipado: true, slot: "manoDer",
-    defensa: 1, defensaBase: 2, danio: "1d8", valor: 10, descripcion: "x", ajeno: "se descarta" };
+    defensa: 1, defensaBase: 2, danio: "1d8", valor: 10, descripcion: "x", consumible: { operacion: "restore", recurso: "hp", valor: 10 }, slots: 2 };
   for (const type of ["objeto", "item"]) {
     const { data, write } = await drop(makeItem({ type, system }));
-    const { ajeno, ...expected } = system;
     assert.equal(data.type, "objeto");
-    assert.deepEqual(data.system, { ...expected, equipado: false });
-    assert.equal(data.folder, "carpeta");
-    assert.equal(data._id, "source");
-    assert.deepEqual(write.options, {});
+    assert.deepEqual(data.system, { ...system, equipado: false });
+    assert.equal(Object.hasOwn(data, "folder"), false);
+    assert.notEqual(data._id, "source");
+    assert.deepEqual(write.options, { keepId: true });
   }
 });

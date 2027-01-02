@@ -224,7 +224,8 @@ export function diagnoseTradeSession(runtime, { sessionId, actors }) {
 // Lo único que la acción agrega al receipt son sus propios checkpoints: los
 // vigentes al confirmar no cambian y no aparece ninguno ajeno al plan.
 function findCheckpointChange(confirmed, current) {
-  const own = new Set(confirmed.plan?.entries.flatMap(({ entryKey }) => [`credit:${entryKey}`, `debit:${entryKey}`]));
+  const own = new Set(confirmed.plan?.entries.flatMap(({ entryKey }) =>
+    [`credit:${entryKey}`, `debit-dispatch:${entryKey}`, `debit:${entryKey}`]));
   const names = new Set([...Object.keys(confirmed.checkpoints), ...Object.keys(current.checkpoints)]);
   for (const name of names) {
     if (same(confirmed.checkpoints[name], current.checkpoints[name])) continue;
