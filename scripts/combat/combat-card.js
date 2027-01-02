@@ -124,6 +124,7 @@ export async function crearCombatCard({
       formula: damageRoll.formula ?? "",
       total: finalDanio,
       attributeAdjustments,
+      outcome: { base: baseDanio, extra: extraCritico },
       received: buildReceivedDamage(targetActor, resultadoDanio, finalDanio),
       icon: cardContext.icon ?? actor.img ?? ""
     },

@@ -1,5 +1,11 @@
 {
   "MTROL": {
+    "ChatCards": {
+      "SettingName": "Chat card design",
+      "SettingHint": "\"Unified\" shows the ability image, dice, bonuses and total. \"Previous\" brings back the vertical cards. It changes no roll and no saved message.",
+      "Unified": "Unified",
+      "Legacy": "Previous"
+    },
     "StatusFx": {
       "Confused": "Confused",
       "SettingName": "Animated status effects",

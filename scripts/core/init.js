@@ -78,6 +78,7 @@ import {
 import {
   registerMtrolPremiumRollCards
 } from "../ui/chat-roll-card-renderer.js";
+import { enhanceMtrolChatCard, registerChatCardDesignSetting } from "../ui/unified-roll-card.js";
 
 import {
   installMtrolStatesApi
@@ -290,7 +291,8 @@ export async function initMtrol() {
   registerNarrativeCapabilityCommands();
   registerOppositionChatHandler();
   registerResolvedDamageChatHandler();
-  registerMtrolPremiumRollCards();
+  registerChatCardDesignSetting();
+  registerMtrolPremiumRollCards(enhanceMtrolChatCard);
   registerMtrolActionHud();
   installStatusFx();
 

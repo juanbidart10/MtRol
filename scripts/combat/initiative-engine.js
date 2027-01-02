@@ -148,6 +148,15 @@ export async function rollMtrolInitiative(actor) {
       categoryLabel: "Iniciativa",
       formula: "1D10 + DESTREZA + 1D10",
       total: totalFinal,
+      modifierSources: [{ label: "Destreza", value: actor.system?.atributos?.destreza }],
+      outcome: {
+        base: totalBase,
+        extra: evaluacion.totalExtra,
+        adjustments: [
+          { label: "Preparación", value: preparationBonus },
+          { label: "Dado secundario", value: secondaryRoll.total }
+        ]
+      },
       preparation: preparationBonus,
       icon: actor.img ?? ""
     },

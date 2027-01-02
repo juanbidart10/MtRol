@@ -145,7 +145,8 @@ const MAP_SET_CLASSIFICATION = Object.freeze({
     "scripts/trade/trade-api.js:clientSessions",
     "scripts/trade/trade-gm-runtime.js:monitors",
     "scripts/trade/trade-runtime.js:activeTradeApps",
-    "scripts/ui/chat-card-assets.js:unresolvedFamilyAudit"
+    "scripts/ui/chat-card-assets.js:unresolvedFamilyAudit",
+    "scripts/ui/unified-roll-card.js:openBreakdowns"
   ]),
   legitimate: new Set([
     "scripts/actions/action-engine.js:presentationInFlight",

@@ -15,12 +15,32 @@
   margin: 0;
 }
 
-.mtrol-consumable-card .mtrol-consumable-card__resource {
-  margin-bottom: 0;
-  font-size: 1.1em;
-}
-
 .mtrol-consumable-card .mtrol-consumable-card__full {
   color: var(--mtrol-muted, #c6b995);
   font-style: italic;
 }
+
+/* Cuánto recuperó: azul para MP, verde para HP. Lo usan los consumibles y Meditar, en los dos diseños. */
+.mtrol-chat-card .mtrol-recovery {
+  --recovery: #7be08a;
+  --recovery-deep: #1f8a43;
+  margin: 10px 0;
+  padding: 9px 12px 11px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--recovery-deep) 42%, transparent), transparent 74%), rgb(6 6 8 / .74);
+  border: 1px solid color-mix(in srgb, var(--recovery) 62%, transparent);
+  border-radius: 4px;
+}
+.mtrol-chat-card .mtrol-recovery[data-resource="mp"] { --recovery: #79c4ff; --recovery-deep: #1763c4; }
+.mtrol-chat-card .mtrol-recovery p { margin: 0; }
+.mtrol-chat-card .mtrol-recovery__amount { color: color-mix(in srgb, var(--recovery) 50%, #fff); font-size: 12.5px; }
+.mtrol-chat-card .mtrol-recovery__amount strong {
+  display: block; color: var(--recovery); font-size: 31px; font-weight: 700; line-height: 1.1;
+  font-variant-numeric: lining-nums; text-shadow: 0 0 12px var(--recovery-deep), 0 1px 2px #000;
+}
+.mtrol-chat-card .mtrol-recovery__range { font-size: 13.5px; font-variant-numeric: lining-nums tabular-nums; }
+.mtrol-chat-card .mtrol-recovery__bar {
+  height: 9px; margin-top: 7px; border: 1px solid #b98c48; border-radius: 5px;
+  background: linear-gradient(90deg, var(--recovery-deep) var(--from), var(--recovery) var(--from) var(--to), #16131a var(--to));
+}
+.mtrol-chat-card .mtrol-recovery[data-empty] .mtrol-recovery__amount strong { color: #b9ab8d; text-shadow: none; }

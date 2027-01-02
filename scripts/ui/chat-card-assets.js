@@ -286,6 +286,39 @@ export function classifyMtrolCardFamily(context = {}) {
   return "attack";
 }
 
+/** De qué habilidad sale la tarjeta: la imagen se busca en ella al mostrarla y `img` es la del momento de la tirada. */
+function normalizeCardSource(data) {
+  const source = data.source ?? (data.item?.uuid
+    ? { itemUuid: data.item.uuid, img: data.item.img }
+    : data.competenciaUuid ? { itemUuid: data.competenciaUuid, img: data.icon } : null);
+  const itemUuid = String(source?.itemUuid ?? "").trim();
+  return itemUuid ? { itemUuid, img: String(source.img ?? "") } : null;
+}
+
+function normalizeLabelledValues(entries) {
+  return (Array.isArray(entries) ? entries : [])
+    .map(entry => ({ label: String(entry?.label ?? "").trim(), value: Number(entry?.value) }))
+    .filter(({ label, value }) => label && Number.isFinite(value) && value !== 0);
+}
+
+/**
+ * Partes del total que no están en los términos de la tirada: cadena crítica y
+ * ajustes del motor. Lo que no tiene nombre propio va en «Otros efectos», así la
+ * suma siempre cierra con el total autoritativo.
+ */
+function normalizeOutcome(outcome, total, attributeAdjustments) {
+  if (!outcome || typeof total !== "number") return null;
+  const base = Number(outcome.base);
+  const extra = Number(outcome.extra ?? 0);
+  if (![base, extra, total].every(Number.isFinite)) return null;
+  const adjustments = normalizeLabelledValues(outcome.adjustments);
+  const known = [...adjustments.map(entry => entry.value), ...attributeAdjustments.map(entry => entry.adjustment)]
+    .reduce((sum, value) => sum + value, base + extra);
+  const rest = Number((total - known).toFixed(6));
+  if (rest) adjustments.push({ label: "Otros efectos", value: rest });
+  return { base, extra, adjustments };
+}
+
 export function buildMtrolCardMetadata(data = {}, rolls = []) {
   const normalizedRolls = Array.isArray(rolls)
     ? rolls.filter(Boolean)
@@ -303,7 +336,8 @@ export function buildMtrolCardMetadata(data = {}, rolls = []) {
     family,
     state: resolveMtrolCardState(data),
     title: String(data.title ?? data.label ?? "Tirada MtROL"),
-    category: String(data.categoryLabel ?? MTROL_CARD_FAMILY_LABELS[family]),
+    // Al releer un mensaje guardado la categoría ya viene resuelta en `category`.
+    category: String(data.categoryLabel ?? (data.version === 10 ? data.category : null) ?? MTROL_CARD_FAMILY_LABELS[family]),
     rawFormula,
     formula: formatMtrolCardFormula(rawFormula),
     total: data.total ?? firstRoll?.total ?? null,
@@ -321,6 +355,15 @@ export function buildMtrolCardMetadata(data = {}, rolls = []) {
 
   const attributeAdjustments = normalizeAttributeAdjustments(data.attributeAdjustments);
   if (attributeAdjustments.length) metadata.attributeAdjustments = attributeAdjustments;
+
+  const source = normalizeCardSource(data);
+  if (source) metadata.source = source;
+
+  const modifierSources = normalizeLabelledValues(data.modifierSources);
+  if (modifierSources.length) metadata.modifierSources = modifierSources;
+
+  const outcome = metadata.state === "fumble" ? null : normalizeOutcome(data.outcome, metadata.total, attributeAdjustments);
+  if (outcome) metadata.outcome = outcome;
 
   const received = normalizeReceivedDamage(data.received);
   if (received) metadata.received = received;
