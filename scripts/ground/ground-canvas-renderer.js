@@ -2,7 +2,7 @@ import {
   GROUND_VISIBILITY,
   validateGroundPublicProjection
 } from "./ground-schema.js";
-import { createLevel1GroundPublicReader } from "./ground-repository.js";
+import { createLevel1GroundClosedReader, createLevel1GroundPublicReader } from "./ground-repository.js";
 import { logger } from "../utils/logger.js";
 
 export const GROUND_SIZE_FACTOR = 0.4;
@@ -101,6 +101,7 @@ export function createGroundCanvasLayerClass({
   CanvasLayerClass,
   pixi,
   createPublicReader = createLevel1GroundPublicReader,
+  createClosedReader = createLevel1GroundClosedReader,
   loadTexture = src => globalThis.foundry?.canvas?.loadTexture?.(src),
   getCanvas = () => globalThis.canvas ?? null,
   getIsGM = () => globalThis.game?.user?.isGM === true,
@@ -128,6 +129,7 @@ export function createGroundCanvasLayerClass({
       this.generation = 0;
       this.sceneId = null;
       this.publicReader = createPublicReader();
+      this.closedReader = null;
     }
 
     async _draw(options) {
@@ -166,8 +168,10 @@ export function createGroundCanvasLayerClass({
       const desired = new Map();
       try {
         const isGM = getIsGM();
+        const closed = isGM ? this.#closedGroundIds(sceneId) : null;
         const gridSize = canvas?.dimensions?.size ?? canvas?.grid?.size;
         for (const projection of projections) {
+          if (projection?.visibility === GROUND_VISIBILITY.INVISIBLE && closed?.has(projection.groundId)) continue;
           const model = buildGroundRenderModel(projection, { sceneId, isGM, gridSize });
           if (model) desired.set(model.groundId, model);
         }
@@ -201,6 +205,24 @@ export function createGroundCanvasLayerClass({
         this.#createEntry(desired.get(groundId), { generation, sceneId })
       ));
       return diff;
+    }
+
+    // El GM ve los Ground ocultos, no los cerrados. Si no se pueden leer, se
+    // muestran todos: ante la duda el GM ve de más, nunca de menos.
+    #closedGroundIds(sceneId) {
+      try {
+        this.closedReader ??= createClosedReader();
+        return this.closedReader.getClosedGroundIds(sceneId);
+      } catch (error) {
+        log.warn("GROUND_CANVAS", "closed Ground read failed", {
+          command: "ground.canvas.closed",
+          sceneId,
+          status: "isolated",
+          reasonCode: "GROUND_CLOSED_READ_FAILED",
+          error
+        });
+        return null;
+      }
     }
 
     async _tearDown(options) {
@@ -313,6 +335,7 @@ export function registerGroundCanvasLayer({
   CanvasLayerClass = globalThis.foundry?.canvas?.layers?.CanvasLayer,
   pixi = globalThis.PIXI,
   createPublicReader = createLevel1GroundPublicReader,
+  createClosedReader = createLevel1GroundClosedReader,
   loadTexture = src => globalThis.foundry?.canvas?.loadTexture?.(src),
   getCanvas = () => globalThis.canvas ?? null,
   getIsGM = () => globalThis.game?.user?.isGM === true,
@@ -333,7 +356,7 @@ export function registerGroundCanvasLayer({
     return { status: "COLLISION", layerClass: existing.layerClass ?? null };
   }
   const layerClass = createGroundCanvasLayerClass({
-    CanvasLayerClass, pixi, createPublicReader, loadTexture, getCanvas, getIsGM, log
+    CanvasLayerClass, pixi, createPublicReader, createClosedReader, loadTexture, getCanvas, getIsGM, log
   });
   layers.ground = { layerClass, group: "primary" };
   return { status: "REGISTERED", layerClass };

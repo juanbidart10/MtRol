@@ -1,14 +1,37 @@
 import {
+  isPrimaryActiveGM,
   requestPrimaryGM,
   SOCKET_TIMEOUT_REASON_CODE
 } from "../core/socket-requests.js";
 import { isMtrolActor, isMtrolObject } from "../items/item-invariants.js";
-import { GROUND_SOCKET_ACTION } from "../runtime/ground-commands.js";
+import { GROUND_SOCKET_ACTION, dispatchGroundCommandLocal } from "../runtime/ground-commands.js";
 
 let hooksRegistered = false;
 
 function defaultResolveUuid(uuid) {
   return globalThis.fromUuidSync?.(uuid) ?? null;
+}
+
+// PK-H2: Foundry no devuelve un socket a quien lo emite, así que el Primary GM
+// despacha su propio drop en este cliente, por el mismo command que los demás.
+// Devuelve la misma forma de respuesta que `requestPrimaryGM`.
+export async function requestGroundCommand(action, payload, options = {}, {
+  isPrimary = isPrimaryActiveGM,
+  dispatchLocal = dispatchGroundCommandLocal,
+  requestRemote = requestPrimaryGM
+} = {}) {
+  if (!isPrimary()) return requestRemote(action, payload, options);
+  try {
+    const result = await dispatchLocal(action, payload, undefined, { transactionId: options.transactionId });
+    return { ok: true, error: null, result };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error?.message ?? "No se pudo crear el Ground.",
+      ...(error?.reasonCode ? { reasonCode: error.reasonCode } : {}),
+      result: null
+    };
+  }
 }
 
 function resolveEligibleItem(data, resolveUuid) {
@@ -41,7 +64,7 @@ export function buildGroundDropIntent(canvas, data, { resolveUuid = defaultResol
 export function createGroundDropCanvasHandler({
   resolveUuid = defaultResolveUuid,
   transactionIdFactory = () => globalThis.foundry?.utils?.randomID?.(),
-  requestPrimary = requestPrimaryGM,
+  requestPrimary = requestGroundCommand,
   notifyError = message => globalThis.ui?.notifications?.error?.(message)
 } = {}) {
   return function groundDropCanvasHandler(canvas, data) {
@@ -74,7 +97,7 @@ export function registerGroundDropAdapterHooks({
   Hooks = globalThis.Hooks,
   game = globalThis.game,
   resolveUuid = defaultResolveUuid,
-  requestPrimary = requestPrimaryGM,
+  requestPrimary = requestGroundCommand,
   notifyError,
   force = false
 } = {}) {
