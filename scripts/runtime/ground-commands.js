@@ -282,6 +282,27 @@ async function transitionReservation(ledger, prepared, state, authorityContext, 
   return ledger.transition(prepared.reservationOperationId, state, { authorityContext, evidence });
 }
 
+// El error de la reserva no prueba que no se haya guardado (confirmación
+// perdida): decide la relectura durable. Una reserva propia encontrada se libera,
+// porque en este punto no existe Ground ni débito. Si no puede leerse o
+// liberarse, la operación no se declara sin efectos y queda para revisión.
+async function settleFailedReservation(input, prepared, dependencies, authorityContext) {
+  const ledger = dependencies.reservationLedger;
+  try {
+    await hydrateReservationLedger(ledger);
+    const record = ledger.get(input.operationId);
+    if (!record || record.fingerprint !== input.fingerprint || record.state === RESERVATION_STATES.RELEASED) return "ABSENT";
+    if (record.state !== RESERVATION_STATES.RESERVED) return "UNRESOLVED";
+    await ledger.release(input.operationId, {
+      authorityContext,
+      evidence: { transactionId: prepared.transactionId, reasonCode: "GROUND_RESERVATION_ACK_LOST" }
+    });
+    return "RELEASED";
+  } catch (_error) {
+    return "UNRESOLVED";
+  }
+}
+
 async function deleteGroundReservationOwnerSource(prepared, dependencies, authorityContext, actor, item, boundary = null) {
   const reservation = assertGroundReservation(
     dependencies.reservationLedger.get(prepared.reservationOperationId),
@@ -558,17 +579,20 @@ async function dropGround(payload, context, envelope, dependencies) {
             error?.reasonCode ?? "GROUND_CAPACITY_CONFLICT",
             { cause: error }
           );
-          normalized.transactionNoEffects = true;
+          const outcome = await settleFailedReservation(reservationInput, prepared, dependencies, writeContext);
+          if (outcome === "ABSENT") normalized.transactionNoEffects = true;
+          if (outcome === "RELEASED") normalized.transactionRolledBack = true;
           throw normalized;
         }
-        await checkpoint("capacity-reserved", {
-          reservationOperationId: prepared.reservationOperationId,
-          expectedSourceFingerprint: prepared.expectedSourceFingerprint
-        });
         const lifecycle = dependencies.createLifecycle(assertAuthority);
         let deleteDispatched = false;
         let deleteConfirmed = false;
         try {
+          // Dentro del try: si esta marca falla, la reserva se compensa.
+          await checkpoint("capacity-reserved", {
+            reservationOperationId: prepared.reservationOperationId,
+            expectedSourceFingerprint: prepared.expectedSourceFingerprint
+          });
           assertAuthority();
           const pending = await lifecycle.createPendingGround({
             groundId: prepared.groundId,
@@ -668,6 +692,12 @@ async function dropGround(payload, context, envelope, dependencies) {
       },
       reconcile: (receipt, recovery) => reconcileGroundDropReceipt(receipt, recovery, dependencies)
     });
+    // Repetir una operación ya fallida devuelve el resultado de su receipt. Se
+    // informa como rechazo: quien pidió soltar no debe recibir un éxito.
+    if (result?.ok === false) {
+      const previous = dependencies.transactionCoordinator.get({ receiptScope }, envelope.transactionId);
+      throw new GroundCommandError(previous?.error ?? "No se pudo soltar el objeto.", "GROUND_DROP_FAILED");
+    }
     dependencies.logger?.info?.("GROUND", "Ground drop command completed", {
       transactionId: envelope.transactionId,
       groundId: result.groundId,
@@ -967,10 +997,12 @@ export async function dispatchGroundSocketCommand(request = {}, {
   return { handled: true, result };
 }
 
-export async function dispatchGroundCommandLocal(action, payload = {}, requestingUserId = globalThis.game?.user?.id) {
+export async function dispatchGroundCommandLocal(action, payload = {}, requestingUserId = globalThis.game?.user?.id, {
+  transactionId = payload.transactionId
+} = {}) {
   return (await dispatchGroundSocketCommand({
     action,
-    transactionId: payload.transactionId,
+    transactionId,
     requestingUserId,
     payload
   })).result;

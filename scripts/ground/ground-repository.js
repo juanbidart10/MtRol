@@ -1,4 +1,5 @@
 import {
+  GROUND_LIFECYCLE,
   GROUND_SCHEMA_VERSION,
   assertGroundLifecycleTransition,
   cloneGroundValue,
@@ -220,6 +221,24 @@ function boundaryOptions(assertAuthority, authority) {
   return { writeGuard: assertAuthority, authority };
 }
 
+// Sólo para el cliente GM: ids de Ground ya cerrados. La proyección pública no
+// distingue un Ground oculto de uno cerrado; los dos son INVISIBLE.
+export class GroundClosedReader {
+  #authorityStorage;
+
+  constructor({ authorityStorage } = {}) {
+    assertStorage(authorityStorage, "authority");
+    this.#authorityStorage = authorityStorage;
+  }
+
+  getClosedGroundIds(sceneId) {
+    const { records } = readEnvelope(this.#authorityStorage, sceneId, "authority");
+    return new Set(Object.values(records)
+      .filter(record => record.lifecycle === GROUND_LIFECYCLE.TOMBSTONED)
+      .map(record => record.groundId));
+  }
+}
+
 export class GroundPersistencePrimitive {
   constructor({ publicStorage, authorityStorage } = {}) {
     assertStorage(publicStorage, "public");
@@ -399,6 +418,16 @@ export function createLevel1GroundPersistence({ resolveScene = null } = {}) {
       recordKind: "public",
       resolveScene
     }),
+    authorityStorage: new GroundSceneFlagStorage({
+      flagKey: GROUND_AUTHORITY_FLAG,
+      recordKind: "authority",
+      resolveScene
+    })
+  });
+}
+
+export function createLevel1GroundClosedReader({ resolveScene = null } = {}) {
+  return new GroundClosedReader({
     authorityStorage: new GroundSceneFlagStorage({
       flagKey: GROUND_AUTHORITY_FLAG,
       recordKind: "authority",
