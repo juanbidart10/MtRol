@@ -110,19 +110,20 @@ function fixture() {
 const dispatchWith = registry => (action, data, userId, { transactionId } = {}) =>
   dispatchGroundSocketCommand({ action, transactionId, requestingUserId: userId ?? game.user.id, payload: data }, { registry, isPrimaryGM: () => true })
     .then(response => response.result);
-const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
 test("PK-H2 el Primary GM suelta en su propio cliente, sin socket", async () => {
   const fx = fixture();
   const errors = [];
+  let pending = null;
   const handler = createGroundDropCanvasHandler({
     resolveUuid: () => fx.item,
     transactionIdFactory: () => "gm-drop",
-    requestPrimary: (action, data, options) => requestGroundCommand(action, data, options, { dispatchLocal: dispatchWith(fx.registry) }),
+    requestPrimary: (action, data, options) =>
+      pending = requestGroundCommand(action, data, options, { dispatchLocal: dispatchWith(fx.registry) }),
     notifyError: message => errors.push(message)
   });
   assert.equal(handler({ scene: { id: "scene-a" } }, { type: "Item", uuid: ITEM_UUID, x: 10, y: 20 }), false);
-  await settle();
+  assert.equal((await pending).ok, true);
   assert.deepEqual(errors, []);
   assert.deepEqual(emitted, []);
   assert.equal(fx.actor.items.size, 0);
