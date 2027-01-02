@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { TradeSessionStore } from "../scripts/trade/trade-session-service.js";
 import { TradeRuntimeRepository } from "../scripts/trade/trade-runtime-repository.js";
-import { SharedReservationLedger } from "../scripts/runtime/shared-reservation-ledger.js";
+import { SharedReservationLedger } from "./helpers/authorized-ledger.mjs";
 
 const participant = (suffix) => ({
   userId: `user-${suffix}`,
