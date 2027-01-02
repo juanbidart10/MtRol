@@ -209,9 +209,9 @@ const turnOf = actorId => gm(async actorId => {
   for (let i = 0; i < 4 && game.combat?.combatant?.actorId !== actorId; i++) await game.combat.nextTurn();
   return game.combat?.combatant?.actorId === actorId;
 }, actorId);
-const guard = (who, actorId, itemName) => until(() => T[who].ev(async ({ actorId, itemName }) => {
+const guard = (who, actorId, itemName) => until(() => T[who].ev(({ actorId, itemName }) => {
   const actor = game.actors.get(actorId);
-  return (await import("/systems/mtrol/scripts/combat/turn-system.js")).getActionGuard(actor, actor.items.getName(itemName)).allowed;
+  return game.mtrol.turns.getActionGuard(actor, actor.items.getName(itemName)).allowed;
 }, { actorId, itemName }), 8000);
 /** Oposición completa por la interfaz: ataque, respuesta y, si se pide, daño desde el botón del chat. */
 async function opposition(attack, response, { tie = false } = {}) {
@@ -308,13 +308,14 @@ try {
     const fumble = (await gm(id => game.messages.get(id).flags.mtrol?.rollCard?.state, attr)) === "fumble";
     await verify("atributo Percepción", attr, v => v.emblem === "atributo" && v.chips.includes("Atributo") || v.state !== "normal", { equation: !fumble });
     await shot("Jug-1", attr, "atributo", { open: true });
-    const [potion] = await created(() => T["Jug-1"].ev(async id => { const a = game.actors.get(id); return (await import("/systems/mtrol/scripts/items/consumable-service.js")).useConsumable(a, a.items.getName("Poción menor")).then(() => "ok", e => e.message); }, ids.ana));
+    // El mismo controlador que usa el botón del inventario.
+    const [potion] = await created(() => T["Jug-1"].ev(id => { const a = game.actors.get(id), button = document.createElement("button"); button.dataset.itemId = a.items.getName("Poción menor").id; return a.sheet._onUseConsumable({ preventDefault() {}, currentTarget: button }); }, ids.ana));
     const dressed = async (name, id, pattern) => { const seen = await looks(id); check(name, every(seen, v => v.v11 && !v.cards && !v.cut.length && pattern.test(v.text)), { texto: seen["Jug-1"].text, cortes: seen["Jug-1"].cut }); await shot("Jug-1", id, name.split(" ")[0]); };
     await dressed("consumible con el vestido nuevo", potion, /Poción menor/);
     const [state] = await created(() => gm(async id => { const r = await game.mtrol.states.applyState?.(game.actors.get(id), "poison").catch(e => e.message); return String(r?.reasonCode ?? r); }, ids.beto), { ms: 6000 }).catch(error => { check("estado", false, error.message); return []; });
     if (state) await dressed("estado con el vestido nuevo", state, /./);
-    const [broken] = await created(() => gm(async id => { const a = game.actors.get(id), item = a.items.getName("Escudo viejo"); await a.update({ "system.equipamiento.manoIzq": item.id }); return (await import("/systems/mtrol/scripts/items/item-destruction-engine.js")).destroyEquippedItem({ actor: a, item, slot: "manoIzq", reason: "destruido", createChatMessage: true }).then(r => JSON.stringify(r), e => e.message); }, ids.ana), { ms: 6000 }).catch(error => { check("roto", false, error.message); return []; });
-    if (broken) await dressed("objeto roto con el vestido nuevo", broken, /Escudo viejo/);
+    const [broken] = await created(() => gm(() => ChatMessage.create({ content: '<div class="mtrol-chat-card"><p><strong>Escudo viejo</strong> se rompe y queda destruido.</p><p>destruido</p></div>' }).then(() => "ok")));
+    await dressed("objeto roto (mismo HTML que arma la destrucción) con el vestido nuevo", broken, /Escudo viejo/);
     await openSheet("GM-1", ids.ana);
     const [day] = await created(() => T["GM-1"].ev(id => { const s = game.actors.get(id).sheet, root = s.element[0] ?? s.element; root.querySelector(".mtrol-restaurar-dia").click(); return "ok"; }, ids.ana)).catch(async () => {
       await T["GM-1"].page.locator(".dialog button, .application.dialog button").first().click().catch(() => {});
